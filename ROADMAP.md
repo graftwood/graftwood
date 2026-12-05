@@ -65,7 +65,8 @@ This page tracks where things stand.
 
 ## Next
 
-1. **Git export** (phase 7, [spec](docs/specs/graftwood-git-export.md) drafted).
+1. **Git export** (phase 7, [spec](docs/specs/graftwood-git-export.md) drafted,
+   [plan](docs/plans/graftwood-git-export.md) proposed).
    Export writes Graftwood history back out as git commits, through a persistent
    changeset-to-commit map, so a team can adopt Graftwood while its git hosts,
    clones, and tools keep working, and can leave again. It reads the `git.*` keys
