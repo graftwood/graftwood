@@ -15,6 +15,14 @@ mod commit;
         reason = "the export loop that uses it lands in a later task"
     )
 )]
+mod export;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the export loop that uses it lands in a later task"
+    )
+)]
 mod ident;
 mod plan;
 mod reader;
