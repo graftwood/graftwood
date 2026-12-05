@@ -22,6 +22,7 @@
 //! | durable full clone / git | 0.15 | 0.6 | reads, and the parallel checkout |
 //! | durable sparse clone / git | 0.07 | 0.6 | the same, for a slice |
 //! | durable commit / git | 0.3 to 1.2 | 3.0 | the commit path |
+//! | durable git export / `git fast-import`, 1,000 commits or more | 2.9 (1,000), 1.7 (10,000) | 8 | the export path |
 //! | 8 concurrent commits / 1 commit | 4 | 10 | group commit |
 //! | watched commit / unwatched, 10k files | 0.35 (Linux), 0.9 (macOS) | 0.5 | the change journal |
 //! | watched status / unwatched, 10k files | 0.17 (Linux), 1.0 (macOS) | 0.5 | the change journal |
@@ -64,7 +65,7 @@ pub struct Budget {
 }
 
 /// The budgets, as the table in the module documentation lists them.
-pub const BUDGETS: [Budget; 7] = [
+pub const BUDGETS: [Budget; 8] = [
     against_git(
         "durable import is not slower than half of git",
         Scenario::Import,
@@ -85,6 +86,15 @@ pub const BUDGETS: [Budget; 7] = [
         Scenario::CommitOneFile,
         3.0,
     ),
+    Budget {
+        name: "durable git export stays within 8× of git fast-import writing the same commits",
+        scenario: Scenario::GitExport,
+        backend: "graftwood-durable",
+        against_scenario: Scenario::GitExport,
+        against_backend: "git",
+        limit: 8.0,
+        min_files: 1_000,
+    },
     Budget {
         name: "eight concurrent commits cost under ten times one (group commit)",
         scenario: Scenario::ConcurrentCommits,

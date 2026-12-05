@@ -61,17 +61,34 @@ This page tracks where things stand.
   durable 1 to 2 ms a commit on Linux but 11 to 12 ms on a laptop where a flush is
   slow, because each changeset names the one before it and is flushed), with the
   lever, a server operation that creates a run of changesets as one group,
-  described in [`benchmarks/README.md`](benchmarks/README.md#importing-git-history).
+  described in [`benchmarks/GIT.md`](benchmarks/GIT.md#importing-git-history).
+
+- **Git export** ([spec](docs/specs/graftwood-git-export.md),
+  [plan](docs/plans/graftwood-git-export.md)): `gw git export` writes a ref's
+  first-parent history into a git repository as one commit per changeset, through
+  `git fast-import`, with commit ids that are a pure function of the changeset
+  (so a linear history imported and exported into an empty repository gets its
+  original ids, and exporting into the source reuses every original commit), a
+  changeset-to-commit map in `refs/notes/graftwood`, and a branch that only moves
+  forward. **One finding:** an empty commit has no changeset, so the commit after
+  it is rebuilt rather than reused. An export costs about twice a plain
+  `fast-import` of the same commits, and durability adds nothing because export
+  only reads; numbers in
+  [`benchmarks/GIT.md`](benchmarks/GIT.md#exporting-to-git).
 
 ## Next
 
-1. **Git export** (phase 7, [spec](docs/specs/graftwood-git-export.md) drafted,
-   [plan](docs/plans/graftwood-git-export.md) proposed).
-   Export writes Graftwood history back out as git commits, through a persistent
-   changeset-to-commit map, so a team can adopt Graftwood while its git hosts,
-   clones, and tools keep working, and can leave again. It reads the `git.*` keys
-   ingestion now writes; the open design questions (the loop through import,
-   client-supplied dates, how to write git) are in the spec.
+1. **Import that recognises exported commits** (an amendment to the
+   [ingestion spec](docs/specs/graftwood-git-ingestion.md)). After an export a
+   team pushes the branch and others commit on it; `gw git import` should
+   consult `refs/notes/graftwood` so that a commit export wrote maps to the
+   changeset it names instead of being imported again. Export now writes the map.
+   Open questions: what to do when that changeset is not on the import ref's
+   first-parent chain, and whether a repository can graft a git history onto a
+   native one (import needs an empty repository today).
+2. **Group changeset creation** (a protocol change): a server operation that
+   creates a run of changesets as one group, the lever for the durable import
+   cost on machines where a flush is slow.
 
 The performance TODO below, which came first, is done. The other thing phase 4
 measured is that reopening 10,000 changesets takes about

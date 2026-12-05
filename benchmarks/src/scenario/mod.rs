@@ -35,11 +35,15 @@ pub enum Scenario {
     /// so every commit changes two files. Git's side of the comparison is
     /// `git fast-export`, which reads the same history out.
     GitImport,
+    /// Write a history out as git commits. The history is [`Scenario::GitImport`]'s,
+    /// already in the server. Git's side of the comparison is `git
+    /// fast-import` of the same commits into an empty repository.
+    GitExport,
 }
 
 impl Scenario {
     /// Every scenario, in report order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Import,
         Self::CommitOneFile,
         Self::FullClone,
@@ -49,6 +53,7 @@ impl Scenario {
         Self::StatusWatched,
         Self::CommitOneFileWatched,
         Self::GitImport,
+        Self::GitExport,
     ];
 
     /// The scenario's name in reports and on the command line.
@@ -64,6 +69,7 @@ impl Scenario {
             Self::StatusWatched => "status-watched",
             Self::CommitOneFileWatched => "commit-one-file-watched",
             Self::GitImport => "git-import",
+            Self::GitExport => "git-export",
         }
     }
 }

@@ -9,7 +9,7 @@
 | [Graftwood persistence](graftwood-persistence.md) | Implemented |
 | [Graftwood client and daemon](graftwood-client-daemon.md) | Implemented |
 | [Graftwood git ingestion](graftwood-git-ingestion.md) | Implemented |
-| [Graftwood git export](graftwood-git-export.md) | Draft |
+| [Graftwood git export](graftwood-git-export.md) | Implemented |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module

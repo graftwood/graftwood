@@ -1,10 +1,11 @@
 # Graftwood git export
 
-- **Status:** Draft
+- **Status:** Implemented (phase 7)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)
 - **Data model:** [`graftwood-data-model.md`](graftwood-data-model.md)
+- **Plan:** [`../plans/graftwood-git-export.md`](../plans/graftwood-git-export.md)
 - **Builds on:** [`graftwood-git-ingestion.md`](graftwood-git-ingestion.md),
   whose `git.*` metadata keys this spec reads
 - **Phase:** 7 of the delivery phases
@@ -143,9 +144,10 @@ lsn <n>
 <metadata key>: <value>       (one line per metadata entry, in key order)
 ```
 
-- The first line is the map: commit to changeset. Export reads the whole notes
-  ref at the start to learn which changesets are already exported, and writes
-  the new notes only after the branch update succeeds.
+- The first line is the map: commit to changeset. Export reads one note, the
+  branch tip's, to learn which changeset it has already exported (see
+  [Implementation notes](#implementation-notes)), and writes the new notes only
+  after the branch update succeeds.
 - The remaining lines carry what git has no field for (`rebased-from`,
   `reverts`, review links), so `git log --notes=graftwood` shows it.
 - Because commit ids are deterministic, a lost or stale notes ref costs
@@ -193,7 +195,8 @@ and reports, and writes nothing.
 - **The server is read-only to export.** Export calls only read operations.
 - **No cycle with the original.** An unrebased imported changeset exports to its
   own `git.commit`.
-- **Only two things written.** The branch and `refs/notes/graftwood`.
+- **Only two things kept.** The branch and `refs/notes/graftwood`; a scratch
+  reference exists while a window is written and is removed after.
 - **Safe to interrupt.** Objects written before a failure are unreferenced until
   the branch moves; the branch and notes move last.
 
@@ -222,6 +225,44 @@ and reports, and writes nothing.
   a `graftwood-bench` scenario compares with `git fast-import`, results in
   `benchmarks/README.md`.
 
+## Implementation notes
+
+Where the build settled what the draft left open, and where it differs from it.
+The plan has the reasoning; the benchmark is in
+[`benchmarks/GIT.md`](../../benchmarks/GIT.md#exporting-to-git).
+
+- **Writing git objects.** One `git fast-import` child per window of 500
+  changesets (or 64 MiB of blobs), recorded in
+  [ADR 0004](../adr/0004-write-git-through-fast-import.md). It writes only to a
+  scratch reference, `refs/graftwood/export-<pid>-<n>`, removed when the window
+  ends, and the branch and notes ref are then moved by `git update-ref` with the
+  value read at the start as the expected old value. A lost swap starts over from
+  what the winner wrote, up to ten times.
+- **Notes size.** Export reads only the note on the branch's tip, with `git
+  notes show`, and never the whole reference. A tip with no note (the notes ref
+  was lost) rebuilds the history from the root in one window, which reproduces
+  the same commits because ids are deterministic, and moves the branch only if
+  the old tip is an ancestor of the result: otherwise `ExportDiverged`, which is
+  also what a foreign commit on the branch gives.
+- **Reusing an original commit** also needs the commit's first parent to be the
+  previous exported commit (or no parent for the root). An empty commit has no
+  changeset, so the commit after it is rebuilt, its tree equal to the original's,
+  and its note says `export.reuse-refused`.
+- **Merges.** Export follows first parents, as `Log` does. A changeset's real
+  second and later parents are mapped when they were exported in the same run
+  and dropped otherwise (`export.dropped-parents` in the note). Imported merges
+  keep their `git.merged-parents` only when the repository holds all of them.
+- **`--paths DIR`** builds a new history of just the changesets that change
+  something under `DIR`, never reusing original commits, on the branch
+  `graftwood/<ref>/<DIR>` by default. A changeset that leaves `DIR` alone makes no
+  commit, so the changesets at the end that did not are read again on the next
+  run.
+- **`--init`** creates a bare repository when the path does not exist.
+- **Errors.** `ExportRefMissing`, `ExportDiverged`, `SkipsRefused` (shared with
+  import, worded for both), and `RefRaced`, all client-side.
+- **Not done.** Teaching import to recognise commits export wrote, which is the
+  loop below, and exporting the side history of a real merge changeset.
+
 ## Open questions
 
 - **The loop through import.** After export, a team pushes the branch, others
@@ -229,19 +270,12 @@ and reports, and writes nothing.
   Graftwood exported would be imported again as new changesets, duplicating its
   own history. The likely rule: import consults `refs/notes/graftwood`, and a
   commit with a note maps to the changeset it names instead of creating one.
-  That needs the map available at import time, and a decision for what happens
-  when that changeset is not on the import ref's first-parent chain. Settle
-  with phase 6's spec before either is accepted.
-- **Writing git objects.** Options: `gix`, `git2`, or `git` as a subprocess
-  (`fast-import` writes a stream of trees and commits and reports the ids).
-  `fast-import` is the least code and needs `git` installed; `gix` needs
-  nothing external. Decided together with ingestion's reader, in one ADR.
-- **Notes size.** One note per commit is fine at the sizes tested; a notes tree
-  of millions of entries makes reading all of it at the start slow. A narrower
-  read (only the notes for the commits near the tip) is the lever.
-- **Large histories.** Whether the first export of a very long history should
-  stream through `fast-import` in one pass, and what resuming a failed first run
-  looks like.
-- **Exporting a path prefix.** `--paths` makes a repository whose history is only
-  the commits that touched the prefix. Whether those commits keep their ids
-  across runs when the prefix changes is a decision for the plan.
+  Export now writes that map, one note per commit, so the import side is what
+  remains, with a decision for what happens when that changeset is not on the
+  import ref's first-parent chain. It needs an amendment to the ingestion spec
+  first.
+- **Large histories.** A first export of a very long history runs as windows
+  of 500, each of which survives a kill, except when the branch exists and its
+  note is lost, which rebuilds in one window.
+- **Merge side histories.** Exporting the commits behind a real second parent,
+  so merges survive an export into an empty repository.
