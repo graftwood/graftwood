@@ -76,12 +76,24 @@ fn planned_with(
     held: &[&str],
     extra_parents: &[Option<String>],
 ) -> Planned {
+    planned_fitting(changeset, options, held, extra_parents, true)
+}
+
+fn planned_fitting(
+    changeset: &Changeset,
+    options: &Options,
+    held: &[&str],
+    extra_parents: &[Option<String>],
+    fits: bool,
+) -> Planned {
     let held = |id: &str| held.contains(&id);
+    let fits = |_: &str| fits;
     plan(
         changeset,
         options,
         &Known {
             held: &held,
+            fits: &fits,
             extra_parents,
         },
     )
@@ -101,6 +113,24 @@ fn an_unrebased_imported_changeset_reuses_its_commit() {
         planned(&imported, &options(), &["abc123"]),
         Planned::Reuse("abc123".to_owned())
     );
+}
+
+#[test]
+fn a_held_commit_that_does_not_follow_the_previous_one_is_rebuilt_and_says_so() {
+    let imported = changeset(vec![], 1, &[("git.commit", "abc123")]);
+    let build = built(planned_fitting(
+        &imported,
+        &options(),
+        &["abc123"],
+        &[],
+        false,
+    ));
+    assert_eq!(
+        build.extra["export.reuse-refused"],
+        "its first parent is not the previous exported commit"
+    );
+    let absent = built(planned_fitting(&imported, &options(), &[], &[], false));
+    assert!(!absent.extra.contains_key("export.reuse-refused"));
 }
 
 #[test]

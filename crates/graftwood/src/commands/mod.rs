@@ -44,7 +44,7 @@ mod rebase;
 mod status;
 mod update;
 
-pub(crate) use clone::clone;
+pub(crate) use clone::{clone, unique, verified, walk_trees};
 pub(crate) use commit::commit;
 pub(crate) use git_import::{GitImport, git_import, report};
 pub(crate) use import::import;

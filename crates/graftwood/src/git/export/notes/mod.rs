@@ -43,7 +43,7 @@ impl Note {
     pub(crate) fn format(&self) -> String {
         let mut text = format!("changeset {}\nlsn {}\n", self.changeset, self.lsn);
         for (key, value) in &self.entries {
-            text.push_str(&escape(key));
+            text.push_str(&escape_key(key));
             text.push_str(": ");
             text.push_str(&escape(value));
             text.push('\n');
@@ -103,7 +103,7 @@ pub(crate) fn read(reader: &Reader, commit: &str) -> Result<Option<Note>> {
 }
 
 /// Adds `notes` to the notes reference with one commit through `writer` and
-/// returns its mark. `parent` is the reference's current commit, or `None` when
+/// returns its mark. A note names its commit by mark when the writer made it. `parent` is the reference's current commit, or `None` when
 /// it does not exist; `seconds` is the time to stamp on the commit.
 ///
 /// # Errors
@@ -112,12 +112,12 @@ pub(crate) fn read(reader: &Reader, commit: &str) -> Result<Option<Note>> {
 pub(crate) fn write(
     writer: &mut Writer,
     parent: Option<&str>,
-    notes: &[(String, Note)],
+    notes: &[(Parent, Note)],
     seconds: u64,
 ) -> Result<Mark> {
-    let texts: Vec<(&str, String)> = notes
+    let texts: Vec<(&Parent, String)> = notes
         .iter()
-        .map(|(commit, note)| (commit.as_str(), note.format()))
+        .map(|(commit, note)| (commit, note.format()))
         .collect();
     let ops: Vec<Op<'_>> = texts
         .iter()
@@ -142,12 +142,16 @@ pub(crate) fn write(
     )
 }
 
-/// Backslash, newline, and colon as `\\`, `\n`, and `\c`, so a key can never
-/// contain the `: ` that ends it and no text can end its line.
+/// A value with backslash and newline written as `\\` and `\n`, so it cannot
+/// end its line.
 fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace('\n', "\\n")
-        .replace(':', "\\c")
+    text.replace('\\', "\\\\").replace('\n', "\\n")
+}
+
+/// A key as [`escape`] writes a value, and colon as `\c`, so a key can never
+/// contain the `: ` that ends it.
+fn escape_key(text: &str) -> String {
+    escape(text).replace(':', "\\c")
 }
 
 fn unescape(text: &str) -> String {
