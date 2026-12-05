@@ -267,7 +267,7 @@ impl Drop for Reader {
 }
 
 /// The program that is run as `git`.
-const GIT: &str = "git";
+pub(super) const GIT: &str = "git";
 
 /// The width in bytes of ids in a repository whose object format is `format`.
 fn id_width(format: &str) -> Result<usize> {
@@ -282,7 +282,7 @@ fn id_width(format: &str) -> Result<usize> {
 }
 
 /// A `git -C repo ...` command that reads and never takes an optional lock.
-fn command(program: &str, repo: &Path, args: &[&str]) -> Command {
+pub(super) fn command(program: &str, repo: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(program);
     command
         .arg("-C")
@@ -293,7 +293,7 @@ fn command(program: &str, repo: &Path, args: &[&str]) -> Command {
 }
 
 /// Runs a `git` command to completion and returns what it printed.
-fn git(repo: &Path, args: &[&str]) -> Result<String> {
+pub(super) fn git(repo: &Path, args: &[&str]) -> Result<String> {
     git_with(GIT, repo, args)
 }
 
@@ -311,7 +311,7 @@ fn git_with(program: &str, repo: &Path, args: &[&str]) -> Result<String> {
     String::from_utf8(output.stdout).map_err(|_| failed(&name, "output is not UTF-8".to_owned()))
 }
 
-fn failed(command: &str, message: String) -> Error {
+pub(super) fn failed(command: &str, message: String) -> Error {
     Error::GitFailed {
         command: command.to_owned(),
         message,
