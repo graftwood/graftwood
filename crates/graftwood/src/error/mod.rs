@@ -198,6 +198,24 @@ pub enum Error {
         /// The ref's name.
         ref_name: String,
     },
+    /// The Graftwood ref a git export was asked to follow does not exist.
+    #[error("ref {ref_name} does not exist")]
+    ExportRefMissing {
+        /// The ref's name.
+        ref_name: String,
+    },
+    /// The git branch an export would extend is not a branch it wrote, or
+    /// the ref it follows no longer contains what it wrote. Nothing was
+    /// written; export to another branch to start over.
+    #[error("branch {branch} is at commit {commit}, which {reason}")]
+    ExportDiverged {
+        /// The git branch, as `refs/heads/...`.
+        branch: String,
+        /// The branch's tip commit, in hex.
+        commit: String,
+        /// Why export cannot continue from it.
+        reason: String,
+    },
     /// A line of an `--author-map` file is not a rule.
     #[error("author map line {line}: {message}")]
     BadAuthorMap {
