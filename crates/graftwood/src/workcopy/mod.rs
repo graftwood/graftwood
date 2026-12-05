@@ -51,6 +51,13 @@ fn state_path(root: &Path) -> PathBuf {
     root.join(STATE_DIR).join(STATE_FILE)
 }
 
+/// Where [`save`] writes before renaming: named for the process, so two
+/// commands saving at once never write into each other's file.
+fn temporary_state_path(root: &Path) -> PathBuf {
+    root.join(STATE_DIR)
+        .join(format!("{STATE_FILE}.tmp-{}", std::process::id()))
+}
+
 fn legacy_state_path(root: &Path) -> PathBuf {
     root.join(STATE_DIR).join(LEGACY_STATE_FILE)
 }
@@ -93,12 +100,32 @@ fn read_state(path: &Path) -> Result<Option<Vec<u8>>> {
 
 /// Writes `state`, stamping `written_at` with the current time, and retires the
 /// JSON state file of an earlier version if there is one.
+///
+/// The state goes to a temporary file first and is renamed over the old one,
+/// so a `gw` killed part way through leaves the previous state whole instead of
+/// a truncated file that no later command can read. The file is not synced:
+/// that would cost every command a flush, and the state is rebuilt by a fresh
+/// clone if a power cut ever takes it.
 pub(crate) fn save(root: &Path, state: &mut State) -> Result<()> {
     let dir = root.join(STATE_DIR);
     fs::create_dir_all(&dir).map_err(io_error(&dir))?;
     state.written_at = now();
     let path = state_path(root);
-    fs::write(&path, format::encode(state)).map_err(io_error(&path))?;
+    let temporary = temporary_state_path(root);
+    if let Err(error) = fs::write(&temporary, format::encode(state)) {
+        let _ = fs::remove_file(&temporary);
+        return Err(Error::Io {
+            path: temporary,
+            source: error,
+        });
+    }
+    if let Err(error) = fs::rename(&temporary, &path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(Error::Io {
+            path,
+            source: error,
+        });
+    }
     let legacy = legacy_state_path(root);
     match fs::remove_file(&legacy) {
         Ok(()) => Ok(()),

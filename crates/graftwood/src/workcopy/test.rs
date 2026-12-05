@@ -387,6 +387,38 @@ fn state_is_saved_in_binary_and_a_json_state_from_an_earlier_version_is_read_the
     assert!(matches!(save(&root, &mut state), Err(Error::Io { .. })));
 }
 
+#[test]
+fn a_save_replaces_the_state_whole_and_leaves_no_temporary_file() {
+    let root = scratch("state-atomic");
+    let mut state = sample_state();
+    save(&root, &mut state).unwrap();
+    let saved = fs::read(root.join(".gw/state")).unwrap();
+    let names: Vec<String> = fs::read_dir(root.join(".gw"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, ["state"]);
+
+    // A save that cannot write its temporary file fails before it touches the
+    // state, so the state on disk is the last one saved, byte for byte.
+    let temporary = root.join(format!(".gw/state.tmp-{}", std::process::id()));
+    fs::create_dir(&temporary).unwrap();
+    state.base = ObjectId::from_bytes([9; 32]);
+    let error = save(&root, &mut state).unwrap_err();
+    assert!(matches!(error, Error::Io { ref path, .. } if *path == temporary));
+    assert_eq!(fs::read(root.join(".gw/state")).unwrap(), saved);
+    assert_ne!(load(&root).unwrap().base, state.base);
+
+    // A save that cannot rename over the state cleans up after itself.
+    fs::remove_dir(&temporary).unwrap();
+    fs::remove_file(root.join(".gw/state")).unwrap();
+    fs::create_dir(root.join(".gw/state")).unwrap();
+    fs::write(root.join(".gw/state/keep"), b"x").unwrap();
+    let error = save(&root, &mut state).unwrap_err();
+    assert!(matches!(error, Error::Io { ref path, .. } if path.ends_with(".gw/state")));
+    assert!(!temporary.exists(), "the temporary file is removed");
+}
+
 /// A state that matches `root` exactly, trusting every file's stat data.
 fn tracked(root: &std::path::Path) -> State {
     let mut state = State {
