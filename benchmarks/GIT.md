@@ -102,3 +102,23 @@ commits is something git does too.
 Exporting into the repository a history was imported from is a different
 operation: it finds each original commit already there and writes only notes, so
 its cost is the reads, not the writes.
+
+### Exporting to git on Linux
+
+From the `Benchmarks (Linux)` job on the pull request that added this scenario
+(`ubuntu-latest`, a shared runner; 1,000 commits with 5 runs and 10,000 with 3).
+Two runs of the job, on two pushes of the same code, differed by up to 1.2 times
+(10,000 commits: 9.7 s in one, 10.6 s in the other), so the second run's medians
+are below and the first's are in parentheses:
+
+| | git `fast-import` | Graftwood | durable | durable / git |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000 commits | 405 ms (367) | 503 ms (525) | 523 ms (565) | 1.3 (1.5) |
+| 10,000 commits | 6,157 ms (7,168) | 9,665 ms (10,554) | 10,053 ms (10,784) | 1.6 (1.5) |
+
+On the runner the export is 1.3 to 1.6 times a plain `fast-import`, closer than
+on the laptop (1.7 to 3.3), because there `git` itself is slower (a commit that
+rewrites a directory of 1,000 files costs 0.6 ms) and so is the same work on
+either side. Durable and in-memory are again within 5%, which is the point:
+export reads the server and writes only the git repository. The budget in
+`--check` (8 times git) passed with a wide margin.

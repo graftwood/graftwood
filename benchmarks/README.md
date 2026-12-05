@@ -263,8 +263,8 @@ Two scenarios measure the git bridge, and have their own page,
   and is flushed. [Details](GIT.md#importing-git-history).
 - **`git-export`**: `gw git export` against `git fast-import` writing the same
   commits into an empty bare repository. It costs about twice a plain
-  `fast-import` (3.3 times at 1,000 commits and 1.7 at 10,000 on the laptop), and
-  durability adds nothing because export only reads.
+  `fast-import` (3.3 times at 1,000 commits and 1.7 at 10,000 on the laptop, 1.3 to
+  1.6 on the Linux runner), and durability adds nothing because export only reads.
   [Details](GIT.md#exporting-to-git).
 
 ## Spreads
