@@ -7,9 +7,11 @@
 //! ```
 //!
 //! and the body is `count` records, `[u8 kind][32 id][u32 len][payload]`, all
-//! integers little-endian. A frame is written with one `write` and one sync, so
-//! it is whole or it is the torn tail of the last segment, and then no whole
-//! frame follows it.
+//! integers little-endian. A payload is therefore at most `u32::MAX` bytes: the
+//! store refuses a larger object rather than write a length that does not
+//! match it. A frame is written with one `write` and one sync, so it is whole
+//! or it is the torn tail of the last segment, and then no whole frame follows
+//! it.
 
 use graftwood_core::{ObjectId, ObjectKind};
 

@@ -48,11 +48,15 @@ const SEGMENTS: &str = "segments";
 /// A segment is rolled over once it would pass this size: large enough that
 /// rolling is rare, small enough that no file is unwieldy.
 const SEGMENT_LIMIT: u64 = 256 * 1024 * 1024;
+/// The largest payload a record can hold: its length is a `u32`.
+const MAX_PAYLOAD: usize = u32::MAX as usize;
 
 /// Blobs and trees in append-only segment files.
 pub struct SegmentObjectStore {
     directory: PathBuf,
     limit: u64,
+    /// The largest object a batch may hold: [`MAX_PAYLOAD`], or less in tests.
+    max_payload: usize,
     durability: Durability,
     /// The bytes in every segment: frames written, whole or not yet torn.
     size: AtomicU64,
@@ -115,6 +119,14 @@ impl SegmentObjectStore {
         Self::open_with_limit(root, SEGMENT_LIMIT, durability)
     }
 
+    /// The same store, refusing any object larger than `max` bytes, so the
+    /// refusal can be tested without a four-gibibyte payload.
+    #[cfg(test)]
+    fn with_max_payload(mut self, max: usize) -> Self {
+        self.max_payload = max;
+        self
+    }
+
     fn open_with_limit(root: impl AsRef<Path>, limit: u64, durability: Durability) -> Result<Self> {
         let directory = root.as_ref().join(SEGMENTS);
         fs::create_dir_all(&directory).map_err(|error| storage("open", &directory, &error))?;
@@ -170,6 +182,7 @@ impl SegmentObjectStore {
         Ok(Self {
             directory,
             limit,
+            max_payload: MAX_PAYLOAD,
             durability,
             size: AtomicU64::new(size),
             syncs: AtomicUsize::new(0),
@@ -225,6 +238,7 @@ impl SegmentObjectStore {
 impl ObjectStore for SegmentObjectStore {
     fn put_all(&self, objects: &[NewObject<'_>]) -> Result<()> {
         check_batch(objects)?;
+        check_sizes(objects, self.max_payload)?;
         // One writer at a time: the check for what is already stored, the
         // append or the staging, and the index update are one step, so two
         // writers never store the same object twice.
@@ -660,6 +674,19 @@ fn storage(operation: &'static str, path: &Path, error: &io::Error) -> Error {
         operation,
         message: format!("{}: {error}", path.display()),
     }
+}
+
+/// Refuses a batch holding an object larger than `max` bytes, before anything
+/// is written: a record stores its length in four bytes, and a longer payload
+/// would be written with a length that does not match it, so the object could
+/// never be read back.
+fn check_sizes(objects: &[NewObject<'_>], max: usize) -> Result<()> {
+    if objects.iter().any(|object| object.payload.len() > max) {
+        return Err(Error::LimitExceeded {
+            limit: u64::try_from(max).unwrap_or(u64::MAX),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

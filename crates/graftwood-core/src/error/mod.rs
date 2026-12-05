@@ -68,7 +68,8 @@ pub enum Error {
         /// The path that was looked up.
         path: RepoPath,
     },
-    /// A requested page size is zero or above the operation's maximum.
+    /// A request is past the operation's maximum: a page size of zero or above
+    /// it, an object fetch past its bounds, or an object too large to store.
     #[error("limit exceeded: at most {limit}")]
     LimitExceeded {
         /// The largest value the request may ask for.

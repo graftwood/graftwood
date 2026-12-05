@@ -12,7 +12,7 @@ use graftwood_core::testing::object_store_conformance;
 use graftwood_core::{Error, NewObject, ObjectId, ObjectKind, ObjectStore, object_id};
 
 use super::types::{frame, segment_name, segment_number};
-use super::{Durability, SegmentObjectStore};
+use super::{Durability, MAX_PAYLOAD, SegmentObjectStore, check_sizes};
 use crate::test_support::Scratch;
 
 /// A store and the directory it lives in, dropped together.
@@ -717,4 +717,43 @@ fn an_abandoned_group_writes_nothing_and_forgets_what_it_staged() {
     store.get(kept[0]).unwrap();
     store.get(next[0]).unwrap();
     assert!(!store.contains(abandoned[0]).unwrap());
+}
+
+#[test]
+fn an_object_too_large_for_a_record_is_refused_before_anything_is_written() {
+    // A record's length is four bytes; the check is exercised at a small bound
+    // because a real one would take four gibibytes.
+    assert_eq!(MAX_PAYLOAD as u64, u64::from(u32::MAX));
+    let (small, small_bytes) = blob(b"fits");
+    let (large, large_bytes) = blob(&[7; 9]);
+    let batch = [
+        NewObject::new(small, ObjectKind::Blob, &small_bytes),
+        NewObject::new(large, ObjectKind::Blob, &large_bytes),
+    ];
+    assert!(matches!(
+        check_sizes(&batch, 8),
+        Err(Error::LimitExceeded { limit: 8 })
+    ));
+    assert!(check_sizes(&batch, 9).is_ok());
+    assert!(check_sizes(&batch[..1], 4).is_ok());
+
+    // Through the store: the whole batch is refused, in a group or not, and
+    // nothing in it is stored.
+    let scratch = Scratch::new("segment-too-large");
+    let store = SegmentObjectStore::open(scratch.path())
+        .unwrap()
+        .with_max_payload(8);
+    let before = fs::read(segment(scratch.path(), 0)).unwrap();
+    assert!(matches!(
+        store.put_all(&batch),
+        Err(Error::LimitExceeded { limit: 8 })
+    ));
+    store.begin_group().unwrap();
+    assert!(store.put_all(&batch).is_err());
+    store.end_group().unwrap();
+    assert!(!store.contains(small).unwrap());
+    assert!(!store.contains(large).unwrap());
+    assert_eq!(fs::read(segment(scratch.path(), 0)).unwrap(), before);
+    store.put_all(&batch[..1]).unwrap();
+    assert_eq!(&*store.get(small).unwrap(), small_bytes.as_slice());
 }
