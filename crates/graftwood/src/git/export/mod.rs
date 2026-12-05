@@ -39,16 +39,20 @@ use crate::git::writer::{Content, Mark, NewCommit, Op, Parent, Writer, update_re
 use crate::git::{Kind, Reader};
 use crate::{Error, Result, ServerClient};
 
-pub(crate) use plan::Options;
-#[cfg_attr(
-    not(test),
-    expect(
-        unused_imports,
-        reason = "the command that uses it lands in a later task"
-    )
-)]
+#[cfg(test)]
+pub(crate) use plan::Skip;
+pub(crate) use plan::{Options, Reason};
 pub(crate) use types::DEFAULT_WINDOW;
 pub(crate) use types::{Settings, Summary};
+
+/// A skipped path, for tests of what reports it.
+#[cfg(test)]
+pub(crate) fn skip(path: &str, reason: Reason) -> Skip {
+    Skip {
+        path: path.to_owned(),
+        reason,
+    }
+}
 
 /// Blob bytes in one window, once passed the window closes.
 const WINDOW_BYTES: usize = 64 << 20;

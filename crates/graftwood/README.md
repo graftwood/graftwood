@@ -23,6 +23,7 @@ gw rebase 3f2a… main                             # replay a changeset onto `ma
 gw land 3f2a…                                    # move `main` to include it, rebasing on lost races
 gw revert 3f2a… -m "back out the cache change"   # undo it on `main` and land the undo
 gw git import ../project                         # a git branch's history, onto `git/main`
+gw git export ../mirror.git --init               # `main`'s history as a git branch, `graftwood/main`
 ```
 
 | Command | What it does |
@@ -39,6 +40,7 @@ gw git import ../project                         # a git branch's history, onto 
 | `gw rebase ID ONTO` | replays `ID` onto `ONTO` and prints the id of the result, which is an existing changeset when there was nothing to create |
 | `gw land ID [--ref R]` | moves `R` to include `ID`, rebasing it after every lost race; prints `landed <id> on R at version N`, or `R already holds <id>` when nothing moved |
 | `gw git import REPO [--branch B] [--ref R] [--paths P] [--author-map F] [--dry-run] [--strict]` | imports a git branch's first-parent history as one changeset per commit onto `git/<branch>`, or `R`; run again, it imports only what is new; prints what it did and everything it left out |
+| `gw git export REPO [--ref R] [--branch B] [--paths P] [--email-domain D] [--init] [--strict] [--verify] [--dry-run]` | writes `R`'s first-parent history into a git repository as one commit per changeset onto `graftwood/<R>`, or `B`; commits come out with the same ids every time, and a second run adds only what is new; prints what it built, reused, and left out |
 | `gw revert ID [--ref R] [-m MSG]` | undoes `ID` on top of `R`'s tip and lands the result; the default message is `Revert "<subject>"`; prints `reverted ID as <id> on R`, or `R already undoes ID` when there is nothing to undo |
 
 `--server` (or `GRAFTWOOD_SERVER`) picks the server; `--ref` picks the ref
@@ -96,6 +98,37 @@ The ref moves after every 500 commits, so an import that is killed continues
 from the last batch; the changesets of the batch it was in are left in the log,
 unreferenced.
 
+
+## Exporting to git
+
+`gw git export` is the other direction. It reads the ref's first-parent history
+from the server and writes one commit per changeset into a git repository,
+through `git fast-import`, so a code host, CI, or editor that only speaks git
+can follow Graftwood. It touches only objects, the branch (`graftwood/<ref>` by
+default), and `refs/notes/graftwood`: never the working tree, the index, `HEAD`,
+or an existing commit. `--init` creates a bare repository when the path does not
+exist.
+
+A commit is a pure function of its changeset: an imported changeset gets back
+its `git.author`, `git.committer`, and `git.encoding`; a native one gets its
+`author` as `Name <email>` (or a name and an email derived from it at
+`--email-domain`), and `created_at` as the time. Exporting into the repository a
+history was imported from reuses each original commit, so nothing new appears
+there, and a linear history exported into an empty repository gets the original
+ids. A changeset that was rebased since import, a commit whose predecessor had no
+changeset (an empty commit), and a repository that lacks the original commit
+all get a newly built commit instead, and its note says why.
+
+The map from commits to changesets is kept in the repository, in
+`refs/notes/graftwood` (`git log --notes=graftwood` shows it), so a second run
+continues after the branch tip's changeset and adds only what is new. It never
+rewrites the branch: if someone committed to it in git, or the ref was moved
+back, it fails with `ExportDiverged` and writes nothing. Paths git refuses
+(anything with a `.git` component, and a `.gitmodules` symlink) are left out,
+counted, and recorded in the note; `--strict` makes that a failure before
+anything is written, `--verify` rebuilds every tree from the whole snapshot to
+check the incremental path, and `--dry-run` plans and writes nothing.
+`--paths DIR` exports just that directory as a repository whose root it is.
 ## The node daemon
 
 If a [`graftwood-daemon`](../graftwood-daemon/README.md) is running on the

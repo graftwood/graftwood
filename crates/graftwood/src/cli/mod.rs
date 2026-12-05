@@ -98,6 +98,41 @@ pub enum GitCommand {
         #[arg(long)]
         author_map: Option<PathBuf>,
     },
+    /// Write a ref's history into a git repository as commits, one per
+    /// changeset, onto a branch that follows the ref; run again, it adds only
+    /// what is new. It reads the server, writes only objects, the branch, and
+    /// `refs/notes/graftwood` in the git repository, and never rewrites a
+    /// commit.
+    Export {
+        /// The git repository: a git directory or a working tree.
+        repo: PathBuf,
+        /// The ref to export.
+        #[arg(long = "ref", default_value = DEFAULT_REF)]
+        ref_name: String,
+        /// The branch that follows the ref; `graftwood/<ref>` by default.
+        #[arg(long)]
+        branch: Option<String>,
+        /// Export only this directory, as a repository whose root it is.
+        #[arg(long)]
+        paths: Option<String>,
+        /// The host of the email invented for an author that gave none.
+        #[arg(long, default_value = commands::DEFAULT_EMAIL_DOMAIN)]
+        email_domain: String,
+        /// Create a bare repository at the path when it does not exist.
+        #[arg(long)]
+        init: bool,
+        /// Fail, writing nothing, if any path would be left out: a path with
+        /// a `.git` component, or a `.gitmodules` symlink.
+        #[arg(long)]
+        strict: bool,
+        /// Build every tree from the whole snapshot instead of from the
+        /// parent's tree, which is slower and checks the incremental path.
+        #[arg(long)]
+        verify: bool,
+        /// Plan and report what would happen, writing nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 /// The commands `gw` understands.
@@ -450,27 +485,60 @@ fn print_revert(
 
 /// Runs `gw git` and prints its summary.
 fn print_git(cli: &Cli, command: &GitCommand, out: &mut impl Write) -> Result<()> {
-    let GitCommand::Import {
-        repo,
-        branch,
-        ref_name,
-        dry_run,
-        strict,
-        paths,
-        author_map,
-    } = command;
-    let args = commands::GitImport {
-        repo,
-        branch: branch.as_deref(),
-        ref_name: ref_name.as_deref(),
-        dry_run: *dry_run,
-        strict: *strict,
-        paths: paths.as_deref(),
-        author_map: author_map.as_deref(),
-    };
-    let (ref_name, summary) = commands::git_import(&cli.client(&cli.server), &args)?;
-    out.write_all(commands::report(&summary, &ref_name, *dry_run).as_bytes())
-        .map_err(Error::Output)
+    let client = cli.client(&cli.server);
+    match command {
+        GitCommand::Import {
+            repo,
+            branch,
+            ref_name,
+            dry_run,
+            strict,
+            paths,
+            author_map,
+        } => {
+            let args = commands::GitImport {
+                repo,
+                branch: branch.as_deref(),
+                ref_name: ref_name.as_deref(),
+                dry_run: *dry_run,
+                strict: *strict,
+                paths: paths.as_deref(),
+                author_map: author_map.as_deref(),
+            };
+            let (ref_name, summary) = commands::git_import(&client, &args)?;
+            out.write_all(commands::report(&summary, &ref_name, *dry_run).as_bytes())
+        }
+        GitCommand::Export {
+            repo,
+            ref_name,
+            branch,
+            paths,
+            email_domain,
+            init,
+            strict,
+            verify,
+            dry_run,
+        } => {
+            let args = commands::GitExport {
+                repo,
+                ref_name,
+                branch: branch.as_deref(),
+                paths: paths.as_deref(),
+                email_domain,
+                init: *init,
+                strict: *strict,
+                verify: *verify,
+                mode: if *dry_run {
+                    commands::Mode::DryRun
+                } else {
+                    commands::Mode::Write
+                },
+            };
+            let (branch, summary) = commands::git_export(&client, &args)?;
+            out.write_all(commands::export_report(&summary, ref_name, &branch).as_bytes())
+        }
+    }
+    .map_err(Error::Output)
 }
 
 #[cfg(test)]

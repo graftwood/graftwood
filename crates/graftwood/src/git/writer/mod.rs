@@ -364,6 +364,28 @@ fn quote(path: &str) -> String {
     out
 }
 
+/// Creates a bare repository at `repo`, and its directory if it is missing.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::GitFailed`] when `git` cannot run or refuses.
+pub(crate) fn init_bare(repo: &Path) -> Result<()> {
+    let output = std::process::Command::new(GIT)
+        .args(["init", "--bare", "-q"])
+        .arg(repo)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| failed("init", format!("cannot run git: {error}")))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(failed(
+            "init",
+            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        ))
+    }
+}
+
 /// Moves `name` to `new` only if it still holds `old` (`None` meaning it must
 /// not exist yet): a compare-and-swap, so two writers cannot both succeed.
 ///

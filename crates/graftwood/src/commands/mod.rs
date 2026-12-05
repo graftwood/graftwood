@@ -36,6 +36,7 @@
 
 mod clone;
 mod commit;
+mod git_export;
 mod git_import;
 mod import;
 mod observe;
@@ -46,6 +47,9 @@ mod update;
 
 pub(crate) use clone::{clone, unique, verified, walk_trees};
 pub(crate) use commit::commit;
+pub(crate) use git_export::{
+    DEFAULT_EMAIL_DOMAIN, GitExport, Mode, git_export, report as export_report,
+};
 pub(crate) use git_import::{GitImport, git_import, report};
 pub(crate) use import::import;
 pub(crate) use observe::{Basis, observe, remember};
