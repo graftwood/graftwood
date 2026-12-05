@@ -172,7 +172,7 @@ fn strict_fails_with_a_message_and_a_failure_status() {
     assert!(!strict.status.success());
     assert_eq!(
         stderr(&strict),
-        "gw: --strict was given and the import would leave out entries (1)\n"
+        "gw: --strict was given and entries would be left out (1)\n"
     );
     let lenient = gw(&server, &[path]);
     assert!(lenient.status.success(), "{}", stderr(&lenient));

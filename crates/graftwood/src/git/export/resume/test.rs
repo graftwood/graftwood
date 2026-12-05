@@ -14,7 +14,7 @@ use super::{Start, log, resume};
 use crate::git::Reader;
 use crate::git::export::notes::{self, NOTES_REF, Note};
 use crate::git::fixture::Fixture;
-use crate::git::writer::{Writer, update_ref};
+use crate::git::writer::{Parent, Writer, update_ref};
 use crate::test_support::{real_server, unreachable_server};
 use crate::{Error, ServerClient};
 
@@ -64,7 +64,7 @@ fn exported(name: &str, changesets: &[ObjectId], notes_on: bool) -> (Fixture, Ve
     }
     update_ref(repo.dir(), BRANCH, commits.last().unwrap(), None).unwrap();
     if notes_on {
-        let entries: Vec<(String, Note)> = commits
+        let entries: Vec<(Parent, Note)> = commits
             .iter()
             .zip(changesets)
             .enumerate()
@@ -74,7 +74,7 @@ fn exported(name: &str, changesets: &[ObjectId], notes_on: bool) -> (Fixture, Ve
                     lsn: lsn as u64,
                     entries: BTreeMap::default(),
                 };
-                (commit.clone(), note)
+                (Parent::Commit(commit.clone()), note)
             })
             .collect();
         let mut writer = Writer::open(repo.dir(), "setup").unwrap();

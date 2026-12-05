@@ -16,7 +16,7 @@ use super::reader::{GIT, command, failed, git};
 use crate::Result;
 
 /// A name for an object the child has been sent, valid until it exits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Mark(u64);
 
 /// A commit to build on.
@@ -55,8 +55,9 @@ pub(crate) enum Op<'a> {
     },
     /// Attach a note to a commit. Valid only in a commit on a notes reference.
     Note {
-        /// The hex id of the annotated commit.
-        commit: &'a str,
+        /// The annotated commit: by mark when this writer made it, since git
+        /// cannot yet find an object it has not finished writing.
+        commit: &'a Parent,
         /// The note's text.
         text: &'a [u8],
     },
@@ -294,7 +295,7 @@ impl Writer {
                 }
             },
             Op::Note { commit, text } => {
-                self.queue(format!("N inline {commit}\n").as_bytes());
+                self.queue(format!("N inline {}\n", name(commit)).as_bytes());
                 self.data(text);
             }
         }

@@ -83,7 +83,11 @@ fn is_empty_dir(path: &Path) -> Result<bool> {
 
 /// Walks the snapshot breadth first, one fetch per level, and returns every
 /// file under `filter` (everything when it is empty).
-fn walk_trees(client: &ServerClient, root: ObjectId, filter: &[&str]) -> Result<Vec<Wanted>> {
+pub(crate) fn walk_trees(
+    client: &ServerClient,
+    root: ObjectId,
+    filter: &[&str],
+) -> Result<Vec<Wanted>> {
     let mut wanted = Vec::new();
     let mut level: Vec<(String, ObjectId)> = vec![(String::new(), root)];
     let mut depth = 0;
@@ -116,14 +120,14 @@ fn walk_trees(client: &ServerClient, root: ObjectId, filter: &[&str]) -> Result<
     Ok(wanted)
 }
 
-pub(super) fn unique(ids: impl Iterator<Item = ObjectId>) -> Vec<ObjectId> {
+pub(crate) fn unique(ids: impl Iterator<Item = ObjectId>) -> Vec<ObjectId> {
     let mut seen = HashSet::new();
     ids.filter(|id| seen.insert(*id)).collect()
 }
 
 /// Decodes a fetched frame stream, checking that it holds exactly the
 /// requested objects and that each one hashes to its id.
-pub(super) fn verified<'a>(
+pub(crate) fn verified<'a>(
     bytes: &'a [u8],
     kind: ObjectKind,
     requested: &[ObjectId],

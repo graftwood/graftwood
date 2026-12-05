@@ -28,6 +28,10 @@ pub(crate) struct Options {
 pub(crate) struct Known<'a> {
     /// Whether the repository holds the commit with this hex id.
     pub(crate) held: &'a dyn Fn(&str) -> bool,
+    /// Whether a commit the repository holds can follow the previous exported
+    /// commit as it is: its first parent is that commit, or it has none and
+    /// this is the root.
+    pub(crate) fits: &'a dyn Fn(&str) -> bool,
     /// The commit each of the changeset's second and later parents was
     /// exported as, or `None` for one that was not.
     pub(crate) extra_parents: &'a [Option<String>],
@@ -95,8 +99,9 @@ pub(crate) struct Build {
     pub(crate) steps: Vec<Step>,
     /// The second and later parents, as commit ids.
     pub(crate) merged: Vec<String>,
-    /// What this export adds to the commit's note: `export.skipped` and
-    /// `export.dropped-parents`, only when there is something to say.
+    /// What this export adds to the commit's note: `export.skipped`,
+    /// `export.dropped-parents`, and `export.reuse-refused`, only when there is
+    /// something to say.
     pub(crate) extra: BTreeMap<String, String>,
     /// The paths left out.
     pub(crate) skips: Vec<Skip>,
@@ -117,12 +122,16 @@ pub(crate) enum Planned {
 /// Plans the commit for `changeset`.
 pub(crate) fn plan(changeset: &Changeset, options: &Options, known: &Known<'_>) -> Planned {
     let meta = &changeset.metadata;
+    let mut refused = false;
     if options.prefix.is_none()
         && !meta.contains_key("rebased-from")
         && let Some(commit) = meta.get("git.commit")
         && (known.held)(commit)
     {
-        return Planned::Reuse(commit.clone());
+        if (known.fits)(commit) {
+            return Planned::Reuse(commit.clone());
+        }
+        refused = true;
     }
     let (steps, skips) = steps(&changeset.changes, options);
     if options.prefix.is_some() && steps.is_empty() && skips.is_empty() {
@@ -131,6 +140,12 @@ pub(crate) fn plan(changeset: &Changeset, options: &Options, known: &Known<'_>) 
     let mut extra = BTreeMap::new();
     if !skips.is_empty() {
         extra.insert("export.skipped".to_owned(), describe(&skips));
+    }
+    if refused {
+        extra.insert(
+            "export.reuse-refused".to_owned(),
+            "its first parent is not the previous exported commit".to_owned(),
+        );
     }
     let merged = merged_parents(changeset, known, &mut extra);
     Planned::Build(Box::new(Build {

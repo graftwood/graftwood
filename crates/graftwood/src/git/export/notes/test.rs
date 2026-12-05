@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 
 use graftwood_core::{ObjectId, ObjectKind, object_id};
 
-use super::{NOTES_REF, Note, escape, read, unescape, write};
+use super::{NOTES_REF, Note, escape, escape_key, read, unescape, write};
 use crate::Error;
 use crate::git::Reader;
 use crate::git::fixture::Fixture;
-use crate::git::writer::{Writer, update_ref};
+use crate::git::writer::{Parent, Writer, update_ref};
 
 fn id(n: u8) -> ObjectId {
     object_id(ObjectKind::Changeset, &[n])
@@ -66,7 +66,8 @@ fn a_note_survives_a_round_trip_with_awkward_values() {
 fn a_dangling_backslash_reads_as_itself() {
     assert_eq!(unescape("x\\"), "x\\");
     assert_eq!(escape("a\nb\\"), "a\\nb\\\\");
-    assert_eq!(escape("k: v"), "k\\c v");
+    assert_eq!(escape("k: v"), "k: v");
+    assert_eq!(escape_key("k: v"), "k\\c v");
     assert_eq!(unescape("a\\qb"), "aqb");
 }
 
@@ -108,7 +109,13 @@ fn reading_a_commit_with_no_note_or_no_reference_is_none() {
     let reader = Reader::open(repo.dir()).unwrap();
     assert_eq!(read(&reader, &ids[0]).unwrap(), None, "no reference at all");
     let mut writer = Writer::open(repo.dir(), "n").unwrap();
-    let mark = write(&mut writer, None, &[(ids[1].clone(), note(1, &[]))], 100).unwrap();
+    let mark = write(
+        &mut writer,
+        None,
+        &[(Parent::Commit(ids[1].clone()), note(1, &[]))],
+        100,
+    )
+    .unwrap();
     let tip = writer.id(mark).unwrap();
     writer.finish().unwrap();
     update_ref(repo.dir(), NOTES_REF, &tip, None).unwrap();
@@ -145,7 +152,7 @@ fn new_notes_extend_the_existing_ones_instead_of_replacing_them() {
     let mark = write(
         &mut writer,
         None,
-        &[(ids[0].clone(), note(0, &[("k", "v")]))],
+        &[(Parent::Commit(ids[0].clone()), note(0, &[("k", "v")]))],
         100,
     )
     .unwrap();
@@ -155,8 +162,8 @@ fn new_notes_extend_the_existing_ones_instead_of_replacing_them() {
 
     let mut writer = Writer::open(repo.dir(), "second").unwrap();
     let both = [
-        (ids[1].clone(), note(1, &[])),
-        (ids[2].clone(), note(2, &[("x", "y")])),
+        (Parent::Commit(ids[1].clone()), note(1, &[])),
+        (Parent::Commit(ids[2].clone()), note(2, &[("x", "y")])),
     ];
     let mark = write(&mut writer, Some(&first), &both, 200).unwrap();
     let second = writer.id(mark).unwrap();
@@ -203,10 +210,15 @@ fn hundreds_of_notes_keep_every_earlier_note_readable() {
         .collect();
     commits.finish().unwrap();
     let mut writer = Writer::open(repo.dir(), "many").unwrap();
-    let notes: Vec<(String, Note)> = blobs
+    let notes: Vec<(Parent, Note)> = blobs
         .iter()
         .enumerate()
-        .map(|(n, blob)| (blob.clone(), note(u8::try_from(n % 200).unwrap(), &[])))
+        .map(|(n, blob)| {
+            (
+                Parent::Commit(blob.clone()),
+                note(u8::try_from(n % 200).unwrap(), &[]),
+            )
+        })
         .collect();
     let mark = write(&mut writer, None, &notes, 100).unwrap();
     let first = writer.id(mark).unwrap();
@@ -217,7 +229,7 @@ fn hundreds_of_notes_keep_every_earlier_note_readable() {
     let mark = write(
         &mut writer,
         Some(&first),
-        &[(ids[0].clone(), note(250, &[]))],
+        &[(Parent::Commit(ids[0].clone()), note(250, &[]))],
         200,
     )
     .unwrap();

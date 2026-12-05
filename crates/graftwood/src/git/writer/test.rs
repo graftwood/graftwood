@@ -242,7 +242,7 @@ fn a_note_commit_extends_existing_notes() {
                 b"notes",
                 None,
                 &[Op::Note {
-                    commit: &first,
+                    commit: &Parent::Commit(first.clone()),
                     text: b"one\n",
                 }],
             ),
@@ -255,7 +255,7 @@ fn a_note_commit_extends_existing_notes() {
                 b"notes",
                 Some(Parent::Mark(one)),
                 &[Op::Note {
-                    commit: &second,
+                    commit: &Parent::Commit(second.clone()),
                     text: b"two\n",
                 }],
             ),
