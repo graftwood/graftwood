@@ -280,3 +280,42 @@ fn a_body_cut_short_over_the_limit_is_a_git_failed_error() {
     let error = read_object(&mut from, 2).unwrap_err();
     assert!(matches!(error, Error::GitFailed { .. }), "{error}");
 }
+
+#[test]
+fn a_reference_is_read_when_it_exists_and_none_when_it_does_not() {
+    let (repo, ids) = history();
+    let reader = Reader::open(repo.dir()).unwrap();
+    assert_eq!(
+        reader.ref_value("refs/heads/main").unwrap(),
+        Some(ids[3].clone())
+    );
+    assert_eq!(reader.ref_value("refs/heads/nope").unwrap(), None);
+}
+
+#[test]
+fn a_note_is_read_when_present_and_none_when_absent() {
+    let (repo, ids) = history();
+    let reader = Reader::open(repo.dir()).unwrap();
+    assert_eq!(reader.note("graftwood", &ids[0]).unwrap(), None);
+    repo.git(&["notes", "--ref=graftwood", "add", "-m", "hello", &ids[1]]);
+    assert_eq!(
+        reader.note("graftwood", &ids[1]).unwrap().as_deref(),
+        Some("hello\n")
+    );
+    assert_eq!(reader.note("graftwood", &ids[0]).unwrap(), None);
+    assert_eq!(
+        reader
+            .note("refs/notes/graftwood", &ids[1])
+            .unwrap()
+            .as_deref(),
+        Some("hello\n")
+    );
+}
+
+#[test]
+fn a_note_for_something_that_is_not_an_object_is_a_git_failed_error() {
+    let (repo, _) = history();
+    let reader = Reader::open(repo.dir()).unwrap();
+    let error = reader.note("graftwood", "not-an-object").unwrap_err();
+    assert!(matches!(error, Error::GitFailed { .. }), "{error}");
+}

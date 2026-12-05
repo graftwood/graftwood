@@ -126,6 +126,11 @@ impl Writer {
         })
     }
 
+    /// The scratch reference commits go to unless one is named.
+    pub(crate) fn scratch(&self) -> &str {
+        &self.scratch
+    }
+
     /// Writes a blob and returns its mark.
     ///
     /// # Errors

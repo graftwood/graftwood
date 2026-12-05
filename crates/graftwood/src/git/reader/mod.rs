@@ -176,6 +176,61 @@ impl Reader {
         }
     }
 
+    /// The commit id that the reference `name` holds, or `None` when it does
+    /// not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::GitFailed`] when `git` cannot run.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the export resume that uses it lands in a later task"
+        )
+    )]
+    pub(crate) fn ref_value(&self, name: &str) -> Result<Option<String>> {
+        let args = ["rev-parse", "--verify", "-q", "--end-of-options", name];
+        Ok(self
+            .answer("rev-parse", &args)?
+            .map(|out| String::from_utf8_lossy(&out).trim().to_owned()))
+    }
+
+    /// The note that the notes reference `notes_ref` holds for `commit`, or
+    /// `None` when there is none, including when the reference does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::GitFailed`] when `git` cannot run or the note is not
+    /// UTF-8.
+    pub(crate) fn note(&self, notes_ref: &str, commit: &str) -> Result<Option<String>> {
+        let reference = format!("--ref={notes_ref}");
+        let args = ["notes", reference.as_str(), "show", commit];
+        self.answer("notes show", &args)?
+            .map(|out| {
+                String::from_utf8(out)
+                    .map_err(|_| failed("notes show", "the note is not UTF-8".to_owned()))
+            })
+            .transpose()
+    }
+
+    /// Runs a `git` command whose exit code 1 means "nothing there": its
+    /// output on success, `None` on code 1, and an error on anything else.
+    fn answer(&self, name: &str, args: &[&str]) -> Result<Option<Vec<u8>>> {
+        let output = command(GIT, &self.repo, args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| failed(name, format!("cannot run git: {error}")))?;
+        match output.status.code() {
+            Some(0) => Ok(Some(output.stdout)),
+            Some(1) => Ok(None),
+            _ => Err(failed(
+                name,
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            )),
+        }
+    }
+
     /// Reads the object with this hex id, or `None` when the repository does
     /// not hold it.
     ///
