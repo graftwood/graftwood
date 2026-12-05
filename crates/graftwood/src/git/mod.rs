@@ -1,4 +1,5 @@
-//! Importing a git repository's history as changesets.
+//! Moving history between git and Graftwood: importing a repository's history
+//! as changesets, and writing changesets out as commits.
 //!
 //! Git is read through the `git` binary, as `docs/adr/0003-read-git-through-the-git-binary.md`
 //! records: the [`reader`] runs `git rev-list` and `git cat-file --batch`, and
@@ -11,6 +12,14 @@ mod plan;
 mod reader;
 mod resume;
 mod tree;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the export loop that uses it lands in a later task"
+    )
+)]
+mod writer;
 
 #[cfg(test)]
 pub(crate) mod fixture;
