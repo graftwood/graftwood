@@ -17,6 +17,10 @@ categories = ["development-tools"]
 # native library. CI asserts it.
 [dependencies]
 serde = { workspace = true }
+
+# The doc examples and the tests that pin each payload's wire form read and
+# write JSON; nothing in the library does, so a client never pays for it.
+[dev-dependencies]
 serde_json = { workspace = true }
 
 [lints]
