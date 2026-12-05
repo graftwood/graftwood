@@ -182,13 +182,6 @@ impl Reader {
     /// # Errors
     ///
     /// Returns [`Error::GitFailed`] when `git` cannot run.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the export resume that uses it lands in a later task"
-        )
-    )]
     pub(crate) fn ref_value(&self, name: &str) -> Result<Option<String>> {
         let args = ["rev-parse", "--verify", "-q", "--end-of-options", name];
         Ok(self

@@ -610,3 +610,59 @@ fn git_import_takes_a_repository_and_its_options() {
         }
     );
 }
+
+#[test]
+fn git_export_takes_a_repository_and_its_options() {
+    let cli = Cli::try_parse_from([
+        "gw",
+        "git",
+        "export",
+        "/some/repo",
+        "--ref",
+        "release",
+        "--branch",
+        "mirror",
+        "--paths",
+        "src",
+        "--email-domain",
+        "example.org",
+        "--init",
+        "--strict",
+        "--verify",
+        "--dry-run",
+    ])
+    .unwrap();
+    assert_eq!(
+        cli.command,
+        Command::Git {
+            command: super::GitCommand::Export {
+                repo: "/some/repo".into(),
+                ref_name: "release".to_owned(),
+                branch: Some("mirror".to_owned()),
+                paths: Some("src".to_owned()),
+                email_domain: "example.org".to_owned(),
+                init: true,
+                strict: true,
+                verify: true,
+                dry_run: true,
+            }
+        }
+    );
+    let plain = Cli::try_parse_from(["gw", "git", "export", "r"]).unwrap();
+    assert_eq!(
+        plain.command,
+        Command::Git {
+            command: super::GitCommand::Export {
+                repo: "r".into(),
+                ref_name: "main".to_owned(),
+                branch: None,
+                paths: None,
+                email_domain: "graftwood.invalid".to_owned(),
+                init: false,
+                strict: false,
+                verify: false,
+                dry_run: false,
+            }
+        }
+    );
+}
