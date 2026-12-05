@@ -37,3 +37,6 @@ into the plan.
 - [`graftwood-git-ingestion.md`](graftwood-git-ingestion.md) — `gw git import`:
   first-parent import of a git repository through the `git` binary, with
   provenance metadata, resume, and a report of what was skipped.
+- [`graftwood-git-export.md`](graftwood-git-export.md) — `gw git export`:
+  deterministic, incremental export of a ref as a git branch through `git
+  fast-import`, with the changeset-to-commit map in `refs/notes/graftwood`.
