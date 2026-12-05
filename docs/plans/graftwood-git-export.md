@@ -1,6 +1,6 @@
 # Plan: Git export
 
-- **Status:** Proposed (phase 7)
+- **Status:** Done (phase 7)
 - **Specification:**
   [`../specs/graftwood-git-export.md`](../specs/graftwood-git-export.md)
 - **Builds on:** [`graftwood-git-ingestion.md`](graftwood-git-ingestion.md),
@@ -218,6 +218,33 @@ values. Only `writer` and the loop touch `git` or the server. Tests use the real
   the architecture spec's phase 7 entry. Record the import loop as the next spec
   amendment, with what the notes now guarantee.
 
+## What changed in the build
+
+The decisions above held except for these:
+
+- **Reuse checks the parent, not the tree** (decision 7). A reused commit must
+  have the previous exported commit as its first parent (none, for the root).
+  That is what the tree check was for, it needs no extra object read beyond the
+  commit, and it catches the case that actually occurs: an empty commit has no
+  changeset, so the commit after it is rebuilt, with an `export.reuse-refused`
+  line in its note.
+- **`ExportDiverged` is its own error** (decision 10), because import's
+  `Diverged` is worded for a recorded commit and a branch tip. `SkipsRefused` and
+  `RefRaced` are shared and now worded for both commands.
+- **A note names its commit by mark** inside the window that wrote the commit:
+  `fast-import` cannot find an object it has not finished writing, so `N <id>`
+  fails for a commit made a moment before.
+- **Scratch references are unique per window** (`export-<pid>-<n>`), so two
+  exports in one process, or two windows, never collide.
+- **No git version check.** ADR 0003 says the reader checks for git 2.30; the
+  code does not, and the writer relies only on `fast-import` features older than
+  that, so the task 1 test `git_older_than_the_minimum_is_named` was not written.
+- **`--paths`** names its default branch `graftwood/<ref>/<prefix>`, as decided,
+  and the changesets at the end of the history that leave the prefix alone are
+  read again on each run, because nothing records them.
+- **Second parents are mapped only within a run** (decision 6): a merge exported
+  in a later run than its second parent loses that parent, and says so in its note.
+
 ## Verification
 
 Per task: `cargo test -p graftwood git::` and the four contract commands. Before
@@ -246,11 +273,11 @@ check`, and the 1.89 build.
 
 ## Checklist
 
-- [ ] 1. ADR 0004 and the git writer
-- [ ] 2. Idents
-- [ ] 3. Planning one changeset
-- [ ] 4. Notes
-- [ ] 5. Resume
-- [ ] 6. The export loop
-- [ ] 7. `gw git export`
-- [ ] 8. Benchmark and close-out
+- [x] 1. ADR 0004 and the git writer
+- [x] 2. Idents
+- [x] 3. Planning one changeset
+- [x] 4. Notes
+- [x] 5. Resume
+- [x] 6. The export loop
+- [x] 7. `gw git export`
+- [x] 8. Benchmark and close-out

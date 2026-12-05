@@ -254,3 +254,50 @@ fn the_git_import_history_has_one_commit_per_fixture_file_and_every_file() {
     // by commit 2 and 3, so the last commit's content is the last rewrite.
     assert_eq!(git(&["show", "main:dir0000/file0001.txt"]), "rev 3\n");
 }
+
+#[test]
+fn the_git_export_scenarios_write_the_same_history_into_a_repository() {
+    let fixture = Fixture::generate(SHAPE, 3);
+    let backends: [(&str, Backend); 3] = [
+        ("git", git::run),
+        ("graftwood", graftwood::run),
+        ("graftwood-durable", graftwood::run_durable),
+    ];
+    for (name, run) in backends {
+        let dir = workdir(&format!("git-export-{name}"));
+        run(Scenario::GitExport, &fixture, &dir).unwrap();
+        let mirror = if name == "git" {
+            dir.join("mirror")
+        } else {
+            dir.join("mirror.git")
+        };
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&mirror)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{name}: git {args:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let branch = if name == "git" {
+            "main"
+        } else {
+            "graftwood/main"
+        };
+        assert_eq!(git(&["rev-list", "--count", branch]).trim(), "4", "{name}");
+        assert_eq!(
+            git(&["ls-tree", "-r", "--name-only", branch])
+                .lines()
+                .count(),
+            4,
+            "{name}"
+        );
+        assert_eq!(
+            git(&["show", &format!("{branch}:dir0000/file0001.txt")]),
+            "rev 3\n",
+            "{name}"
+        );
+    }
+}

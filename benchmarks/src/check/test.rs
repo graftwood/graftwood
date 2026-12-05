@@ -106,7 +106,7 @@ fn a_measurement_without_runs_is_an_error() {
 
 #[test]
 fn the_budgets_are_the_ones_the_module_documents() {
-    assert_eq!(BUDGETS.len(), 7);
+    assert_eq!(BUDGETS.len(), 8);
     assert!(BUDGETS.iter().all(|b: &Budget| b.limit > 0.0));
     assert!(BUDGETS.iter().all(|b| b.backend == "graftwood-durable"));
 }
@@ -159,4 +159,32 @@ fn the_journal_budgets_do_not_apply_to_a_small_fixture() {
     let mut small = journal_cells(40, 40);
     small.files = 1_000;
     assert_eq!(violations(&small, &BUDGETS).unwrap().len(), 0);
+}
+
+#[test]
+fn a_git_export_must_stay_within_eight_times_git_fast_import() {
+    let export = |graftwood: u64| {
+        big(vec![
+            cell("git", Scenario::GitExport, &[100]),
+            cell("graftwood-durable", Scenario::GitExport, &[graftwood]),
+        ])
+    };
+    assert_eq!(violations(&export(300), &BUDGETS).unwrap().len(), 0);
+    assert_eq!(
+        violations(&export(800), &BUDGETS).unwrap().len(),
+        0,
+        "at the limit"
+    );
+    let slow = violations(&export(900), &BUDGETS).unwrap();
+    assert_eq!(slow.len(), 1);
+    assert!(slow[0].contains("git export"), "{}", slow[0]);
+    let small = report(vec![
+        cell("git", Scenario::GitExport, &[100]),
+        cell("graftwood-durable", Scenario::GitExport, &[900]),
+    ]);
+    assert_eq!(
+        violations(&small, &BUDGETS).unwrap().len(),
+        0,
+        "a tiny fixture is dominated by fixed costs"
+    );
 }

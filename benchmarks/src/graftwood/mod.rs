@@ -130,22 +130,56 @@ fn run_with(
             timed(|| gw(&["--server", &base, "clone", &clone_arg, "--path", directory]))
         }
         Scenario::ConcurrentCommits => concurrent_commits(fixture, workdir, &base, &repo_arg),
-        Scenario::GitImport => {
-            let source = workdir.join("source");
-            crate::git::history(fixture, &source)?;
-            let source_arg = path_arg(&source)?;
-            timed(|| {
-                gw(&[
-                    "--server",
-                    &base,
-                    "--no-daemon",
-                    "git",
-                    "import",
-                    &source_arg,
-                ])
-            })
-        }
+        Scenario::GitImport => git_import(fixture, workdir, &base),
+        Scenario::GitExport => git_export(fixture, workdir, &base),
     }
+}
+
+/// The import scenario: `gw git import` of a git history into the server.
+fn git_import(fixture: &Fixture, workdir: &Path, base: &str) -> Result<Duration> {
+    let source = workdir.join("source");
+    crate::git::history(fixture, &source)?;
+    let source_arg = path_arg(&source)?;
+    timed(|| {
+        gw(&[
+            "--server",
+            base,
+            "--no-daemon",
+            "git",
+            "import",
+            &source_arg,
+        ])
+    })
+}
+
+/// The export scenario: the history is imported first, outside the timed
+/// region, and `gw git export` writes it into an empty bare repository.
+fn git_export(fixture: &Fixture, workdir: &Path, base: &str) -> Result<Duration> {
+    let source = workdir.join("source");
+    crate::git::history(fixture, &source)?;
+    let source_arg = path_arg(&source)?;
+    gw(&[
+        "--server",
+        base,
+        "--no-daemon",
+        "git",
+        "import",
+        &source_arg,
+        "--ref",
+        "main",
+    ])?;
+    let mirror_arg = path_arg(&workdir.join("mirror.git"))?;
+    timed(|| {
+        gw(&[
+            "--server",
+            base,
+            "--no-daemon",
+            "git",
+            "export",
+            &mirror_arg,
+            "--init",
+        ])
+    })
 }
 
 /// The concurrent scenario: several sparse working copies, each with one file

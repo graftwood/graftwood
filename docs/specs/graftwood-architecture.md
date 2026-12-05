@@ -240,7 +240,9 @@ each builds on the one before.
    adopt Graftwood without giving up the git tools, hosts, and clones it
    already has. It needs a persistent map from changesets to git commits, so
    that ids stay stable across exports and an import and an export round-trip,
-   specified in [`graftwood-git-export.md`](graftwood-git-export.md).
+   specified in [`graftwood-git-export.md`](graftwood-git-export.md) and
+   delivered by the [git export plan](../plans/graftwood-git-export.md) as `gw git
+   export`.
 8. **Network tiers.** The inter-machine transport, the regional cache, load
    shedding, and the upstream concurrency bounds.
 9. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)

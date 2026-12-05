@@ -44,6 +44,16 @@ pub fn run(scenario: Scenario, fixture: &Fixture, workdir: &Path) -> Result<Dura
             history(fixture, &source)?;
             timed(|| export(&source))
         }
+        Scenario::GitExport => {
+            let stream = history_stream(fixture);
+            let mirror = workdir.join("mirror");
+            std::fs::create_dir_all(&mirror).map_err(|source| Error::Io {
+                path: mirror.clone(),
+                source,
+            })?;
+            git(&mirror, &["init", "-q", "--bare"])?;
+            timed(|| pipe(&mirror, &["fast-import", "--quiet"], &stream))
+        }
         Scenario::Status => {
             import(&repo)?;
             let changed = repo.join(&fixture.files()[0].path);
@@ -93,7 +103,8 @@ pub fn run(scenario: Scenario, fixture: &Fixture, workdir: &Path) -> Result<Dura
 /// Builds a repository at `dir` whose history has one commit for each file of
 /// the fixture: commit `k` adds file `k` and rewrites file `k / 2`. It is
 /// written with `git fast-import`, which is how a history of thousands of
-/// commits is made in a moment.
+/// commits is made in a moment, and is also what the `git-export` scenario
+/// times on git's side.
 ///
 /// # Errors
 ///
@@ -105,6 +116,11 @@ pub(crate) fn history(fixture: &Fixture, dir: &Path) -> Result<()> {
         source,
     })?;
     git(dir, &["init", "-q"])?;
+    pipe(dir, &["fast-import", "--quiet"], &history_stream(fixture))
+}
+
+/// The `git fast-import` stream of the history [`history`] builds.
+pub(crate) fn history_stream(fixture: &Fixture) -> Vec<u8> {
     let mut stream = Vec::new();
     for (k, file) in fixture.files().iter().enumerate() {
         let message = format!("commit {k}\n");
@@ -132,7 +148,7 @@ pub(crate) fn history(fixture: &Fixture, dir: &Path) -> Result<()> {
         }
         stream.push(b'\n');
     }
-    pipe(dir, &["fast-import", "--quiet"], &stream)
+    stream
 }
 
 /// Reads the whole history out of the repository at `dir`, as a stream of
