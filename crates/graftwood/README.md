@@ -48,7 +48,8 @@ gw git export ../mirror.git --init               # `main`'s history as a git bra
 `diff`, `rebase`, `land`, and `revert` name a changeset by id or by ref (`FROM` defaults to `main`); a
 64-character hex string is always read as an id. They follow the server's
 pages to the end, printing as each page arrives. A working
-copy keeps its state in `.gw/state.json`, and `commit` talks to the server
+copy keeps its state in `.gw/state` (binary; a `.gw/state.json` from an earlier
+version is still read, and replaced the next time the state is saved), and `commit` talks to the server
 the working copy came from. If someone else moved the ref first, the server
 rebases the commit onto the new tip and lands it, and `commit` then writes
 exactly what the other writers changed into the working copy (within its sparse
