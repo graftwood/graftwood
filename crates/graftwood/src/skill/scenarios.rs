@@ -39,6 +39,11 @@ impl World {
         world
     }
 
+    /// A server with no history at all.
+    pub(super) fn bare(name: &str) -> Self {
+        Self::empty(name, real_server())
+    }
+
     fn empty(name: &str, base: String) -> Self {
         Self {
             base,
@@ -442,4 +447,58 @@ pub(super) fn a_directory_that_is_not_a_working_copy_is_cloned() -> Vec<String> 
     let copy = world.clone_into("copy", None);
     world.assert_current(&copy);
     world.printed
+}
+
+/// A history imported from git, exported back out, and refused a second import
+/// over history of its own.
+pub(super) fn git_history_goes_in_and_comes_out() -> Vec<String> {
+    use crate::git::fixture::Fixture;
+
+    let mut source = Fixture::new("skill-git-source");
+    source.write("a.txt", b"a\n");
+    source.commit("first");
+    source.tick();
+    source.write("b.txt", b"b\n");
+    source.commit("second");
+
+    let mut world = World::bare("skill-git");
+    let repo = source.dir().to_str().unwrap().to_owned();
+    let out = world
+        .gw(&["git", "import", &repo, "--ref", "main"])
+        .unwrap();
+    assert!(
+        out.starts_with("imported 2 changesets from 2 commits into main"),
+        "{out}"
+    );
+    let again = world
+        .gw(&["git", "import", &repo, "--ref", "main"])
+        .unwrap();
+    assert!(again.contains("is up to date"), "{again}");
+
+    let mirror = world.dir("mirror.git");
+    let mirror_arg = mirror.to_str().unwrap().to_owned();
+    let out = world.gw(&["git", "export", &mirror_arg, "--init"]).unwrap();
+    assert!(out.starts_with("exported 2 changesets"), "{out}");
+    let again = world.gw(&["git", "export", &mirror_arg]).unwrap();
+    assert!(again.contains("is up to date"), "{again}");
+    let tip = source.git(&["rev-parse", "main"]);
+    let exported = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&mirror)
+        .args(["rev-parse", "graftwood/main"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(exported.stdout).unwrap().trim(),
+        tip,
+        "the same commit ids"
+    );
+
+    // A repository holds one root, so a native history cannot be imported over.
+    let mut native = World::with("skill-git-native", FILES);
+    let error = native.gw(&["git", "import", &repo]).unwrap_err();
+    assert!(matches!(error, Error::RepositoryNotEmpty), "{error}");
+    let mut printed = world.printed;
+    printed.extend(native.printed);
+    printed
 }
