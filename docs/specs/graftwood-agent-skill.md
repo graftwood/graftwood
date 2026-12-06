@@ -45,8 +45,13 @@ the commands, they are worse than nothing, because an agent trusts them.
   conflicting file, which is itself a local change.
 - **Stay true.** A test fails the build when the skill names a command, flag, or
   error that `gw` does not have, or a recovery that does not work.
+- **Install with `npx skills add`.** `npx skills add graftwood/graftwood` finds the
+  skill and installs it into whichever agents the user has, with no step that
+  needs `gw` or Rust. This is the main way people get the skill, so the repository
+  is laid out for that tool's discovery, and a test keeps it so.
 - **Match the binary.** The skill an agent reads is the one that shipped with the
-  `gw` it runs, so `cargo install graftwood` is enough.
+  `gw` it runs, so `cargo install graftwood` is enough too, through `gw skill
+  install`.
 - **Load cheaply.** The first thing an agent reads is small. Detail sits in
   separate files it opens only when it needs them.
 
@@ -81,6 +86,11 @@ skills/graftwood/
     ├── commands.md       # each command: arguments, output, exit status
     └── git.md            # `gw git import` and `export`, for a repository that also uses git
 ```
+
+The directory is the whole skill. It is self-contained: every link in it points
+inside it, and nothing it needs lives elsewhere in the repository, because an
+installer copies the directory and nothing else. The evaluation tasks therefore
+live outside it, in `evals/agent-skill/`.
 
 `SKILL.md` starts with frontmatter and then plain Markdown:
 
@@ -128,8 +138,26 @@ each recovery is performed by a test.
 
 ### Shipping it
 
-The skill is part of the `graftwood` crate, embedded in the `gw` binary, so it is
-published with it and always matches it. Two commands:
+There are two ways to get the skill, and they carry the same files.
+
+**`npx skills add`.** The [skills CLI](https://github.com/vercel-labs/skills) installs
+a skill from a GitHub repository, and finds it by looking for a `SKILL.md` under
+`skills/` (and at the root), whose frontmatter has a `name` and a `description`.
+`skills/graftwood/SKILL.md` is where it looks, so, from any machine with Node:
+
+```sh
+npx skills add graftwood/graftwood                    # choose the agents to install into
+npx skills add graftwood/graftwood --skill graftwood  # name the skill, for a repository with several
+npx skills add graftwood/graftwood --list             # show what would be installed, install nothing
+```
+
+The repository holds no other `SKILL.md`, so the tool has one skill to find and
+nothing to choose between. It is installed per project or globally, as the user
+asks of the tool; Graftwood does nothing to support either beyond the layout.
+
+**`gw skill`.** The skill is also embedded in the `gw` binary, so a machine that
+has `gw` and no Node has it, published with the `graftwood` crate and matching it.
+Two commands:
 
 ```sh
 gw skill print [FILE]          # FILE is a path inside the skill, `SKILL.md` by default
@@ -157,6 +185,9 @@ The skill states only what the code does and a test checks. In particular:
 
 - **One source.** The embedded files and `skills/graftwood/` are the same bytes,
   read from the repository at build time. There is no second copy to edit.
+- **Found by the installer.** `skills/graftwood/SKILL.md` exists, its frontmatter
+  has a `name` equal to its directory (lower case and hyphens) and a one-line
+  `description`, and no other `SKILL.md` is anywhere in the repository.
 - **Small front door.** `SKILL.md` is under 200 lines, and every Markdown file in
   the skill is under 500, like the rest of the repository's documentation.
 - **No secrets, no paths of one machine.** The skill names environment variables, not
@@ -171,7 +202,8 @@ The skill states only what the code does and a test checks. In particular:
 
 Whether a model, given the skill, completes real tasks is a question for people,
 not for CI. The plan includes a set of tasks, each with a starting repository and a
-checker, kept in `skills/graftwood/evals/`:
+checker, kept in `evals/agent-skill/` and not in the skill, so no user installs
+them:
 
 - change one file under a sparse clone and commit it;
 - commit after another writer landed on the same directory;
@@ -180,13 +212,21 @@ checker, kept in `skills/graftwood/evals/`:
 - revert a changeset that broke the build;
 - export a ref to git and find the commit for a changeset.
 
-Each is run with and without the skill, by hand or in a manual workflow. The
+Each is run with and without the skill, by hand or in a manual workflow, with the
+skill installed the way a user would, by `npx skills add`. The
 results go in the pull request that changes the skill. They do not gate a merge.
 
 ## Acceptance criteria
 
 The skill is accepted when:
 
+- `npx skills add graftwood/graftwood --list` names the `graftwood` skill and no
+  other, and `npx skills add graftwood/graftwood --skill graftwood` installs the
+  whole directory, `references/` included, into at least one agent, checked by hand
+  against the repository's default branch before each release;
+- a test checks, without Node or a network, the layout that tool needs: the file's
+  path, the frontmatter fields, the name matching the directory, and no other
+  `SKILL.md` in the repository;
 - `gw skill print` and `gw skill install` work offline, from the binary alone;
 - `install` writes exactly the embedded files, refuses to overwrite a different
   directory without `--force`, and is a no-op when the directory already matches;
@@ -220,6 +260,17 @@ The skill is accepted when:
 - **A second skill for operators?** Running the server and daemon, reading their
   logs, restoring from a snapshot. It has a different reader and a different risk,
   so it would be a separate skill, if it is wanted at all.
+- **Does CI run `npx skills add`?** The layout test above checks what the tool is
+  documented to need. Running the tool itself, against the working tree, would check
+  that it still agrees, at the cost of Node, a network fetch of the tool, and a
+  failure whenever the tool changes. The proposal runs it by hand before a release
+  and keeps the offline test in CI.
+- **Which version of the skill does a user get?** `npx skills add` installs what is
+  on the repository's default branch, which can be ahead of the `gw` a user has
+  installed, and a skill that describes a command their `gw` lacks is the failure this
+  spec exists to prevent. The skill should say which `gw` it was written for and tell
+  the agent to run `gw version` and, if they differ, `gw skill print` for the matching
+  text; whether the tool can also install a tag is to be checked in the plan.
 - **Which skill format?** The proposal follows the common directory-and-frontmatter
   layout. If several incompatible formats are in use by the agents Graftwood cares
   about, which is the one source we render the others from?
