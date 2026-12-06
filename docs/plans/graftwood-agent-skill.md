@@ -1,8 +1,6 @@
 # Plan: Agent skill
 
-- **Status:** Proposed (phase 8). Implementation starts when the specification is
-  accepted; the decisions below are this plan's answers to its open questions, for
-  review.
+- **Status:** Done (phase 8)
 - **Specification:**
   [`../specs/graftwood-agent-skill.md`](../specs/graftwood-agent-skill.md)
 - **Builds on:** [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md) and
@@ -301,6 +299,27 @@ linked, the amendments below), `docs/specs/graftwood-architecture.md`,
 - The `gw` README and crate docs: `gw skill`.
 - This plan's status to Done, and its checklist.
 
+## What changed in the build
+
+The decisions above held except for these:
+
+- **Decision 1 chose the symlink**, and the spike also found the contributor skill
+  `gh-stack`; both are in decision 1's spike result, and the spec's invariant was
+  amended.
+- **The minimum `gw` is 0.2.2, not 0.3**, because `gw skill` is additive and the
+  release workflow bumps additive changes as a patch. The test allows a minimum up
+  to the next patch release.
+- **Error rows are keyed by message.** `gw` prints no variant names, so each row
+  quotes what the agent sees and gives the name in backticks.
+- **Scenarios run through the real command parser** (`cli::run`), against a real
+  server, and return what they printed; the `RefConflict` row uses a small
+  forwarding server that refuses the first landing. There are nine: the planned
+  seven, one for `NotAWorkingCopy` and `AlreadyExists`, and one for `gw git`.
+- **Output lines are matched after normalising** ids, URLs, absolute paths, and
+  numbers.
+- **`verify.sh` and `run-claude.sh`** were added to `evals/agent-skill/`, to show the
+  checkers fail on a start and pass on a solution, and to run a task with Claude Code.
+
 ## Verification
 
 Per task, the focused tests (`cargo test -p graftwood skill`), then the contract:
@@ -322,12 +341,12 @@ No benchmark is needed: nothing on a hot path changes.
 
 ## Completion checklist
 
-- [ ] 1. Spike settles the embedding and shows what `npx skills add` finds.
-- [ ] 2. The layout and frontmatter tests pass on the real files.
-- [ ] 3. `gw skill print` and `gw skill install`, with their two errors tested.
-- [ ] 4. The working loop and `commands.md`, every command line parsed.
-- [ ] 5. `recovery.md`, every recovery performed, every error and output pinned.
-- [ ] 6. `git.md`.
-- [ ] 7. The layout script in CI, the README section, the release checklist.
-- [ ] 8. Six evaluation tasks, run with and without the skill, results recorded.
-- [ ] 9. Spec, architecture, roadmap, and READMEs updated; this plan Done.
+- [x] 1. Spike settles the embedding and shows what `npx skills add` finds.
+- [x] 2. The layout and frontmatter tests pass on the real files.
+- [x] 3. `gw skill print` and `gw skill install`, with their two errors tested.
+- [x] 4. The working loop and `commands.md`, every command line parsed.
+- [x] 5. `recovery.md`, every recovery performed, every error and output pinned.
+- [x] 6. `git.md`.
+- [x] 7. The layout script in CI, the README section, the release checklist.
+- [x] 8. Six evaluation tasks, run with and without the skill, results recorded.
+- [x] 9. Spec, architecture, roadmap, and READMEs updated; this plan Done.

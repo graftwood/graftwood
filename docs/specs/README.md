@@ -10,7 +10,7 @@
 | [Graftwood client and daemon](graftwood-client-daemon.md) | Implemented |
 | [Graftwood git ingestion](graftwood-git-ingestion.md) | Implemented |
 | [Graftwood git export](graftwood-git-export.md) | Implemented |
-| [Graftwood agent skill](graftwood-agent-skill.md) | Draft |
+| [Graftwood agent skill](graftwood-agent-skill.md) | Implemented |
 | [Graftwood packages](graftwood-packaging.md) | Draft |
 
 Specifications define what the system must do before implementation details

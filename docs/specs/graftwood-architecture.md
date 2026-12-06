@@ -246,7 +246,9 @@ each builds on the one before.
 8. **Agent skill.** A short skill file that teaches a coding agent the `gw`
    working loop and how to recover when a commit or update is refused, shipped
    in the `gw` binary and kept true by tests, specified in
-   [`graftwood-agent-skill.md`](graftwood-agent-skill.md).
+   [`graftwood-agent-skill.md`](graftwood-agent-skill.md) and delivered by the
+   [agent skill plan](../plans/graftwood-agent-skill.md) as `skills/graftwood/`
+   and `gw skill`.
 9. **Packages.** Installable `gw`, `graftwood-server`, and `graftwood-daemon`
    for Linux (amd64 and arm64, as `.deb`, `.rpm`, and `.tar.gz`, and a static
    musl `.tar.gz`) and macOS on Apple silicon (`.dmg` and `.tar.gz`), attached to each release, with Windows served by the Linux
