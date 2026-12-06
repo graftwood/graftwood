@@ -70,14 +70,26 @@ it is its own change).
    also turns a new dependency's license into a build decision. Output goes to
    `share/doc/` in each package. `cargo-deny`, which the spec also names, is not
    added: the project does not use it, and a second tool is a second decision.
-7. **The units are minimal, and nothing in them is a default the operator did not
-   choose.** The server unit runs `graftwood-server --listen 127.0.0.1:7878
+7. **The units and plists are minimal, ship in the tarballs too, and are never
+   loaded.** The server unit runs `graftwood-server --listen 127.0.0.1:7878
    --data-dir /var/lib/graftwood` with `DynamicUser=yes`,
    `StateDirectory=graftwood`, and the usual sandboxing (`NoNewPrivileges`,
    `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`). The daemon unit is a user
    unit running `graftwood-daemon` with its defaults. Neither is enabled and neither
    package has a maintainer script: `cargo-deb` writes none unless asked, and the plan
-   asks for none. A test fails if a package contains one.
+   asks for none. A test fails if a package contains one. The files are written
+   once, with `@BINDIR@` where the program's path goes, in `packaging/systemd/` and
+   `packaging/launchd/`; `build-package.sh` substitutes `/usr/bin` for the `.deb` and
+   `.rpm` and `/usr/local/bin` for the tarballs and the disk image, and copies them
+   into `share/graftwood/{systemd,launchd}/` (Linux tarballs get the units, macOS
+   the plists). The macOS ones are per-user LaunchAgents, labelled `dev.graftwood.server`
+   and `dev.graftwood.daemon` after the project's domain, and the server's runs through
+   `/bin/sh -c` so its data directory can be `"$HOME/Library/Application
+   Support/Graftwood"`. Copying one to `~/Library/LaunchAgents` is the user's opt-in.
+   Whether CI should *load* them is left to the dry run: GitHub's macOS runners may
+   have no login session for `launchctl bootstrap gui/<uid>`, so the plan lints the
+   plists with `plutil -lint` and runs the property list's command line by hand,
+   and loads them in a real session once before the first release.
 8. **The musl check comes first, and gates the rest of the musl work.** Task 1 builds
    and tests the workspace for both musl targets and records what it finds. If SQLite
    or any dependency needs a fix, that is its own PR before task 2; if it cannot be
@@ -125,7 +137,8 @@ each binary equal to the workspace version read from `cargo metadata`.
 
 Then the script: `cargo build --release --locked -p graftwood -p graftwood-server -p
 graftwood-daemon`, stage `bin/`, `LICENSE`, `README.md`, archive. The notices
-(`share/doc/`) come in task 6; until then the test's list has no `share/`.
+(`share/doc/`) come in task 6, and the service files (`share/graftwood/`) in tasks 3
+and 4; until then the test's list has no `share/`.
 
 **Exit:** the test passes, on Linux and macOS locally or in CI.
 
@@ -144,6 +157,11 @@ nothing outside `/usr` and `/lib/systemd`; the metadata names the license
 the `Recommends: git`; there is no maintainer script (`dpkg -e` extracts none; `rpm
 -qp --scripts` is empty); and the units pass `systemd-analyze verify`.
 
+Then the metadata and the two unit files, and, in the same task, the Linux tarball's
+copies: the test also checks that `share/graftwood/systemd/` in the tarball holds the
+same two files with `/usr/local/bin` in place of `/usr/bin`, and nothing from
+`launchd/`.
+
 Then the metadata and the two unit files. `build-package.sh` runs `cargo deb --no-build
 -p …` and `cargo generate-rpm -p …` after the release build, so the packages hold the
 binaries the tarball does, byte for byte (the test compares their checksums).
@@ -155,12 +173,17 @@ binaries the tarball does, byte for byte (the test compares their checksums).
 **Files:** `.github/scripts/build-package.sh`, `packaging/macos/INSTALL.txt`,
 `.github/scripts/test/dmg.test.sh`.
 
-Test first, macOS only: build the image, `hdiutil attach -readonly -nobrowse`, list it,
-compare to the tarball's file list plus `INSTALL.txt`, run each binary's `--version`
+Test first, macOS only: `plutil -lint` accepts both plists in
+`packaging/launchd/`; the macOS tarball holds them in `share/graftwood/launchd/` with
+`/usr/local/bin` substituted and no `systemd/` directory; build the image,
+`hdiutil attach -readonly -nobrowse`, list it, compare to the tarball's file list plus
+`INSTALL.txt`, run each binary's `--version`
 from the mounted volume, and `hdiutil detach`, which must succeed (a leftover mount
-fails the test). `INSTALL.txt` says to copy `bin/*` to a directory on the `PATH` and,
-if macOS set the quarantine flag, to run `xattr -d com.apple.quarantine` on them; it is
-plain text of under 20 lines.
+fails the test). `INSTALL.txt` says to copy `bin/*` to `/usr/local/bin` and,
+if macOS set the quarantine flag, to run `xattr -d com.apple.quarantine` on them, and
+that a plist from `share/graftwood/launchd/` copied to `~/Library/LaunchAgents` and
+loaded with `launchctl bootstrap gui/$(id -u) <file>` runs the server or the daemon
+at login; it is plain text of under 30 lines.
 
 **Exit:** the test passes on a macOS runner.
 
@@ -249,7 +272,11 @@ quarantine command, the static tarball and when to prefer it (Alpine, a containe
 nothing in it, an old distribution; the glibc build for a server if task 8 shows the
 static one is much slower), and Windows: install the Linux package inside WSL, keep
 working copies under `~/`, and reach the server at `localhost`. It verifies the
-download with `sha256sum -c SHA256SUMS` and `gh attestation verify`. `docs/install.md`
+download with `sha256sum -c SHA256SUMS` and `gh attestation verify`. It also has a "Run it as a
+service" section: the `systemctl enable --now` commands for the `.deb` and `.rpm`, the
+same for a Linux tarball after copying a unit from `share/graftwood/systemd/`, and the
+`launchctl` commands for macOS, with the paths to edit and the warning that the server
+has no authentication and listens on loopback. `docs/install.md`
 stays under 500 lines and the README links to it.
 
 **Exit:** each command in the document has been run as written, and the PR lists
@@ -296,8 +323,10 @@ is unchanged and still passes.
 
 - [ ] 1. Both musl targets build, test, and run, or their failures are fixed first.
 - [ ] 2. A reproducible tarball.
-- [ ] 3. `.deb` and `.rpm`, two packages each, for both architectures.
-- [ ] 4. The macOS disk image mounts and matches.
+- [ ] 3. `.deb` and `.rpm`, two packages each, for both architectures, and the units in
+      the Linux tarballs.
+- [ ] 4. The macOS disk image mounts and matches, and the plists lint and ship in the
+      tarball and image.
 - [ ] 5. The package check passes on good packages and fails on five bad ones.
 - [ ] 6. Third-party notices in every package, and an unlisted license fails the build.
 - [ ] 7. The release workflow builds, checks, attests, and attaches; a failing leg stops
