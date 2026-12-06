@@ -79,7 +79,7 @@ This page tracks where things stand.
 ## Next
 
 **Phase 8: an agent skill** ([spec](docs/specs/graftwood-agent-skill.md), draft;
-a plan follows its acceptance). A short skill file that teaches a coding agent
+[plan](docs/plans/graftwood-agent-skill.md)). A short skill file that teaches a coding agent
 the `gw` working loop and how to recover from a refused commit or update, shipped
 in the `gw` binary (`gw skill print`, `gw skill install`) and installable with
 `npx skills add graftwood/graftwood`, and kept true by tests
