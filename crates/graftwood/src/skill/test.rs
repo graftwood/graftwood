@@ -423,7 +423,7 @@ mod commands_named {
         for (file, text) in FILES {
             let mut open: Option<Block> = None;
             for (number, line) in text.lines().enumerate() {
-                match (line.strip_prefix("```"), open.take()) {
+                match (line.trim_start().strip_prefix("```"), open.take()) {
                     (Some(_), Some(block)) => found.push(block),
                     (Some(tag), None) => {
                         open = Some(Block {
@@ -434,7 +434,7 @@ mod commands_named {
                         });
                     }
                     (None, Some(mut block)) => {
-                        block.lines.push(line.to_owned());
+                        block.lines.push(line.trim_start().to_owned());
                         open = Some(block);
                     }
                     (None, None) => {}
@@ -650,6 +650,16 @@ mod recoveries {
     }
 
     #[test]
+    fn git_history_goes_in_and_comes_out() {
+        let printed = scenarios::git_history_goes_in_and_comes_out();
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.starts_with("exported 2 changesets"))
+        );
+    }
+
+    #[test]
     fn a_directory_that_is_not_a_working_copy_is_cloned() {
         let printed = scenarios::a_directory_that_is_not_a_working_copy_is_cloned();
         assert!(
@@ -738,6 +748,14 @@ mod truth {
         }
     }
 
+    /// The errors of `gw git` that `references/git.md` names.
+    const GIT_ERRORS: &[&str] = &[
+        "RepositoryNotEmpty",
+        "NotAnImportRef",
+        "Diverged",
+        "ExportDiverged",
+    ];
+
     /// The codes a Graftwood server sends in an error body, from the table in
     /// `graftwood-server`'s `api/failure.rs`.
     const SERVER_CODES: &[&str] = &[
@@ -787,7 +805,12 @@ mod truth {
 
     #[test]
     fn every_name_the_skill_gives_is_a_real_error() {
-        let allowed: BTreeSet<&str> = LOOP_ERRORS.iter().chain(SERVER_CODES).copied().collect();
+        let allowed: BTreeSet<&str> = LOOP_ERRORS
+            .iter()
+            .chain(SERVER_CODES)
+            .chain(GIT_ERRORS)
+            .copied()
+            .collect();
         for (file, text) in FILES {
             for word in camel_words(text) {
                 assert!(
@@ -818,6 +841,8 @@ mod truth {
                 let shape = if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
                 {
                     "<id>".to_owned()
+                } else if trimmed.len() == 40 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    "<sha>".to_owned()
                 } else if trimmed.starts_with("http://") {
                     "<url>".to_owned()
                 } else if trimmed.starts_with('/') {
@@ -876,6 +901,7 @@ mod truth {
             scenarios::a_lost_ref_race_is_retried(),
             scenarios::an_unreachable_server_fails_without_touching_the_working_copy(),
             scenarios::a_directory_that_is_not_a_working_copy_is_cloned(),
+            scenarios::git_history_goes_in_and_comes_out(),
         ] {
             printed.extend(lines.iter().map(|line| normalize(line)));
         }
