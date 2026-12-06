@@ -211,30 +211,37 @@ Packaging is accepted when, for a release made from a tag:
   removing a package leaves no file behind;
 - installing a package starts no process and opens no port;
 - the README's install commands for each platform, run as written on a fresh machine
-  or container of that kind, give a working `gw version`;
-- the Windows instructions have been followed once, on a Windows 64-bit machine with a
-  fresh WSL distribution, through a clone and a commit.
+  or container of that kind, give a working `gw version`. The Windows instructions
+  install the Linux package inside WSL, so the Linux check covers them.
+
+## Decisions
+
+Settled by the maintainers, and so no longer open:
+
+- **Two packages for Linux**, `graftwood` (`gw` and the daemon) and
+  `graftwood-server`, as the table above has them, so a laptop does not install a
+  server.
+- **No Intel Macs.** macOS is Apple silicon only.
+- **No test under WSL in CI.** WSL runs the Linux packages as they are, so the
+  standard Linux checks stand for it. The README says how to install there.
 
 ## Open questions
 
-- **One package or two?** The table splits `graftwood` and `graftwood-server` so a
-  laptop does not install a server. A single package is simpler to document and
-  verify. Which do operators and developers expect?
 - **musl for the tarball?** A statically linked Linux `.tar.gz` runs anywhere, with no
   glibc floor. SQLite and the rest build with musl, but the allocator is slower.
-  Worth a measured benchmark before offering it beside the glibc one.
+  Undecided; until it is, the packages are glibc only, and a measured benchmark comes
+  before offering a musl tarball beside them.
 - **macOS signing.** An unsigned binary, tarball, or disk image downloaded in a browser is quarantined, and
   Gatekeeper refuses to run it until the user clears the flag. `curl | tar` does not
-  set it. Signing and notarizing needs an Apple Developer ID the project does not have;
-  until it does, the README documents `xattr -d com.apple.quarantine`.
+  set it. Signing and notarizing needs an Apple Developer ID. A maintainer is looking
+  into getting one; until the project has it, the packages are unsigned and the README
+  documents `xattr -d com.apple.quarantine`.
 - **`.dmg` or `.pkg`?** A disk image holds files; a `.pkg` installs them, to
   `/usr/local/bin`, and can be removed by a receipt. The user asked for a disk image,
   so the spec has one, but a command-line tool is usually shipped as a tarball, a
   `.pkg`, or through Homebrew, and a `.pkg` would give the one-step install a `.dmg`
   cannot. Both are built with Apple's own tools on the runner. Is a `.pkg` wanted
   as well, or instead?
-- **Intel Macs.** The same workflow could build `x86_64-apple-darwin`, on a runner
-  that is slower and scarcer. Wanted?
 - **A native Windows port.** It would need the daemon's socket replaced (Windows
   named pipes, or Unix sockets, which Windows supports but Rust's standard library
   does not yet expose), checkout semantics for symlinks and modes, and a watcher
@@ -242,6 +249,3 @@ Packaging is accepted when, for a release made from a tag:
 - **Which tools build the packages?** `cargo-deb` and `cargo-generate-rpm` keep the
   metadata beside the code and are Rust-native; `nfpm` builds both from one file and
   would also cover Alpine packages later. The proposal uses the first two.
-- **Test under real WSL in CI?** GitHub's Windows runners can host a WSL distribution
-  through an action, at the cost of minutes and a third-party action in the release
-  path. The proposal runs it by hand before a release.
