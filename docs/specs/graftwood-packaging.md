@@ -56,8 +56,10 @@ source. A package is also the unit that operators can audit, pin, and roll back.
 - **A native Windows build.** `graftwood-daemon` refuses to compile off Unix
   (`compile_error!`) and `gw`'s link to it is a Unix socket, and a working copy
   leans on symlinks and the executable bit. Windows users run Graftwood under
-  WSL. Porting is a separate project with its own spec; see
-  [Open questions](#open-questions).
+  WSL, and a native port is not planned. If it ever is, it is a separate project
+  with its own spec: the daemon's socket would need replacing, checkouts would need
+  their symlink and mode semantics worked out, and the watcher would need to work
+  across the Windows drives.
 - **Intel Macs, 32-bit systems, FreeBSD, and other Linux architectures.** They can
   build from source.
 - **Package repositories and managers**: an apt or yum repository, a Homebrew tap,
@@ -222,6 +224,10 @@ Settled by the maintainers, and so no longer open:
   `graftwood-server`, as the table above has them, so a laptop does not install a
   server.
 - **No Intel Macs.** macOS is Apple silicon only.
+- **A macOS `.dmg`**, not a `.pkg`, beside the tarball, as described above.
+- **No native Windows port.** Windows is WSL and the Linux packages.
+- **`cargo-deb` and `cargo-generate-rpm` build the Linux packages**, with their
+  metadata in each crate's `Cargo.toml`, rather than `nfpm`.
 - **No test under WSL in CI.** WSL runs the Linux packages as they are, so the
   standard Linux checks stand for it. The README says how to install there.
 
@@ -236,16 +242,3 @@ Settled by the maintainers, and so no longer open:
   set it. Signing and notarizing needs an Apple Developer ID. A maintainer is looking
   into getting one; until the project has it, the packages are unsigned and the README
   documents `xattr -d com.apple.quarantine`.
-- **`.dmg` or `.pkg`?** A disk image holds files; a `.pkg` installs them, to
-  `/usr/local/bin`, and can be removed by a receipt. The user asked for a disk image,
-  so the spec has one, but a command-line tool is usually shipped as a tarball, a
-  `.pkg`, or through Homebrew, and a `.pkg` would give the one-step install a `.dmg`
-  cannot. Both are built with Apple's own tools on the runner. Is a `.pkg` wanted
-  as well, or instead?
-- **A native Windows port.** It would need the daemon's socket replaced (Windows
-  named pipes, or Unix sockets, which Windows supports but Rust's standard library
-  does not yet expose), checkout semantics for symlinks and modes, and a watcher
-  that works across the Windows drives. It is a project, not a packaging job.
-- **Which tools build the packages?** `cargo-deb` and `cargo-generate-rpm` keep the
-  metadata beside the code and are Rust-native; `nfpm` builds both from one file and
-  would also cover Alpine packages later. The proposal uses the first two.
