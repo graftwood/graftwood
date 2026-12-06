@@ -87,7 +87,7 @@ that parse every command it shows and perform every recovery it describes. The
 spec's open questions come first: where the skill lives, whether `gw` needs a way
 to resolve one path, and whether it needs machine-readable output.
 
-**Phase 9: packages** ([spec](docs/specs/graftwood-packaging.md), draft). `gw`,
+**Phase 9: packages** ([spec](docs/specs/graftwood-packaging.md), draft; [plan](docs/plans/graftwood-packaging.md)). `gw`,
 `graftwood-server`, and `graftwood-daemon` built on native runners for Linux amd64
 and arm64 (`.deb`, `.rpm`, `.tar.gz`, and a static musl `.tar.gz`) and macOS on Apple silicon (`.dmg`, `.tar.gz`),
 attached to each release with checksums and attestations, and installed and run on
