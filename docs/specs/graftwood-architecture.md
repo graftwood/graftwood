@@ -248,8 +248,8 @@ each builds on the one before.
    in the `gw` binary and kept true by tests, specified in
    [`graftwood-agent-skill.md`](graftwood-agent-skill.md).
 9. **Packages.** Installable `gw`, `graftwood-server`, and `graftwood-daemon`
-   for Linux (amd64 and arm64, as `.deb`, `.rpm`, and `.tar.gz`) and macOS on
-   Apple silicon (`.dmg` and `.tar.gz`), attached to each release, with Windows served by the Linux
+   for Linux (amd64 and arm64, as `.deb`, `.rpm`, and `.tar.gz`, and a static
+   musl `.tar.gz`) and macOS on Apple silicon (`.dmg` and `.tar.gz`), attached to each release, with Windows served by the Linux
    packages under WSL, specified in
    [`graftwood-packaging.md`](graftwood-packaging.md).
 10. **Network tiers.** The inter-machine transport, the regional cache, load

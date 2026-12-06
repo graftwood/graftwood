@@ -89,7 +89,7 @@ to resolve one path, and whether it needs machine-readable output.
 
 **Phase 9: packages** ([spec](docs/specs/graftwood-packaging.md), draft). `gw`,
 `graftwood-server`, and `graftwood-daemon` built on native runners for Linux amd64
-and arm64 (`.deb`, `.rpm`, `.tar.gz`) and macOS on Apple silicon (`.dmg`, `.tar.gz`),
+and arm64 (`.deb`, `.rpm`, `.tar.gz`, and a static musl `.tar.gz`) and macOS on Apple silicon (`.dmg`, `.tar.gz`),
 attached to each release with checksums and attestations, and installed and run on
 a clean system before they ship. Windows runs the Linux packages under WSL; a native
 port is an open question in the spec, because the daemon is Unix-only.

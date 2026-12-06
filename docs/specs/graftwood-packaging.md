@@ -39,6 +39,8 @@ source. A package is also the unit that operators can audit, pin, and roll back.
   | --- | --- | --- |
   | Linux, amd64 | `x86_64-unknown-linux-gnu` | `.deb`, `.rpm`, `.tar.gz` |
   | Linux, arm64 | `aarch64-unknown-linux-gnu` | `.deb`, `.rpm`, `.tar.gz` |
+  | Linux, amd64, static | `x86_64-unknown-linux-musl` | `.tar.gz` |
+  | Linux, arm64, static | `aarch64-unknown-linux-musl` | `.tar.gz` |
   | macOS, Apple silicon | `aarch64-apple-darwin` | `.dmg`, `.tar.gz` |
   | Windows, 64-bit | the Linux amd64 packages, run under WSL | (see [Windows](#windows)) |
 
@@ -117,6 +119,8 @@ The release workflow gains a `packages` job, after `prepare` and in parallel wit
 | --- | --- |
 | `x86_64-unknown-linux-gnu` | `ubuntu-latest` |
 | `aarch64-unknown-linux-gnu` | the Linux arm64 runner GitHub offers for public repositories |
+| `x86_64-unknown-linux-musl` | `ubuntu-latest`, with `musl-tools` |
+| `aarch64-unknown-linux-musl` | the Linux arm64 runner, with `musl-tools` |
 | `aarch64-apple-darwin` | a macOS arm64 runner |
 
 Each runs `cargo build --release --locked` for the three binaries, builds a tarball
@@ -126,9 +130,27 @@ builds the `.deb` and `.rpm` from metadata kept in each crate's `Cargo.toml`
 on each architecture means no cross-compiler and no emulation, and it is the only
 way SQLite's C code is built by the compiler it will run under.
 
-The Linux binaries link the C library dynamically. They are built on the oldest
+The `gnu` binaries link the C library dynamically. They are built on the oldest
 runner image GitHub offers, so they run on the glibc of every distribution still
 supported, and the packages state that floor.
+
+The `musl` binaries are linked statically, SQLite included, so a musl tarball runs
+on any Linux of its architecture with a kernel recent enough, whatever its C library:
+Alpine, a distroless or `scratch` container, or a distribution older than the glibc
+floor. They are tarballs only. A `.deb` or `.rpm` belongs to a distribution's own
+C library, and an Alpine `.apk` is not planned. The `.deb`, `.rpm`, and glibc
+tarballs are the default; the README says when the static one is the better choice.
+
+Nothing in the workspace is known to need glibc, but the musl targets have never been
+built here, so the plan's first task is to build and test the workspace for both, and
+it is not carried further until that passes.
+
+musl's memory allocator is slower than glibc's. The server allocates a good deal, so
+each release measures it: the benchmark in `benchmarks/` runs against both builds on
+the same runner, and the two sets of numbers are published beside the release's
+files. They are information, not a gate. If the static server proves much slower, the
+README says to prefer the glibc build for a server, and a faster allocator is its own
+change, with its own dependency decision.
 
 A final job gathers every file, writes `SHA256SUMS`, attaches a build provenance
 attestation to each file, and uploads them to the release the `github-release` job
@@ -143,7 +165,8 @@ Each leg, before it uploads, installs what it built on a clean system and runs i
 | --- | --- |
 | `.deb` | a `debian:stable` container |
 | `.rpm` | a `fedora:latest` container |
-| `.tar.gz` (Linux) | a minimal container and unpacked into a fresh directory |
+| `.tar.gz` (Linux, glibc) | a minimal container and unpacked into a fresh directory |
+| `.tar.gz` (Linux, musl) | an `alpine:latest` container, and a container with nothing in it but the unpacked directory, to show that it needs no library |
 | `.tar.gz` (macOS) | the macOS runner, in a fresh directory |
 | `.dmg` (macOS) | the macOS runner: mounted read-only with `hdiutil attach`, its files listed and compared, and the programs run from the mounted image |
 
@@ -207,7 +230,10 @@ Packaging is accepted when, for a release made from a tag:
 - every package passes its check above on its clean system, on the architecture it was
   built for, and the `.dmg` mounts, holds the same files as the macOS tarball plus
   `INSTALL.txt`, and unmounts cleanly;
-- each binary's `--version` equals the release version;
+- each binary's `--version` equals the release version, including the static ones,
+  which also pass `ldd` as "not a dynamic executable";
+- the release has the benchmark numbers for the glibc and musl builds of the same
+  version, taken on the same runner;
 - `dpkg -c` and `rpm -qlp` list only the files in the table, `dpkg -I` and `rpm -qip`
   show the license and the dependencies in the table, and installing and then
   removing a package leaves no file behind;
@@ -224,6 +250,8 @@ Settled by the maintainers, and so no longer open:
   `graftwood-server`, as the table above has them, so a laptop does not install a
   server.
 - **No Intel Macs.** macOS is Apple silicon only.
+- **Static musl tarballs** for Linux amd64 and arm64, beside the glibc packages, with
+  the allocator's cost measured and published, not gated.
 - **A macOS `.dmg`**, not a `.pkg`, beside the tarball, as described above.
 - **No native Windows port.** Windows is WSL and the Linux packages.
 - **`cargo-deb` and `cargo-generate-rpm` build the Linux packages**, with their
@@ -233,10 +261,6 @@ Settled by the maintainers, and so no longer open:
 
 ## Open questions
 
-- **musl for the tarball?** A statically linked Linux `.tar.gz` runs anywhere, with no
-  glibc floor. SQLite and the rest build with musl, but the allocator is slower.
-  Undecided; until it is, the packages are glibc only, and a measured benchmark comes
-  before offering a musl tarball beside them.
 - **macOS signing.** An unsigned binary, tarball, or disk image downloaded in a browser is quarantined, and
   Gatekeeper refuses to run it until the user clears the flag. `curl | tar` does not
   set it. Signing and notarizing needs an Apple Developer ID. A maintainer is looking
