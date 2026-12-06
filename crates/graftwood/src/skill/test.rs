@@ -395,3 +395,184 @@ mod commands {
         assert!(matches!(cli::run(&cli, &mut Broken), Err(Error::Output(_))));
     }
 }
+
+mod commands_named {
+    //! What the skill says about `gw` is checked against `gw`'s own parser.
+
+    use clap::{CommandFactory, Parser};
+
+    use super::FILES;
+    use crate::Cli;
+
+    /// One fenced block: its file, the line it starts on, its tag, and its lines.
+    struct Block {
+        file: &'static str,
+        line: usize,
+        tag: String,
+        lines: Vec<String>,
+    }
+
+    /// Every fenced block of every file.
+    fn blocks() -> Vec<Block> {
+        let mut found = Vec::new();
+        for (file, text) in FILES {
+            let mut open: Option<Block> = None;
+            for (number, line) in text.lines().enumerate() {
+                match (line.strip_prefix("```"), open.take()) {
+                    (Some(_), Some(block)) => found.push(block),
+                    (Some(tag), None) => {
+                        open = Some(Block {
+                            file,
+                            line: number + 1,
+                            tag: tag.trim().to_owned(),
+                            lines: Vec::new(),
+                        });
+                    }
+                    (None, Some(mut block)) => {
+                        block.lines.push(line.to_owned());
+                        open = Some(block);
+                    }
+                    (None, None) => {}
+                }
+            }
+            assert!(open.is_none(), "{file} ends inside a fenced block");
+        }
+        found
+    }
+
+    /// Splits a command line the way the skill promises it can be read: words
+    /// separated by spaces, with double quotes around a word that has spaces.
+    fn words(line: &str) -> Result<Vec<String>, String> {
+        let mut words = Vec::new();
+        let mut current = String::new();
+        let mut quoted = false;
+        let mut started = false;
+        for c in line.chars() {
+            match c {
+                '"' => {
+                    quoted = !quoted;
+                    started = true;
+                }
+                ' ' if !quoted => {
+                    if started {
+                        words.push(std::mem::take(&mut current));
+                        started = false;
+                    }
+                }
+                '\'' | '$' | '|' | '>' | '<' | '&' | ';' | '\\' | '`' if !quoted => {
+                    return Err(format!(
+                        "`{c}` is shell syntax, which a sh block may not use"
+                    ));
+                }
+                other => {
+                    current.push(other);
+                    started = true;
+                }
+            }
+        }
+        if quoted {
+            return Err("an unclosed quote".to_owned());
+        }
+        if started {
+            words.push(current);
+        }
+        Ok(words)
+    }
+
+    #[test]
+    fn the_word_splitter_reads_quotes_and_refuses_shell_syntax() {
+        assert_eq!(
+            words(r#"gw commit -m "two words" --dir ./a"#).unwrap(),
+            ["gw", "commit", "-m", "two words", "--dir", "./a"]
+        );
+        assert_eq!(
+            words(r#"gw commit -m """#).unwrap(),
+            ["gw", "commit", "-m", ""]
+        );
+        assert!(words("gw status | wc").is_err());
+        assert!(words("gw status > out").is_err());
+        assert!(words("gw commit -m \"open").is_err());
+        assert!(words("gw status $HOME").is_err());
+    }
+
+    #[test]
+    fn every_gw_command_line_in_a_sh_block_parses() {
+        let mut seen = 0;
+        for block in blocks().iter().filter(|block| block.tag == "sh") {
+            for (offset, line) in block.lines.iter().enumerate() {
+                let at = format!("{}:{}", block.file, block.line + 1 + offset);
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let words = words(line).unwrap_or_else(|why| panic!("{at}: {why}"));
+                assert_eq!(
+                    words.first().map(String::as_str),
+                    Some("gw"),
+                    "{at}: not a gw command"
+                );
+                if let Err(error) = Cli::try_parse_from(&words) {
+                    panic!("{at}: gw does not accept `{line}`: {error}");
+                }
+                seen += 1;
+            }
+        }
+        assert!(seen > 5, "the skill shows commands in sh blocks");
+    }
+
+    #[test]
+    fn a_sh_block_may_not_use_git() {
+        for block in blocks().iter().filter(|block| block.tag == "sh") {
+            for line in &block.lines {
+                assert!(
+                    !line.trim_start().starts_with("git"),
+                    "{}:{}: git does not belong in a sh block",
+                    block.file,
+                    block.line
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_block_has_a_tag_the_tests_know() {
+        for block in blocks() {
+            assert!(
+                ["sh", "text", "output"].contains(&block.tag.as_str()),
+                "{}:{}: a block tagged `{}` is not read by any test; use sh, text, or output",
+                block.file,
+                block.line,
+                block.tag
+            );
+        }
+    }
+
+    #[test]
+    fn every_command_the_skill_names_in_prose_exists() {
+        let known: Vec<String> = Cli::command()
+            .get_subcommands()
+            .map(|command| command.get_name().to_owned())
+            .collect();
+        let mut seen = 0;
+        for (file, text) in FILES {
+            for span in text.split('`').skip(1).step_by(2) {
+                let mut parts = span.split_whitespace();
+                if parts.next() != Some("gw") {
+                    continue;
+                }
+                let Some(word) = parts.next() else { continue };
+                if word.starts_with('<')
+                    || word.starts_with('-')
+                    || word.starts_with(char::is_numeric)
+                {
+                    continue;
+                }
+                assert!(
+                    known.iter().any(|name| name == word),
+                    "{file}: `{span}` names a gw command that does not exist"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 5);
+    }
+}
