@@ -197,6 +197,21 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --no-deps --all-features
 
+  skill:
+    name: Agent skill layout
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # What `npx skills add` and the `graftwood` crate both depend on. The tool
+      # itself is run by hand before a release (see CONTRIBUTING.md).
+      - name: Check the skill layout
+        run: .github/scripts/check-skill-layout.sh
+
   msrv:
     name: Minimum supported Rust version
     runs-on: ubuntu-latest
