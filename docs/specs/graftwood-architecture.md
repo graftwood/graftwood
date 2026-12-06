@@ -247,9 +247,14 @@ each builds on the one before.
    working loop and how to recover when a commit or update is refused, shipped
    in the `gw` binary and kept true by tests, specified in
    [`graftwood-agent-skill.md`](graftwood-agent-skill.md).
-9. **Network tiers.** The inter-machine transport, the regional cache, load
-   shedding, and the upstream concurrency bounds.
-10. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
+9. **Packages.** Installable `gw`, `graftwood-server`, and `graftwood-daemon`
+   for Linux (amd64 and arm64, as `.deb`, `.rpm`, and `.tar.gz`) and macOS on
+   Apple silicon, attached to each release, with Windows served by the Linux
+   packages under WSL, specified in
+   [`graftwood-packaging.md`](graftwood-packaging.md).
+10. **Network tiers.** The inter-machine transport, the regional cache, load
+    shedding, and the upstream concurrency bounds.
+11. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
    checkouts, read access control, and object chunking for very large files.
 
 ## Acceptance criteria
