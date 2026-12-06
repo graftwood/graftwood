@@ -68,6 +68,20 @@ other file. On a case-insensitive filesystem (macOS, Windows) a tree's symlink
 `A` and file `a/x` name the same place. Writing symlinks last leaves `a/` a
 directory, so creating `A` fails instead of leading `a/x` outside.
 
+A repository may also hold paths that differ only in case, such as `Upper.txt`
+and `upper.txt`. On a case-insensitive filesystem they are one file, so a clone
+or update refuses, before it writes anything, with
+`Upper.txt and upper.txt name the same file on this filesystem`. Without that,
+one file would silently overwrite the other and the next `gw commit` would
+record the loss as a deletion. `gw` asks the filesystem whether it ignores case
+instead of assuming from the platform. An update checks the paths it adds
+against every file the working copy holds, tracked or not, but not against files
+the same update deletes, so renaming `README.md` to `readme.md` still works. A
+commit that is rebased onto such a path is already landed when this is found;
+the working copy is left as it was. Names that differ only in Unicode
+normalization are not compared, but a file that meets one is still refused,
+because a checkout never writes over a path that is already there.
+
 ## Importing from git
 
 `gw git import` reads a git repository with the `git` binary (2.30 or later, on

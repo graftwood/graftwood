@@ -1,6 +1,7 @@
 //! Bringing a working copy up to a later snapshot after its commit landed
 //! rebased: apply exactly what other writers changed.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use graftwood_core::{Change, DiffRequest, EntryKind, ObjectId, ObjectKind, RepoPath};
@@ -37,6 +38,8 @@ pub(super) fn apply_changes(
     to: ObjectId,
 ) -> Result<usize> {
     let changes = plan(client, state, from, to)?;
+    // The working copy was just recorded, so every local file is in `state`.
+    refuse_collisions(root, state, &changes, &[])?;
     write_changes(client, root, state, &changes)
 }
 
@@ -108,6 +111,36 @@ fn collides(a: &str, b: &str) -> bool {
         || b.strip_prefix(a).is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// Refuses `incoming` when a path it adds collides, on a filesystem that
+/// ignores case, with a path that stays: one the working copy tracks and the
+/// changes do not delete, or a local file, tracked or not. Writing it would
+/// remove or overwrite that path's file, since the filesystem sees one name.
+pub(super) fn refuse_collisions(
+    root: &Path,
+    state: &State,
+    incoming: &[Change],
+    local: &[&str],
+) -> Result<()> {
+    let deleted: HashSet<&str> = incoming
+        .iter()
+        .filter(|change| matches!(change, Change::Delete { .. }))
+        .map(|change| change.path().as_str())
+        .collect();
+    let added = incoming.iter().filter_map(|change| match change {
+        Change::Upsert { path, .. } if !state.files.contains_key(path.as_str()) => {
+            Some(path.as_str())
+        }
+        _ => None,
+    });
+    let staying = state
+        .files
+        .keys()
+        .map(String::as_str)
+        .filter(|path| !deleted.contains(path))
+        .chain(local.iter().copied());
+    workcopy::check_collisions(root, staying, added)
+}
+
 /// Moves the working copy at `root` from its base to its ref's tip, keeping
 /// local edits that the ref's changes do not touch.
 ///
@@ -156,6 +189,7 @@ pub(crate) fn update(link: &Link, root: &Path) -> Result<Updated> {
         return Err(Error::UpdateConflict { paths: colliding });
     }
 
+    refuse_collisions(root, &state, &incoming, &local_paths)?;
     let count = write_changes(&client, root, &mut state, &incoming)?;
     state.base = tip;
     // No local change collided, but there may still be some. A token is stored
