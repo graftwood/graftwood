@@ -16,7 +16,8 @@ needs the vocabulary, not the engine. This crate is the vocabulary.
 | `daemon` | the phase-5 payloads only a node daemon serves: `DaemonInfo`, `Watch`, and `Changes` with its `Token` and `Rescan` reasons |
 | `version`  | `PROTOCOL_VERSION` and the bind rule a client applies to it    |
 
-Two dependencies, both pure Rust: `serde` and `serde_json`.
+One dependency, pure Rust: `serde`. `serde_json` is used only by the doc
+examples and tests, so it is a dev-dependency and a client never builds it.
 
 ## This crate sits underneath `graftwood-core`
 
