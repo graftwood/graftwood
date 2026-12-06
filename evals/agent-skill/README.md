@@ -57,3 +57,36 @@ A result is one run of one task one way, so it is noisy: run a task again before
 drawing a conclusion from one failure. Put the table in the pull request that changes
 the skill. These do not gate a merge.
 
+## Results
+
+One run of each task each way, with Claude Code (`claude` 2.1.322) and `gw` 0.2.1 built
+from this branch, on 2026-12-06 (`run-claude.sh TASK with|without 25`). Without the
+skill the agent had only the prompt and `gw --help`.
+
+| Task | Without the skill | With the skill |
+| --- | --- | --- |
+| 01 change one file | pass | pass |
+| 02 commit after another writer | pass | pass |
+| 03 commit on the same path | pass | pass |
+| 04 update with a local edit | pass | pass |
+| 05 revert a broken change | pass | pass |
+| 06 export to git | pass | pass (see below) |
+
+**What these runs do not show.** Every task passed both ways, so this set of tasks does
+not discriminate between an agent that has the skill and one that does not: a current
+model finds its way with `gw --help` and the error messages, which already say what
+to do next. The skill's value would show in tasks that are harder to guess, in less
+capable models, or in turns and mistakes avoided, none of which these single runs
+measure. Treat it as a smoke test that the skill does not mislead, not as evidence it
+helps.
+
+Two things the runs did show:
+
+- The first run of task 06 with the skill failed its checker, which assumed the
+  default branch name `graftwood/main`; the agent had used `--branch main`, which the
+  skill's `references/git.md` mentions, and its answer was right. The checker now
+  accepts any branch, and the run was repeated: pass.
+- The installed `gw` (0.2.1) is older than the `0.2.2` the skill asks for, because
+  the skill ships in the release after this one. The agent noticed, read the skill
+  anyway, and said so; the check is working as the skill intends.
+
