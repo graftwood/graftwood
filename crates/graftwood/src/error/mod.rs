@@ -109,6 +109,19 @@ pub enum Error {
         /// Why it is refused.
         reason: &'static str,
     },
+    /// A checkout holds two paths that the filesystem cannot keep apart, because
+    /// it ignores case: writing both would leave one, and `gw commit` would
+    /// then record the other as deleted. Nothing was written.
+    #[error(
+        "{first} and {second} name the same file on this filesystem, which ignores case, \
+         so they cannot both be checked out"
+    )]
+    PathCollision {
+        /// The path that was there first.
+        first: String,
+        /// The path that collides with it.
+        second: String,
+    },
     /// The directory is not a `gw` working copy.
     #[error("{} is not a gw working copy (no .gw/state)", .0.display())]
     NotAWorkingCopy(PathBuf),

@@ -30,7 +30,21 @@ pub(crate) fn clone(
     let filter: Vec<&str> = sparse.map_or_else(Vec::new, |path| path.components().collect());
     let wanted = walk_trees(client, root_tree, &filter)?;
 
+    let created = !dest.exists();
     std::fs::create_dir_all(dest).map_err(workcopy::io_error(dest))?;
+    // Before the first file is written: paths that this filesystem cannot keep
+    // apart would overwrite each other and leave a clone that is not the ref.
+    if let Err(error) = workcopy::check_collisions(
+        dest,
+        std::iter::empty(),
+        wanted.iter().map(|(path, _, _)| path.as_str()),
+    ) {
+        if created {
+            // Empty, since nothing was written: `remove_dir` takes nothing else.
+            let _ = std::fs::remove_dir(dest);
+        }
+        return Err(error);
+    }
     // Taken before the first file is written, so what the clone writes comes
     // after it and is seen, and matched against the state, by the next command.
     let started = watch_if_through_daemon(client, dest);

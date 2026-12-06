@@ -17,12 +17,16 @@
 //! passes through a symlink, refuses the top-level `.gw` in any case, and
 //! writes a checkout's symlinks only after its other files. The last matters
 //! on a case-insensitive filesystem, where a tree's symlink `A` and its file
-//! `a/x` name the same thing (see [`write_files`]).
+//! `a/x` name the same thing (see [`write_files`]). It also never writes over a
+//! path that is already there, and refuses, before writing anything, paths
+//! that a case-ignoring filesystem would treat as one (see [`check_collisions`]).
 
 mod changes;
+mod collision;
 mod format;
 mod types;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -31,6 +35,9 @@ use graftwood_core::{EntryKind, ObjectId, ObjectKind, object_id};
 
 use crate::{Error, Result};
 pub(crate) use changes::{Changes, changes, changes_guided};
+#[cfg(test)]
+pub(crate) use collision::Forced;
+pub(crate) use collision::check as check_collisions;
 pub(crate) use types::{FileState, Scanned, State};
 
 /// The directory `gw` keeps its state in, at the working-copy root.
@@ -402,12 +409,14 @@ fn unsafe_path(path: &str, reason: &'static str) -> Error {
     }
 }
 
-/// Writes one file of a checkout, creating its parent directories.
+/// Writes one file of a checkout, creating its parent directories. The file
+/// must not exist: a checkout never writes over a path that is already there
+/// (an update removes the old file first).
 ///
 /// # Errors
 ///
-/// Returns [`Error::UnsafePath`] for a path [`check_path`] refuses, and
-/// [`Error::Io`] when the write fails.
+/// Returns [`Error::UnsafePath`] for a path [`check_path`] refuses or one that
+/// is already there, and [`Error::Io`] when the write fails.
 pub(crate) fn write_file(root: &Path, path: &str, kind: EntryKind, bytes: &[u8]) -> Result<()> {
     check_path(root, path)?;
     let full = root.join(path);
@@ -415,12 +424,40 @@ pub(crate) fn write_file(root: &Path, path: &str, kind: EntryKind, bytes: &[u8])
         fs::create_dir_all(parent).map_err(io_error(parent))?;
     }
     match kind {
-        EntryKind::Symlink => write_symlink(&full, bytes),
+        EntryKind::Symlink => write_symlink(&full, bytes).map_err(|error| taken(error, path)),
         EntryKind::Executable => {
-            fs::write(&full, bytes).map_err(io_error(&full))?;
+            create_file(&full, bytes).map_err(|error| taken(error, path))?;
             make_executable(&full)
         }
-        EntryKind::File | EntryKind::Tree => fs::write(&full, bytes).map_err(io_error(&full)),
+        EntryKind::File | EntryKind::Tree => {
+            create_file(&full, bytes).map_err(|error| taken(error, path))
+        }
+    }
+}
+
+/// Creates `full` and writes `bytes` to it, failing if anything is there.
+fn create_file(full: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(full)
+        .map_err(io_error(full))?;
+    file.write_all(bytes).map_err(io_error(full))
+}
+
+/// Turns "something is already there" into the reason a checkout meets it: a
+/// path it wrote earlier that the filesystem treats as the same name, since an
+/// update removes the old file first and a clone starts empty.
+fn taken(error: Error, path: &str) -> Error {
+    match error {
+        Error::Io { source, .. } if source.kind() == std::io::ErrorKind::AlreadyExists => {
+            unsafe_path(
+                path,
+                "this filesystem treats it as a path already written by this checkout",
+            )
+        }
+        other => other,
     }
 }
 
@@ -460,29 +497,32 @@ pub(crate) fn write_files(root: &Path, files: &[Checkout<'_>]) -> Result<Vec<(u6
             "the working copy's own state directory",
         ));
     }
+    // Every removal comes before any write, so a write never removes what
+    // another file of the same checkout just wrote when the filesystem treats
+    // their names as one. A file whose old version cannot be removed is not
+    // written, and does not stop the others.
+    let replaced: Vec<usize> = (0..files.len()).filter(|&at| files[at].replace).collect();
+    let removals = in_parallel(replaced, |at| Ok((at, remove_old(root, &files[at]).err())))?;
+    let mut blocked: BTreeMap<usize, Error> = BTreeMap::new();
+    for (at, error) in removals {
+        if let Some(error) = error {
+            blocked.insert(at, error);
+        }
+    }
     let one = |file: &Checkout<'_>| -> Result<(u64, u64)> {
         check_path(root, file.path)?;
-        if file.replace {
-            // Only the file, not the directories it leaves empty: another thread
-            // may be about to write into one of them.
-            let full = root.join(file.path);
-            match fs::remove_file(&full) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(source) => return Err(Error::Io { path: full, source }),
-            }
-        }
         write_file(root, file.path, file.kind, file.bytes)?;
         stat(root, file.path)
     };
-    let (links, others): (Vec<usize>, Vec<usize>) =
-        (0..files.len()).partition(|&at| files[at].kind == EntryKind::Symlink);
+    let (links, others): (Vec<usize>, Vec<usize>) = (0..files.len())
+        .filter(|at| !blocked.contains_key(at))
+        .partition(|&at| files[at].kind == EntryKind::Symlink);
     let mut stats = vec![(0, 0); files.len()];
     let written = in_parallel(others.clone(), |at| one(&files[at]))?;
     for (at, stat) in others.into_iter().zip(written) {
         stats[at] = stat;
     }
-    let mut failed = None;
+    let mut failed = blocked.into_values().next();
     for at in links {
         match one(&files[at]) {
             Ok(stat) => stats[at] = stat,
@@ -494,6 +534,19 @@ pub(crate) fn write_files(root: &Path, files: &[Checkout<'_>]) -> Result<Vec<(u6
     failed.map_or(Ok(stats), Err)
 }
 
+/// Removes the file or symlink a replacing checkout is about to write over.
+/// Only the file, not the directories it leaves empty: another thread may be
+/// about to write into one of them.
+fn remove_old(root: &Path, file: &Checkout<'_>) -> Result<()> {
+    check_path(root, file.path)?;
+    let full = root.join(file.path);
+    match fs::remove_file(&full) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(Error::Io { path: full, source }),
+    }
+}
+
 #[cfg(unix)]
 fn write_symlink(full: &Path, target: &[u8]) -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
@@ -502,7 +555,7 @@ fn write_symlink(full: &Path, target: &[u8]) -> Result<()> {
 
 #[cfg(not(unix))]
 fn write_symlink(full: &Path, target: &[u8]) -> Result<()> {
-    fs::write(full, target).map_err(io_error(full))
+    create_file(full, target)
 }
 
 #[cfg(unix)]

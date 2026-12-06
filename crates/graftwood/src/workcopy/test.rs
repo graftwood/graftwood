@@ -171,7 +171,13 @@ fn write_files_writes_many_files_across_directories_and_reports_each_one_in_orde
     }
     // Nothing to write, and one file, are fine too.
     assert_eq!(write_files(&root, &[]).unwrap().len(), 0);
-    assert_eq!(write_files(&root, &files[..1]).unwrap().len(), 1);
+    let solo = [Checkout {
+        path: "solo.txt",
+        kind: EntryKind::File,
+        bytes: b"solo",
+        replace: false,
+    }];
+    assert_eq!(write_files(&root, &solo).unwrap().len(), 1);
 }
 
 #[test]
@@ -417,6 +423,106 @@ fn a_save_replaces_the_state_whole_and_leaves_no_temporary_file() {
     let error = save(&root, &mut state).unwrap_err();
     assert!(matches!(error, Error::Io { ref path, .. } if path.ends_with(".gw/state")));
     assert!(!temporary.exists(), "the temporary file is removed");
+}
+
+#[test]
+fn a_checkout_never_writes_over_a_path_that_is_already_there() {
+    let root = scratch("write-exclusive");
+    write_file(&root, "a.txt", EntryKind::File, b"first").unwrap();
+    for kind in [EntryKind::File, EntryKind::Executable, EntryKind::Symlink] {
+        let error = write_file(&root, "a.txt", kind, b"second").unwrap_err();
+        assert!(
+            matches!(&error, Error::UnsafePath { path, .. } if path == "a.txt"),
+            "{kind:?}: {error:?}"
+        );
+    }
+    assert_eq!(fs::read(root.join("a.txt")).unwrap(), b"first");
+
+    // Two files of one checkout that the filesystem sees as one: the same path
+    // twice stands in for `Upper.txt` and `upper.txt` on a disk that ignores
+    // case. The second is refused and the first is left whole.
+    let twice = [
+        Checkout {
+            path: "b.txt",
+            kind: EntryKind::File,
+            bytes: b"one",
+            replace: false,
+        },
+        Checkout {
+            path: "b.txt",
+            kind: EntryKind::File,
+            bytes: b"two",
+            replace: false,
+        },
+    ];
+    let error = write_files(&root, &twice).unwrap_err();
+    assert!(matches!(&error, Error::UnsafePath { path, .. } if path == "b.txt"));
+    let kept = fs::read(root.join("b.txt")).unwrap();
+    assert!(kept == b"one" || kept == b"two", "whole, from one of them");
+}
+
+#[test]
+fn a_replacing_checkout_removes_every_old_file_before_it_writes_any_new_one() {
+    let root = scratch("write-removals-first");
+    for name in ["a", "b", "c", "d"] {
+        fs::write(root.join(name), b"old").unwrap();
+    }
+    let files: Vec<_> = ["a", "b", "c", "d"]
+        .iter()
+        .map(|name| Checkout {
+            path: name,
+            kind: EntryKind::File,
+            bytes: b"new",
+            replace: true,
+        })
+        .collect();
+    write_files(&root, &files).unwrap();
+    for name in ["a", "b", "c", "d"] {
+        assert_eq!(fs::read(root.join(name)).unwrap(), b"new");
+    }
+    // Symlinks are written one at a time, so the order is plain. Two that the
+    // filesystem sees as one (the same path stands in for a pair like `A` and
+    // `a` on a disk that ignores case): had the second's removal come after the
+    // first's write, it would have removed the first and written over it.
+    let twin = |target: &'static [u8]| Checkout {
+        path: "twin",
+        kind: EntryKind::Symlink,
+        bytes: target,
+        replace: true,
+    };
+    let error = write_files(&root, &[twin(b"first"), twin(b"second")]).unwrap_err();
+    assert!(
+        matches!(&error, Error::UnsafePath { path, .. } if path == "twin"),
+        "{error:?}"
+    );
+    assert_eq!(
+        fs::read_link(root.join("twin")).unwrap(),
+        std::path::Path::new("first")
+    );
+    // A removal that cannot be done stops that file, and no other.
+    fs::create_dir(root.join("e")).unwrap();
+    fs::write(root.join("e/keep"), b"x").unwrap();
+    let blocked = [
+        Checkout {
+            path: "a",
+            kind: EntryKind::File,
+            bytes: b"newer",
+            replace: true,
+        },
+        Checkout {
+            path: "e",
+            kind: EntryKind::File,
+            bytes: b"x",
+            replace: true,
+        },
+    ];
+    assert!(matches!(
+        write_files(&root, &blocked),
+        Err(Error::Io { .. })
+    ));
+    // `e` could not be removed, so it was not written; `a` still was.
+    assert_eq!(fs::read(root.join("a")).unwrap(), b"newer");
+    assert!(root.join("e/keep").exists());
 }
 
 /// A state that matches `root` exactly, trusting every file's stat data.

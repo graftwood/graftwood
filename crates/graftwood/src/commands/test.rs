@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use graftwood_core::{FrameWriter, ObjectId, ObjectKind, RepoPath, object_id};
+use graftwood_core::{
+    Change, CreateChangeset, EntryKind, FrameWriter, ObjectId, ObjectKind, RepoPath, UpdateRef,
+    object_id,
+};
 
 use super::{Basis, clone, commit, diff, import, land, log, resolve, revert, status, update};
 use crate::test_support::{
@@ -1009,4 +1012,246 @@ fn a_clone_of_a_tree_with_a_state_directory_is_refused() {
         "{error:?}"
     );
     assert!(!dest.join("a.txt").exists(), "nothing was written");
+}
+
+/// Lands a changeset made from paths and bodies alone, as another writer on a
+/// filesystem of a different kind might: no file is written to a disk, so the
+/// paths can be ones this disk cannot hold apart. `parent` is the tip of `name`,
+/// or `None` to create it.
+fn publish_paths(
+    client: &ServerClient,
+    name: &str,
+    parent: Option<ObjectId>,
+    files: &[(&str, &str)],
+    deleted: &[&str],
+) -> ObjectId {
+    let blobs: Vec<_> = files
+        .iter()
+        .map(|(_, body)| {
+            (
+                object_id(ObjectKind::Blob, body.as_bytes()),
+                body.as_bytes().to_vec(),
+            )
+        })
+        .collect();
+    super::upload(client, &blobs).unwrap();
+    let mut changes: Vec<Change> = files
+        .iter()
+        .zip(&blobs)
+        .map(|((path, _), (blob, _))| Change::Upsert {
+            path: RepoPath::new(*path).unwrap(),
+            kind: EntryKind::File,
+            blob: *blob,
+        })
+        .collect();
+    changes.extend(deleted.iter().map(|path| Change::Delete {
+        path: RepoPath::new(*path).unwrap(),
+    }));
+    let request = CreateChangeset::new(parent.into_iter().collect(), changes, "other", "published");
+    let info = client.create_changeset(&request).unwrap();
+    client
+        .update_ref(name, UpdateRef::new(parent, info.id))
+        .unwrap();
+    info.id
+}
+
+/// Which spellings exist under `root`, by listing directories, which a disk
+/// that ignores case reports as they were created.
+fn spelled(root: &Path) -> Vec<String> {
+    fn walk(dir: &Path, prefix: &str, out: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            if prefix.is_empty() && name == ".gw" {
+                continue;
+            }
+            let path = format!("{prefix}{name}");
+            if entry.file_type().unwrap().is_dir() {
+                walk(&entry.path(), &format!("{path}/"), out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, "", &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn a_clone_that_would_collide_on_this_filesystem_refuses_before_it_writes() {
+    let client = ServerClient::new(real_server());
+    publish_paths(
+        &client,
+        "main",
+        None,
+        &[
+            ("Upper.txt", "a"),
+            ("upper.txt", "b"),
+            ("DIR/y", "c"),
+            ("dir/x", "d"),
+        ],
+        &[],
+    );
+    let dest = scratch("clone-collides").join("copy");
+    let _filesystem = crate::workcopy::Forced::ignoring_case();
+    let Err(Error::PathCollision { first, second }) = clone(&client, "main", &dest, None) else {
+        panic!("expected a collision");
+    };
+    // The first pair the walk meets: files in the root, before any directory.
+    assert_eq!(
+        (first.as_str(), second.as_str()),
+        ("Upper.txt", "upper.txt")
+    );
+    assert!(!dest.exists(), "a clone that wrote nothing leaves nothing");
+
+    // Two directories spelled alike collide though no two files do.
+    let tip = client.get_ref("main").unwrap().target;
+    publish_paths(&client, "main", Some(tip), &[], &["Upper.txt", "upper.txt"]);
+    let Err(Error::PathCollision { first, second }) = clone(&client, "main", &dest, None) else {
+        panic!("expected a collision");
+    };
+    assert_eq!((first.as_str(), second.as_str()), ("DIR/y", "dir/x"));
+
+    // Into a directory that was there already, that directory is left empty.
+    fs::create_dir_all(&dest).unwrap();
+    assert!(matches!(
+        clone(&client, "main", &dest, None),
+        Err(Error::PathCollision { .. })
+    ));
+    assert_eq!(spelled(&dest), Vec::<String>::new());
+    assert!(!crate::workcopy::is_working_copy(&dest));
+}
+
+#[test]
+fn a_sparse_clone_only_checks_the_paths_it_writes() {
+    let client = ServerClient::new(real_server());
+    publish_paths(
+        &client,
+        "main",
+        None,
+        &[("keep/a.txt", "a"), ("Other/x", "x"), ("other/y", "y")],
+        &[],
+    );
+    let dest = scratch("clone-sparse-collides").join("copy");
+    let _filesystem = crate::workcopy::Forced::ignoring_case();
+    let sparse = RepoPath::new("keep").unwrap();
+    clone(&client, "main", &dest, Some(&sparse)).unwrap();
+    assert_eq!(spelled(&dest), ["keep/a.txt"]);
+}
+
+/// A working copy of `main` holding the seed tree, and the changeset it is at.
+fn at_the_seed(name: &str) -> (ServerClient, std::path::PathBuf, ObjectId) {
+    let (client, _) = imported();
+    let mine = scratch(name);
+    clone(&client, "main", &mine, None).unwrap();
+    let base = crate::workcopy::load(&mine).unwrap().base;
+    (client, mine, base)
+}
+
+#[test]
+fn an_update_that_adds_a_path_colliding_with_a_tracked_one_writes_nothing() {
+    let (client, mine, base) = at_the_seed("update-collides-tracked");
+    publish_paths(
+        &client,
+        "main",
+        Some(base),
+        &[("readme.md", "theirs"), ("other.txt", "x")],
+        &[],
+    );
+    let before = spelled(&mine);
+    let _filesystem = crate::workcopy::Forced::ignoring_case();
+    let Err(Error::PathCollision { first, second }) = update(&Link::direct(), &mine) else {
+        panic!("expected a collision");
+    };
+    assert_eq!(
+        (first.as_str(), second.as_str()),
+        ("README.md", "readme.md")
+    );
+    assert_eq!(
+        spelled(&mine),
+        before,
+        "not even the unrelated file was written"
+    );
+    assert_eq!(crate::workcopy::load(&mine).unwrap().base, base);
+    assert_eq!(fs::read(mine.join("README.md")).unwrap(), b"# demo\n");
+}
+
+#[test]
+fn an_update_that_adds_a_path_colliding_with_an_untracked_local_file_keeps_that_file() {
+    let (client, mine, base) = at_the_seed("update-collides-untracked");
+    fs::write(mine.join("Notes.txt"), b"my notes").unwrap();
+    publish_paths(&client, "main", Some(base), &[("notes.txt", "theirs")], &[]);
+    let _filesystem = crate::workcopy::Forced::ignoring_case();
+    let Err(Error::PathCollision { first, second }) = update(&Link::direct(), &mine) else {
+        panic!("expected a collision");
+    };
+    assert_eq!(
+        (first.as_str(), second.as_str()),
+        ("Notes.txt", "notes.txt")
+    );
+    assert_eq!(fs::read(mine.join("Notes.txt")).unwrap(), b"my notes");
+}
+
+#[test]
+fn an_update_may_rename_a_file_by_case_alone_and_edit_one_already_there() {
+    let (client, mine, base) = at_the_seed("update-case-rename");
+    publish_paths(
+        &client,
+        "main",
+        Some(base),
+        &[("readme.md", "# renamed\n"), ("docs/guide.md", "edited\n")],
+        &["README.md"],
+    );
+    let _filesystem = crate::workcopy::Forced::ignoring_case();
+    assert_eq!(update(&Link::direct(), &mine).unwrap().changes, 3);
+    let names = spelled(&mine);
+    assert!(names.contains(&"readme.md".to_owned()), "{names:?}");
+    assert!(!names.contains(&"README.md".to_owned()), "{names:?}");
+    assert_eq!(fs::read(mine.join("docs/guide.md")).unwrap(), b"edited\n");
+    assert_eq!(marks(&mine), Vec::<String>::new());
+}
+
+#[test]
+fn a_working_copy_that_already_holds_both_spellings_can_still_take_edits_to_either() {
+    let (_, mine, _) = at_the_seed("update-already-broken");
+    // What an earlier `gw` left behind: both spellings tracked.
+    let mut state = crate::workcopy::load(&mine).unwrap();
+    let readme = state.files["README.md"];
+    state.files.insert("readme.md".to_owned(), readme);
+    let upsert = |path: &str| Change::Upsert {
+        path: RepoPath::new(path).unwrap(),
+        kind: EntryKind::File,
+        blob: readme.blob,
+    };
+    let _filesystem = crate::workcopy::Forced::ignoring_case();
+    // An edit to either spelling adds no name, so it is not refused...
+    for edited in ["README.md", "readme.md"] {
+        super::update::refuse_collisions(&mine, &state, &[upsert(edited)], &[]).unwrap();
+    }
+    // ...and a third spelling is.
+    let error = super::update::refuse_collisions(&mine, &state, &[upsert("Readme.md")], &[]);
+    assert!(
+        matches!(error, Err(Error::PathCollision { .. })),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_commit_rebased_onto_a_colliding_path_reports_it_after_landing() {
+    let (client, first, second) = two_clones();
+    let base = crate::workcopy::load(&second).unwrap().base;
+    fs::write(second.join("zed.txt"), b"mine").unwrap();
+    publish_paths(&client, "main", Some(base), &[("Zed.txt", "theirs")], &[]);
+    let _filesystem = crate::workcopy::Forced::ignoring_case();
+    let error = commit(&Link::direct(), &second, "me", "my zed").unwrap_err();
+    assert!(
+        matches!(&error, Error::PathCollision { first, second } if first == "zed.txt" && second == "Zed.txt"),
+        "{error:?}"
+    );
+    // The commit landed, and nothing in the working copy was overwritten.
+    assert_ne!(client.get_ref("main").unwrap().target, base);
+    assert_eq!(fs::read(second.join("zed.txt")).unwrap(), b"mine");
+    drop(first);
 }
