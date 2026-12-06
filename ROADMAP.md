@@ -78,6 +78,24 @@ This page tracks where things stand.
 
 ## Next
 
+**Phase 8: an agent skill** ([spec](docs/specs/graftwood-agent-skill.md), draft;
+a plan follows its acceptance). A short skill file that teaches a coding agent
+the `gw` working loop and how to recover from a refused commit or update, shipped
+in the `gw` binary (`gw skill print`, `gw skill install`) and installable with
+`npx skills add graftwood/graftwood`, and kept true by tests
+that parse every command it shows and perform every recovery it describes. The
+spec's open questions come first: where the skill lives, whether `gw` needs a way
+to resolve one path, and whether it needs machine-readable output.
+
+**Phase 9: packages** ([spec](docs/specs/graftwood-packaging.md), draft). `gw`,
+`graftwood-server`, and `graftwood-daemon` built on native runners for Linux amd64
+and arm64 (`.deb`, `.rpm`, `.tar.gz`, and a static musl `.tar.gz`) and macOS on Apple silicon (`.dmg`, `.tar.gz`),
+attached to each release with checksums and attestations, and installed and run on
+a clean system before they ship. Windows runs the Linux packages under WSL; a native
+port is an open question in the spec, because the daemon is Unix-only.
+
+Follow-ups to the git phases, in no fixed order:
+
 1. **Import that recognises exported commits** (an amendment to the
    [ingestion spec](docs/specs/graftwood-git-ingestion.md)). After an export a
    team pushes the branch and others commit on it; `gw git import` should
