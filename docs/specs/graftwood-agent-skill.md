@@ -7,8 +7,7 @@
 - **Builds on:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md) and
   [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md), whose commands
   and errors the skill teaches
-- **Plan:** to be written once this spec is accepted, in
-  `docs/plans/graftwood-agent-skill.md`
+- **Plan:** [`../plans/graftwood-agent-skill.md`](../plans/graftwood-agent-skill.md)
 - **Phase:** 8 of the delivery phases
 
 This spec covers a *skill file*: a short, versioned document that tells a coding
