@@ -7,8 +7,7 @@
 - **Builds on:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md), whose
   daemon is Unix-only, and the release workflow in
   [`.github/workflows/release.yml`](../../.github/workflows/release.yml)
-- **Plan:** to be written once this spec is accepted, in
-  `docs/plans/graftwood-packaging.md`
+- **Plan:** [`../plans/graftwood-packaging.md`](../plans/graftwood-packaging.md)
 - **Phase:** 9 of the delivery phases
 
 This spec covers building installable packages of `gw`, `graftwood-server`, and
@@ -86,8 +85,23 @@ graftwood-0.3.0-aarch64-apple-darwin/
 ├── LICENSE
 ├── README.md
 └── share/
-    └── doc/…              # the license notices of the dependencies that ship in the binaries
+    ├── doc/…              # the license notices of the dependencies that ship in the binaries
+    └── graftwood/
+        ├── systemd/       # Linux tarballs: graftwood-server.service, graftwood-daemon.service
+        └── launchd/       # macOS: dev.graftwood.server.plist, dev.graftwood.daemon.plist
 ```
+
+The tarball and the disk image carry the service files the platform's own init system
+reads, **as files to copy, never installed**: a Linux tarball has the two systemd
+units, a macOS one the two launchd property lists. Their `ExecStart` and
+`ProgramArguments` name `/usr/local/bin`, where `INSTALL.txt` and the README tell the
+user to put the binaries, and the README says to edit the path if they put them
+elsewhere. Nothing loads or enables them. On macOS both are per-user LaunchAgents,
+because the server's data and the daemon's socket belong to one user: the server runs
+`graftwood-server --listen 127.0.0.1:7878` with its data in `~/Library/Application
+Support/Graftwood`, through `/bin/sh -c`, since a property list does not expand `~`.
+Copying a plist into `~/Library/LaunchAgents` is the opt-in, and the plists are not
+set to start at login until the user loads them.
 
 Names are `graftwood-<version>-<target-triple>.tar.gz`, with the version the workspace
 version and no leading `v`.
@@ -238,6 +252,10 @@ Packaging is accepted when, for a release made from a tag:
   show the license and the dependencies in the table, and installing and then
   removing a package leaves no file behind;
 - installing a package starts no process and opens no port;
+- the Linux tarballs hold the two systemd units and the macOS tarball and disk image the
+  two launchd plists, in `share/graftwood/`, and `systemd-analyze verify` accepts the
+  units and `plutil -lint` the plists; none is installed, loaded, or enabled by
+  unpacking;
 - the README's install commands for each platform, run as written on a fresh machine
   or container of that kind, give a working `gw version`. The Windows instructions
   install the Linux package inside WSL, so the Linux check covers them.

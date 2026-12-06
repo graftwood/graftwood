@@ -40,3 +40,6 @@ into the plan.
 - [`graftwood-git-export.md`](graftwood-git-export.md) — `gw git export`:
   deterministic, incremental export of a ref as a git branch through `git
   fast-import`, with the changeset-to-commit map in `refs/notes/graftwood`.
+- [`graftwood-packaging.md`](graftwood-packaging.md) — `.deb`, `.rpm`, `.dmg`, and
+  `.tar.gz` packages for Linux and macOS, built, checked on a clean system, and
+  attached to each release with checksums and attestations.
