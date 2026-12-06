@@ -46,6 +46,11 @@ mod commands;
 mod error;
 mod git;
 mod link;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "`gw skill` that uses it lands in the next layer")
+)]
+mod skill;
 mod socket;
 #[cfg(test)]
 mod test_support;
