@@ -112,4 +112,6 @@ fn write_whole(destination: &Path, text: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+mod scenarios;
+#[cfg(test)]
 mod test;

@@ -151,7 +151,12 @@ fn every_link_points_inside_the_skill() {
             }
             assert!(!link.starts_with('/'), "{path}: {link} is absolute");
             let target = link.split('#').next().unwrap();
-            let joined = base.join(target);
+            // A bare `#heading` is a place in this file.
+            let joined = if target.is_empty() {
+                PathBuf::from(path)
+            } else {
+                base.join(target)
+            };
             let mut parts: Vec<&str> = Vec::new();
             for part in joined.iter().map(|part| part.to_str().unwrap()) {
                 match part {
@@ -405,15 +410,15 @@ mod commands_named {
     use crate::Cli;
 
     /// One fenced block: its file, the line it starts on, its tag, and its lines.
-    struct Block {
-        file: &'static str,
-        line: usize,
-        tag: String,
-        lines: Vec<String>,
+    pub(super) struct Block {
+        pub(super) file: &'static str,
+        pub(super) line: usize,
+        pub(super) tag: String,
+        pub(super) lines: Vec<String>,
     }
 
     /// Every fenced block of every file.
-    fn blocks() -> Vec<Block> {
+    pub(super) fn blocks() -> Vec<Block> {
         let mut found = Vec::new();
         for (file, text) in FILES {
             let mut open: Option<Block> = None;
@@ -574,5 +579,324 @@ mod commands_named {
             }
         }
         assert!(seen > 5);
+    }
+}
+
+mod recoveries {
+    //! Each recovery the skill teaches, performed.
+
+    use super::super::scenarios;
+
+    #[test]
+    fn a_commit_that_lost_a_race_needs_nothing() {
+        let printed = scenarios::a_commit_that_lost_a_race_needs_nothing();
+        assert!(printed.iter().any(|line| line.contains(", landed as ")));
+    }
+
+    #[test]
+    fn an_update_conflict_is_recovered_by_a_fresh_clone() {
+        let printed = scenarios::an_update_conflict_is_recovered_by_a_fresh_clone();
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.starts_with("gw: cannot update: "))
+        );
+    }
+
+    #[test]
+    fn a_commit_conflict_is_recovered_by_a_fresh_clone() {
+        let printed = scenarios::a_commit_conflict_is_recovered_by_a_fresh_clone();
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.starts_with("gw: cannot land "))
+        );
+    }
+
+    #[test]
+    fn a_path_collision_names_both_paths() {
+        let printed = scenarios::a_path_collision_names_both_paths();
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.contains("Upper.txt and upper.txt"))
+        );
+    }
+
+    #[test]
+    fn nothing_to_commit_is_not_an_error_to_work_around() {
+        let printed = scenarios::nothing_to_commit_is_not_an_error_to_work_around();
+        assert!(printed.contains(&"gw: nothing to commit".to_owned()));
+    }
+
+    #[test]
+    fn a_lost_ref_race_is_retried() {
+        let printed = scenarios::a_lost_ref_race_is_retried();
+        assert!(
+            printed.iter().any(|line| line.contains("409 RefConflict")),
+            "{printed:?}"
+        );
+    }
+
+    #[test]
+    fn an_unreachable_server_fails_without_touching_the_working_copy() {
+        let printed = scenarios::an_unreachable_server_fails_without_touching_the_working_copy();
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.starts_with("gw: request to ")),
+            "{printed:?}"
+        );
+    }
+
+    #[test]
+    fn a_directory_that_is_not_a_working_copy_is_cloned() {
+        let printed = scenarios::a_directory_that_is_not_a_working_copy_is_cloned();
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.contains("is not a gw working copy"))
+        );
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.contains("already holds a working copy or other files"))
+        );
+    }
+}
+
+mod truth {
+    //! What the skill says about errors and output is checked against `gw`.
+
+    use std::collections::BTreeSet;
+
+    use super::super::scenarios;
+    use super::{FILES, embedded};
+    use crate::Error;
+
+    /// The error variants a command in the working loop can return, by the name
+    /// `references/recovery.md` gives them. The `match` below has no wildcard, so
+    /// a new `Error` variant does not compile until it is put on one side or the
+    /// other, and every name it returns must be in this list.
+    const LOOP_ERRORS: &[&str] = &[
+        "Request",
+        "IncompatibleProtocol",
+        "UpdateConflict",
+        "CommitConflict",
+        "UnsafePath",
+        "PathCollision",
+        "NotAWorkingCopy",
+        "AlreadyExists",
+        "BadState",
+        "NothingToCommit",
+    ];
+
+    /// Which name an error is taught under, or `None` when no command in the
+    /// working loop returns it.
+    #[allow(dead_code, reason = "its match is checked at compile time")]
+    fn taught_as(error: &Error) -> Option<&'static str> {
+        match error {
+            Error::Request { .. } => Some("Request"),
+            Error::IncompatibleProtocol { .. } => Some("IncompatibleProtocol"),
+            Error::UpdateConflict { .. } => Some("UpdateConflict"),
+            Error::CommitConflict { .. } => Some("CommitConflict"),
+            Error::UnsafePath { .. } => Some("UnsafePath"),
+            Error::PathCollision { .. } => Some("PathCollision"),
+            Error::NotAWorkingCopy(_) => Some("NotAWorkingCopy"),
+            Error::AlreadyExists(_) => Some("AlreadyExists"),
+            Error::BadState { .. } => Some("BadState"),
+            Error::NothingToCommit => Some("NothingToCommit"),
+            // Reported as the server's code, in the table by its own name.
+            // The server's own code, taught by its name in the table; rebase,
+            // revert, and land (`MergeConflict`), which are not in the loop;
+            // bad data from something that is not a Graftwood server, a bad
+            // path or object the engine refuses, a file that cannot be read or
+            // written, a name that is not UTF-8, and a closed output, each of
+            // which prints its own message and has no step beyond reading it;
+            // and `gw git` and `gw skill`, taught in `references/git.md` and
+            // `commands.md`.
+            Error::Server { .. }
+            | Error::MergeConflict { .. }
+            | Error::Decode { .. }
+            | Error::Engine(_)
+            | Error::Io { .. }
+            | Error::NonUtf8Path(_)
+            | Error::Output(_)
+            | Error::GitFailed { .. }
+            | Error::BadGitObject { .. }
+            | Error::TooManyChanges { .. }
+            | Error::NotAnImportRef { .. }
+            | Error::Diverged { .. }
+            | Error::RepositoryNotEmpty
+            | Error::SkipsRefused { .. }
+            | Error::RefRaced { .. }
+            | Error::ExportRefMissing { .. }
+            | Error::ExportDiverged { .. }
+            | Error::SkillFileNotFound { .. }
+            | Error::SkillExists { .. }
+            | Error::BadAuthorMap { .. } => None,
+        }
+    }
+
+    /// The codes a Graftwood server sends in an error body, from the table in
+    /// `graftwood-server`'s `api/failure.rs`.
+    const SERVER_CODES: &[&str] = &[
+        "NotFound",
+        "RefConflict",
+        "MergeConflict",
+        "StorageError",
+        "CorruptStore",
+        "CorruptObject",
+        "LimitExceeded",
+        "NotOnFirstParentLine",
+        "InvalidPath",
+        "InvalidChange",
+        "Malformed",
+        "Unavailable",
+    ];
+
+    /// The backticked words of `text` that are written in CamelCase.
+    fn camel_words(text: &str) -> BTreeSet<String> {
+        text.split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|word| {
+                word.chars().all(|c| c.is_ascii_alphanumeric())
+                    && word.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    && word.chars().skip(1).any(|c| c.is_ascii_lowercase())
+                    && word.chars().skip(1).any(|c| c.is_ascii_uppercase())
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn every_error_in_the_loop_has_a_row() {
+        let recovery = embedded("references/recovery.md");
+        for name in LOOP_ERRORS {
+            assert!(
+                recovery.contains(&format!("`{name}`")),
+                "recovery.md does not teach {name}"
+            );
+        }
+        assert!(
+            recovery.contains("RefConflict"),
+            "the server's code is taught too"
+        );
+    }
+
+    #[test]
+    fn every_name_the_skill_gives_is_a_real_error() {
+        let allowed: BTreeSet<&str> = LOOP_ERRORS.iter().chain(SERVER_CODES).copied().collect();
+        for (file, text) in FILES {
+            for word in camel_words(text) {
+                assert!(
+                    allowed.contains(word.as_str()),
+                    "{file}: `{word}` is not an error of gw or a code of the server"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_camel_case_finder_ignores_what_is_not_a_name() {
+        let found = camel_words("`UpdateConflict` `gw` `SKILL.md` `HEAD` `main` `NotFound` text");
+        assert_eq!(
+            found.into_iter().collect::<Vec<_>>(),
+            ["NotFound", "UpdateConflict"]
+        );
+    }
+
+    /// A line as the skill and the scenarios can be compared: ids, URLs, absolute
+    /// paths, and numbers replaced by `<id>`, `<url>`, `<path>`, and `<n>`.
+    fn normalize(line: &str) -> String {
+        let words: Vec<String> = line
+            .split(' ')
+            .map(|word| {
+                let trimmed = word.trim_end_matches([':', ',']);
+                let tail = &word[trimmed.len()..];
+                let shape = if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    "<id>".to_owned()
+                } else if trimmed.starts_with("http://") {
+                    "<url>".to_owned()
+                } else if trimmed.starts_with('/') {
+                    "<path>".to_owned()
+                } else {
+                    let mut out = String::new();
+                    let mut in_digits = false;
+                    for c in trimmed.chars() {
+                        if c.is_ascii_digit() {
+                            if !in_digits {
+                                out.push_str("<n>");
+                            }
+                            in_digits = true;
+                        } else {
+                            in_digits = false;
+                            out.push(c);
+                        }
+                    }
+                    out
+                };
+                format!("{shape}{tail}")
+            })
+            .collect();
+        words.join(" ")
+    }
+
+    #[test]
+    fn normalizing_hides_what_changes_between_runs() {
+        let id = "a".repeat(64);
+        assert_eq!(
+            normalize(&format!(
+                "committed 12 changes as {id}, landed as {id} with 3 changes"
+            )),
+            "committed <n> changes as <id>, landed as <id> with <n> changes"
+        );
+        assert_eq!(
+            normalize("gw: /tmp/x/y is not a gw working copy (no .gw/state)"),
+            "gw: <path> is not a gw working copy (no .gw/state)"
+        );
+        assert_eq!(
+            normalize("gw: http://127.0.0.1:80/v1/land answered 409 RefConflict: moved"),
+            "gw: <url> answered <n> RefConflict: moved"
+        );
+        assert_eq!(normalize("gw: <id> and <url>"), "gw: <id> and <url>");
+    }
+
+    #[test]
+    fn every_output_line_the_skill_quotes_was_printed() {
+        let mut printed: BTreeSet<String> = BTreeSet::new();
+        for lines in [
+            scenarios::a_commit_that_lost_a_race_needs_nothing(),
+            scenarios::an_update_conflict_is_recovered_by_a_fresh_clone(),
+            scenarios::a_commit_conflict_is_recovered_by_a_fresh_clone(),
+            scenarios::a_path_collision_names_both_paths(),
+            scenarios::nothing_to_commit_is_not_an_error_to_work_around(),
+            scenarios::a_lost_ref_race_is_retried(),
+            scenarios::an_unreachable_server_fails_without_touching_the_working_copy(),
+            scenarios::a_directory_that_is_not_a_working_copy_is_cloned(),
+        ] {
+            printed.extend(lines.iter().map(|line| normalize(line)));
+        }
+        let mut checked = 0;
+        for block in super::commands_named::blocks()
+            .iter()
+            .filter(|b| b.tag == "output")
+        {
+            for line in &block.lines {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                assert!(
+                    printed.contains(&normalize(line)),
+                    "{}:{}: no scenario printed `{line}`",
+                    block.file,
+                    block.line
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked >= 8, "the skill quotes output ({checked} lines)");
     }
 }

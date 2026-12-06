@@ -1,1 +1,82 @@
-# recovery
+# When `gw` refuses
+
+Every refusal below changed nothing unless it says otherwise, so reading the
+message and doing the one step is safe. The error's name is in backticks; the
+message `gw` prints is quoted under it, with ids and numbers as examples.
+
+The two commonest refusals, `UpdateConflict` and `CommitConflict`, have the same
+recovery, and `gw` has no command to drop a local change to one path, so read
+[the fresh-clone recipe](#the-fresh-clone-recipe) first.
+
+| It prints | It means | The next step |
+| --- | --- | --- |
+| `cannot update: local changes collide…` (`UpdateConflict`) | the ref changed a path that you also changed; nothing was written | the fresh-clone recipe |
+| `cannot land <id>: … path conflicts…` (`CommitConflict`) | another writer changed a path you changed; the ref and your files are untouched | the fresh-clone recipe |
+| `… name the same file on this filesystem…` (`PathCollision`) | two paths differ only in case, and this filesystem cannot keep both | clone only the directory you need with `--path`, or ask for one path to be renamed |
+| `nothing to commit` (`NothingToCommit`) | no change since the last commit | you are done; do not create an empty change |
+| `answered 409 RefConflict` | the ref kept moving while landing | run the same `gw commit` again |
+| `request to <url> failed` (`Request`) | `gw` could not reach the server | check `GRAFTWOOD_SERVER` and that the server is up, then run the command again; do not fall back to git |
+| `is not a gw working copy` (`NotAWorkingCopy`) | the directory has no `.gw/state` | pass `--dir` for the right directory, or clone one |
+| `already holds a working copy or other files` (`AlreadyExists`) | `gw clone` needs an absent or empty directory | clone into another directory; do not delete files you did not make |
+| `refusing to write <path>` (`UnsafePath`) | the repository holds a path that would be written through a symlink or into `.gw/` | stop and report the path; do not work around it |
+| `corrupt working-copy state` (`BadState`) | `.gw/state` is damaged | the fresh-clone recipe; never repair `.gw/` by hand |
+| `server speaks protocol…` (`IncompatibleProtocol`) | this `gw` is too old or too new for the server | install a matching `gw`; nothing in the repository is wrong |
+| `answered 404 NotFound` (`NotFound`) | the ref, changeset, or path does not exist | check the name with `gw log` |
+
+## The fresh-clone recipe
+
+Used when a path changed on both sides. The files you edited are not lost, and
+neither are theirs: the point is to put your intended edit on top of their new
+content, and only you can say what that means for the file.
+
+1. Copy each file you edited to a directory outside the working copy.
+2. Clone the ref again into a new directory, narrowing with `--path` if you can.
+3. Open the fresh copy's version of each file. It already has the other writer's
+   change. Apply your edit to *that*, by hand, not by copying your old file over it.
+4. Run `gw status` in the fresh copy: it lists exactly your edits and nothing else.
+5. Commit from the fresh copy. Abandon the old working copy.
+
+```sh
+gw clone ./fresh --path services/api
+gw status --dir ./fresh
+gw commit -m "Handle empty request bodies" --dir ./fresh
+```
+
+Do not delete the conflicting file and update again. Deleting a file is itself a
+local change to that path, so the update refuses again, or, worse, your deletion
+is committed.
+
+## What the messages look like
+
+An update refused:
+
+```output
+gw: cannot update: local changes collide with the ref's changes; 1 path conflicts: README.md
+```
+
+A commit refused (the id is the changeset that was created and left unreferenced):
+
+```output
+gw: cannot land <id>: 1 path conflicts: README.md; the changeset stays in the log, unreferenced
+```
+
+Two paths that differ only in case:
+
+```output
+gw: Upper.txt and upper.txt name the same file on this filesystem, which ignores case, so they cannot both be checked out
+```
+
+A landing that lost its race, and a server that is not there:
+
+```output
+gw: <url> answered 409 RefConflict: the ref moved while landing
+gw: request to <url> failed: io: Connection refused (os error 61)
+```
+
+Nothing to commit, and a directory that is not a working copy:
+
+```output
+gw: nothing to commit
+gw: <path> is not a gw working copy (no .gw/state)
+gw: <path> already holds a working copy or other files
+```
