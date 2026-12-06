@@ -83,6 +83,21 @@ Avoid mixing formatting, refactors, and behavior changes unless they are
 inseparable. Never commit secrets; `.env` is git-ignored and new variables are
 documented in `.env.example` with placeholder values.
 
+## The Agent Skill
+
+`skills/graftwood/` is the skill agents install. Edit it there: the `graftwood`
+crate reaches the same files through the symlink `crates/graftwood/skills`, and
+the tests in `crates/graftwood/src/skill/` fail when it names a command, flag, or
+error that `gw` lacks, quotes output no test prints, or links outside itself.
+`.github/scripts/check-skill-layout.sh` checks the layout an installer needs.
+
+Before a release, from a clean checkout of the release commit:
+
+```sh
+npx skills add . --list                              # expect `graftwood` (and the contributor skill)
+npx skills add . --skill graftwood                   # into a scratch project: SKILL.md and references/
+```
+
 ## Issue Triage
 
 Good issues include the version or commit, the toolchain, the relevant module or

@@ -146,6 +146,21 @@ See [`crates/graftwood-server`](crates/graftwood-server/README.md) and
 Install the client from crates.io with `cargo install graftwood`, which
 provides the `gw` binary.
 
+## For agents
+
+Graftwood ships a skill that teaches a coding agent the `gw` working loop and how
+to recover when a commit or update is refused. From a machine with Node:
+
+```sh
+npx skills add graftwood/graftwood --skill graftwood
+```
+
+The repository also holds a contributor skill, `gh-stack`, so name the skill
+(`--skill graftwood`) or the tool will ask. Without Node, `gw skill install`
+writes the same files from the binary into `./.claude/skills/graftwood`, and `gw
+skill print` shows one on standard output. The skill is in
+[`skills/graftwood`](skills/graftwood/SKILL.md).
+
 ## Development
 
 ```sh
