@@ -7,8 +7,7 @@
 - **Builds on:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md), whose
   daemon is Unix-only, and the release workflow in
   [`.github/workflows/release.yml`](../../.github/workflows/release.yml)
-- **Plan:** to be written once this spec is accepted, in
-  `docs/plans/graftwood-packaging.md`
+- **Plan:** [`../plans/graftwood-packaging.md`](../plans/graftwood-packaging.md)
 - **Phase:** 9 of the delivery phases
 
 This spec covers building installable packages of `gw`, `graftwood-server`, and
