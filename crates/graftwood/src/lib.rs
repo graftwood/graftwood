@@ -18,6 +18,7 @@
 //! | `gw revert ID [--ref R] [-m MSG]` | undoes a changeset on a ref's tip and lands the undo |
 //! | `gw git import REPO` | imports a git branch's first-parent history, one changeset per commit, and keeps up with new commits |
 //! | `gw git export REPO` | writes a ref's first-parent history into a git repository, one commit per changeset, and adds only what is new |
+//! | `gw skill print [FILE]`, `gw skill install` | prints or installs the agent skill built into this `gw`, offline |
 //!
 //! A working copy keeps its state in `.gw/state`: the server, the ref,
 //! the base changeset, and each file's blob id and stat data, so a commit
@@ -46,10 +47,6 @@ mod commands;
 mod error;
 mod git;
 mod link;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "`gw skill` that uses it lands in the next layer")
-)]
 mod skill;
 mod socket;
 #[cfg(test)]

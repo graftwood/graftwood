@@ -41,6 +41,7 @@ gw git export ../mirror.git --init               # `main`'s history as a git bra
 | `gw land ID [--ref R]` | moves `R` to include `ID`, rebasing it after every lost race; prints `landed <id> on R at version N`, or `R already holds <id>` when nothing moved |
 | `gw git import REPO [--branch B] [--ref R] [--paths P] [--author-map F] [--dry-run] [--strict]` | imports a git branch's first-parent history as one changeset per commit onto `git/<branch>`, or `R`; run again, it imports only what is new; prints what it did and everything it left out |
 | `gw git export REPO [--ref R] [--branch B] [--paths P] [--email-domain D] [--init] [--strict] [--verify] [--dry-run]` | writes `R`'s first-parent history into a git repository as one commit per changeset onto `graftwood/<R>`, or `B`; commits come out with the same ids every time, and a second run adds only what is new; prints what it built, reused, and left out |
+| `gw skill print [FILE]`, `gw skill install [--dir DIR] [--force]` | prints a file of the agent skill built into this `gw` (`SKILL.md` by default), or writes the whole skill to `DIR/graftwood` (`.claude/skills` by default), refusing to overwrite a differing file without `--force`; neither makes a request |
 | `gw revert ID [--ref R] [-m MSG]` | undoes `ID` on top of `R`'s tip and lands the result; the default message is `Revert "<subject>"`; prints `reverted ID as <id> on R`, or `R already undoes ID` when there is nothing to undo |
 
 `--server` (or `GRAFTWOOD_SERVER`) picks the server; `--ref` picks the ref

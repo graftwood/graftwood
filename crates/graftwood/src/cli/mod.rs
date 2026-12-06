@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand};
 use graftwood_core::{Change, DiffRequest, LogRequest, PROTOCOL_VERSION, RepoPath};
 
-use crate::{Error, Link, Result, ServerClient, commands};
+use crate::{Error, Link, Result, ServerClient, commands, skill};
 
 /// The server `gw` talks to when neither `--server` nor `GRAFTWOOD_SERVER`
 /// is set: a local `graftwood-server` on its default port.
@@ -135,6 +135,30 @@ pub enum GitCommand {
     },
 }
 
+/// What `gw skill` can do.
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+#[non_exhaustive]
+pub enum SkillCommand {
+    /// Print a file of the agent skill that is built into this `gw`, which is
+    /// the text that matches it. Makes no request.
+    Print {
+        /// A path inside the skill, such as `references/recovery.md`.
+        #[arg(default_value = "SKILL.md")]
+        file: String,
+    },
+    /// Write the agent skill to `DIR/graftwood`, creating what is missing and
+    /// never deleting. Refuses, writing nothing, when a file there differs from
+    /// this `gw`'s, unless `--force`. Makes no request.
+    Install {
+        /// Where skills live for the agent: `.claude/skills` by default.
+        #[arg(long, default_value = ".claude/skills")]
+        dir: PathBuf,
+        /// Overwrite files of the skill that differ.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
 /// The commands `gw` understands.
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 #[non_exhaustive]
@@ -158,6 +182,12 @@ pub enum Command {
         /// Who the changeset is attributed to.
         #[arg(long, env = "GRAFTWOOD_AUTHOR", default_value = DEFAULT_AUTHOR)]
         author: String,
+    },
+    /// Print or install the agent skill that teaches `gw`.
+    Skill {
+        /// What to do.
+        #[command(subcommand)]
+        command: SkillCommand,
     },
     /// Work with git repositories.
     Git {
@@ -308,6 +338,7 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
                 .map_err(Error::Output)
         }
         Command::Git { command } => print_git(cli, command, out),
+        Command::Skill { command } => print_skill(command, out),
         Command::Commit {
             message,
             dir,
@@ -479,6 +510,28 @@ fn print_revert(
     } else {
         let id = commands::resolve(client, changeset)?;
         writeln!(out, "{ref_name} already undoes {id}")
+    }
+    .map_err(Error::Output)
+}
+
+/// Runs `gw skill` and prints what it did.
+fn print_skill(command: &SkillCommand, out: &mut impl Write) -> Result<()> {
+    match command {
+        SkillCommand::Print { file } => out.write_all(skill::file(file)?.as_bytes()),
+        SkillCommand::Install { dir, force } => {
+            let done = skill::install(dir, *force)?;
+            if done.written == 0 {
+                writeln!(out, "the skill in {} is up to date", done.dir.display())
+            } else {
+                writeln!(
+                    out,
+                    "wrote {} of {} files to {}",
+                    done.written,
+                    done.written + done.unchanged,
+                    done.dir.display()
+                )
+            }
+        }
     }
     .map_err(Error::Output)
 }

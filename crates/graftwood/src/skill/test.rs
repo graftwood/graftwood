@@ -203,3 +203,195 @@ fn the_skill_asks_for_no_newer_gw_than_the_next_release() {
         "the skill asks for gw {needed}, newer than the next release after {major}.{minor}.{patch}"
     );
 }
+
+mod commands {
+    //! `gw skill print` and `gw skill install`, run through the real parser.
+
+    use std::io::{self, Write};
+
+    use clap::Parser;
+
+    use super::{FILES, embedded, skill_dir};
+    use crate::test_support::{scratch, unreachable_server};
+    use crate::{Cli, Error, cli, skill};
+
+    /// Runs `gw` with these arguments and a server that is not there, so a
+    /// request would fail the run.
+    fn gw(args: &[&str]) -> crate::Result<String> {
+        let server = unreachable_server();
+        let mut all = vec!["gw", "--server", server.as_str()];
+        all.extend_from_slice(args);
+        let cli = Cli::try_parse_from(all).unwrap();
+        let mut out = Vec::new();
+        cli::run(&cli, &mut out)?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn print_writes_the_named_file_and_defaults_to_skill_md() {
+        assert_eq!(gw(&["skill", "print"]).unwrap(), embedded("SKILL.md"));
+        assert_eq!(
+            gw(&["skill", "print", "references/recovery.md"]).unwrap(),
+            embedded("references/recovery.md")
+        );
+    }
+
+    #[test]
+    fn print_of_an_unknown_file_names_the_files_there_are() {
+        let error = gw(&["skill", "print", "nope.md"]).unwrap_err();
+        let Error::SkillFileNotFound { name, available } = &error else {
+            panic!("{error}");
+        };
+        assert_eq!(name, "nope.md");
+        assert!(
+            available.contains("SKILL.md, references/commands.md"),
+            "{available}"
+        );
+        assert!(
+            error
+                .to_string()
+                .starts_with("the skill has no file nope.md; it has: ")
+        );
+    }
+
+    #[test]
+    fn install_writes_every_file_under_a_graftwood_directory() {
+        let dir = scratch("skill-install");
+        let out = gw(&["skill", "install", "--dir", dir.to_str().unwrap()]).unwrap();
+        let target = dir.join("graftwood");
+        assert_eq!(
+            out,
+            format!(
+                "wrote {n} of {n} files to {}\n",
+                target.display(),
+                n = FILES.len()
+            )
+        );
+        for (path, text) in FILES {
+            assert_eq!(std::fs::read_to_string(target.join(path)).unwrap(), *text);
+        }
+        assert_eq!(
+            std::fs::read_to_string(target.join("SKILL.md")).unwrap(),
+            std::fs::read_to_string(skill_dir().join("SKILL.md")).unwrap()
+        );
+    }
+
+    #[test]
+    fn install_creates_missing_parents_and_leaves_no_staging_file() {
+        let dir = scratch("skill-parents").join("a/b/c");
+        skill::install(&dir, false).unwrap();
+        let mut names = Vec::new();
+        for entry in std::fs::read_dir(dir.join("graftwood/references")).unwrap() {
+            names.push(entry.unwrap().file_name().into_string().unwrap());
+        }
+        names.sort();
+        assert_eq!(names, ["commands.md", "git.md", "recovery.md"]);
+    }
+
+    #[test]
+    fn install_is_a_no_op_when_everything_matches() {
+        let dir = scratch("skill-noop");
+        skill::install(&dir, false).unwrap();
+        let file = dir.join("graftwood/SKILL.md");
+        let before = std::fs::metadata(&file).unwrap().modified().unwrap();
+        let out = gw(&["skill", "install", "--dir", dir.to_str().unwrap()]).unwrap();
+        assert_eq!(
+            out,
+            format!(
+                "the skill in {} is up to date\n",
+                dir.join("graftwood").display()
+            )
+        );
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().modified().unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn install_refuses_a_directory_that_differs_and_writes_nothing() {
+        let dir = scratch("skill-differs");
+        let target = dir.join("graftwood");
+        std::fs::create_dir_all(target.join("references")).unwrap();
+        std::fs::write(target.join("references/recovery.md"), "mine\n").unwrap();
+        let error = gw(&["skill", "install", "--dir", dir.to_str().unwrap()]).unwrap_err();
+        assert!(
+            matches!(&error, Error::SkillExists { path } if path.ends_with("references/recovery.md")),
+            "{error}"
+        );
+        assert!(
+            !target.join("SKILL.md").exists(),
+            "nothing else was written"
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.join("references/recovery.md")).unwrap(),
+            "mine\n"
+        );
+    }
+
+    #[test]
+    fn force_overwrites_the_skills_files_and_nothing_else() {
+        let dir = scratch("skill-force");
+        let target = dir.join("graftwood");
+        skill::install(&dir, false).unwrap();
+        std::fs::write(target.join("references/recovery.md"), "mine\n").unwrap();
+        std::fs::write(target.join("notes.md"), "keep me\n").unwrap();
+        let out = gw(&[
+            "skill",
+            "install",
+            "--dir",
+            dir.to_str().unwrap(),
+            "--force",
+        ])
+        .unwrap();
+        assert!(
+            out.starts_with(&format!("wrote 1 of {} files", FILES.len())),
+            "{out}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.join("references/recovery.md")).unwrap(),
+            embedded("references/recovery.md")
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.join("notes.md")).unwrap(),
+            "keep me\n"
+        );
+    }
+
+    #[test]
+    fn install_that_cannot_write_is_an_io_error() {
+        let blocker = scratch("skill-blocked").join("file");
+        std::fs::write(&blocker, "in the way").unwrap();
+        let error = skill::install(&blocker, false).unwrap_err();
+        assert!(matches!(error, Error::Io { .. }), "{error}");
+    }
+
+    #[test]
+    fn install_that_cannot_read_is_an_io_error() {
+        let dir = scratch("skill-unreadable");
+        // `graftwood` is a file, so looking inside it fails with something
+        // other than "not found".
+        std::fs::write(dir.join("graftwood"), "a file").unwrap();
+        let error = skill::install(&dir, false).unwrap_err();
+        assert!(matches!(error, Error::Io { .. }), "{error}");
+    }
+
+    /// A writer that fails, for the error from a closed output.
+    struct Broken;
+
+    impl Write for Broken {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_closed_output_is_an_output_error() {
+        let cli = Cli::try_parse_from(["gw", "skill", "print"]).unwrap();
+        assert!(matches!(cli::run(&cli, &mut Broken), Err(Error::Output(_))));
+    }
+}
