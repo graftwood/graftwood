@@ -243,9 +243,13 @@ each builds on the one before.
    specified in [`graftwood-git-export.md`](graftwood-git-export.md) and
    delivered by the [git export plan](../plans/graftwood-git-export.md) as `gw git
    export`.
-8. **Network tiers.** The inter-machine transport, the regional cache, load
+8. **Agent skill.** A short skill file that teaches a coding agent the `gw`
+   working loop and how to recover when a commit or update is refused, shipped
+   in the `gw` binary and kept true by tests, specified in
+   [`graftwood-agent-skill.md`](graftwood-agent-skill.md).
+9. **Network tiers.** The inter-machine transport, the regional cache, load
    shedding, and the upstream concurrency bounds.
-9. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
+10. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
    checkouts, read access control, and object chunking for very large files.
 
 ## Acceptance criteria
