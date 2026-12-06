@@ -45,6 +45,17 @@ today and is updated when either lands. Both go on the roadmap in task 9.
      `skills/graftwood/` the one that is edited, and fail the build when the two
      differ by a byte. That amends the spec's "one source" invariant to "one source,
      one checked copy", and the plan's PR says so.
+   **Spike result (task 1).** With the symlink `crates/graftwood/skills ->
+   ../../skills`, `cargo package -p graftwood --list` includes
+   `skills/graftwood/SKILL.md` and its `references/`, so the symlink is used and
+   there is one copy. `cargo package`'s verify build could not be run in the
+   workspace, because `graftwood-core` is not yet on crates.io; the release
+   workflow's publish step is the first place it runs. `npx skills add . --list`
+   from the repository root finds the `graftwood` skill, **and also `gh-stack`**,
+   the contributor skill that lives in `.claude/skills/` and `.agents/skills/`. The
+   spec's "no other `SKILL.md` anywhere" cannot hold, and is amended in task 9 to:
+   exactly one `SKILL.md` under `skills/`, no other skill named `graftwood`, and
+   every install command in the docs names `--skill graftwood`.
 2. **The embedded table is written by hand, and a test keeps it whole.** A `FILES`
    constant lists each file as `(name, include_str!(…))`. A test walks the skill
    directory and fails if a file is missing from the table or the table names a
