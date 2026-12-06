@@ -39,7 +39,7 @@ source. A package is also the unit that operators can audit, pin, and roll back.
   | --- | --- | --- |
   | Linux, amd64 | `x86_64-unknown-linux-gnu` | `.deb`, `.rpm`, `.tar.gz` |
   | Linux, arm64 | `aarch64-unknown-linux-gnu` | `.deb`, `.rpm`, `.tar.gz` |
-  | macOS, Apple silicon | `aarch64-apple-darwin` | `.tar.gz` |
+  | macOS, Apple silicon | `aarch64-apple-darwin` | `.dmg`, `.tar.gz` |
   | Windows, 64-bit | the Linux amd64 packages, run under WSL | (see [Windows](#windows)) |
 
 - **Attach every package to the GitHub release** of the tag it was built from, with
@@ -88,6 +88,14 @@ graftwood-0.3.0-aarch64-apple-darwin/
 Names are `graftwood-<version>-<target-triple>.tar.gz`, with the version the workspace
 version and no leading `v`.
 
+The macOS `.dmg`, `graftwood-<version>-aarch64-apple-darwin.dmg`, is a compressed disk
+image (`hdiutil create -format UDZO`) that holds the same directory as the tarball
+and a short `INSTALL.txt`: copy `bin/*` to a directory on the `PATH`, such as
+`/usr/local/bin`, and remove the quarantine flag if macOS set one. A disk image
+cannot run an installer and cannot change the `PATH`, so it is a tidy container for
+people who download in a browser and a Finder window, not an installer; the tarball
+stays for scripts and `curl`.
+
 The Linux `.deb` and `.rpm` are two packages each, so a laptop does not get a server:
 
 | Package | Holds | Depends on |
@@ -135,6 +143,7 @@ Each leg, before it uploads, installs what it built on a clean system and runs i
 | `.rpm` | a `fedora:latest` container |
 | `.tar.gz` (Linux) | a minimal container and unpacked into a fresh directory |
 | `.tar.gz` (macOS) | the macOS runner, in a fresh directory |
+| `.dmg` (macOS) | the macOS runner: mounted read-only with `hdiutil attach`, its files listed and compared, and the programs run from the mounted image |
 
 The check lists the package's files and compares them with the lists above, runs
 `<program> --version` for each binary and compares it with the release version, then
@@ -194,7 +203,8 @@ Packaging is accepted when, for a release made from a tag:
 - `sha256sum -c SHA256SUMS` passes, and rebuilding the tag on the same runner image
   gives byte-identical tarballs;
 - every package passes its check above on its clean system, on the architecture it was
-  built for;
+  built for, and the `.dmg` mounts, holds the same files as the macOS tarball plus
+  `INSTALL.txt`, and unmounts cleanly;
 - each binary's `--version` equals the release version;
 - `dpkg -c` and `rpm -qlp` list only the files in the table, `dpkg -I` and `rpm -qip`
   show the license and the dependencies in the table, and installing and then
@@ -213,10 +223,16 @@ Packaging is accepted when, for a release made from a tag:
 - **musl for the tarball?** A statically linked Linux `.tar.gz` runs anywhere, with no
   glibc floor. SQLite and the rest build with musl, but the allocator is slower.
   Worth a measured benchmark before offering it beside the glibc one.
-- **macOS signing.** An unsigned binary downloaded in a browser is quarantined, and
+- **macOS signing.** An unsigned binary, tarball, or disk image downloaded in a browser is quarantined, and
   Gatekeeper refuses to run it until the user clears the flag. `curl | tar` does not
   set it. Signing and notarizing needs an Apple Developer ID the project does not have;
   until it does, the README documents `xattr -d com.apple.quarantine`.
+- **`.dmg` or `.pkg`?** A disk image holds files; a `.pkg` installs them, to
+  `/usr/local/bin`, and can be removed by a receipt. The user asked for a disk image,
+  so the spec has one, but a command-line tool is usually shipped as a tarball, a
+  `.pkg`, or through Homebrew, and a `.pkg` would give the one-step install a `.dmg`
+  cannot. Both are built with Apple's own tools on the runner. Is a `.pkg` wanted
+  as well, or instead?
 - **Intel Macs.** The same workflow could build `x86_64-apple-darwin`, on a runner
   that is slower and scarcer. Wanted?
 - **A native Windows port.** It would need the daemon's socket replaced (Windows
