@@ -23,7 +23,7 @@ sum() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1;
 [[ "$(sum "$first")" == "$(sum "$second")" ]] || fail "two builds from clean target directories differ"
 
 gnu_tar=tar
-tar --version 2>/dev/null | grep -q 'GNU tar' || gnu_tar=gtar
+[[ "$(tar --version 2>/dev/null)" == *'GNU tar'* ]] || gnu_tar=gtar
 
 expected="$(cat <<EOF
 $name/

@@ -25,7 +25,7 @@ epoch="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 bins=(gw graftwood-daemon graftwood-server)
 
 tar_cmd=tar
-if ! tar --version 2>/dev/null | grep -q 'GNU tar'; then
+if [[ "$(tar --version 2>/dev/null)" != *'GNU tar'* ]]; then
   command -v gtar >/dev/null || { echo "build-package: GNU tar is required (brew install gnu-tar)" >&2; exit 1; }
   tar_cmd=gtar
 fi
