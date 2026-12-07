@@ -35,11 +35,10 @@ Four things stop them going further.
    clones, or of `Land` calls that all contend on one ref, queues in the
    process until memory or latency gives out. The strict-tiering rule is only as
    good as its last tier.
-4. **A cache in the middle breaks daemon matching.** `gw` sends a request
-   through a daemon only when the daemon's `upstream` is the working copy's
-   server. A daemon whose upstream is a cache would never match, and `gw`
-   would go around it to the server, which is the stampede strict tiering
-   exists to prevent.
+4. **A cache must not become a place credentials pass through.** If every call
+   went through the cache, a compromised one would see every caller's token. The
+   [hosting spec](graftwood-hosting.md) therefore keeps it out of that path, and
+   this spec follows: a cache is only sent object reads.
 
 There is also a smaller gap that several things depend on. The server listens
 on TCP only, so several servers on one machine need a port each, and a server
@@ -53,8 +52,9 @@ socket is.
 - Add `graftwood-cache`: a regional read-through cache for immutable objects,
   in memory, restartable empty at any time, that answers the same routes as the
   server.
-- Keep strict tiering across the new tier: a client calls the nearest tier, each
-  tier calls only the one above it, and each bounds its upstream concurrency.
+- Keep strict tiering for object reads across the new tier: a client calls the
+  daemon, the daemon calls the cache, the cache calls the server, and each bounds
+  its upstream concurrency.
 - Make the server shed load with `Unavailable` instead of queueing without
   bound.
 - Let the server and the cache listen on a Unix socket as well as TCP.
@@ -87,21 +87,34 @@ socket is.
 
 ```text
   gw ── Unix socket ──▶ graftwood-daemon (one per machine and user)
-                              │  HTTP or HTTPS
-                              ▼
-                        graftwood-cache (one or more per region; optional)
-                              │  HTTP or HTTPS
-                              ▼
+                              │ object reads         │ everything else
+                              ▼                      │
+                        graftwood-cache              │
+                        (per region; optional)       │
+                              │ cache misses         │
+                              ▼                      ▼
                         graftwood-server (one per repository)
 ```
 
-The cache is optional. A daemon's upstream is a cache or the server; a cache's
-upstream is the server. Both are a URL, so the topology is configuration: a
-daemon pointed at the server directly is the phase 5 arrangement, unchanged.
+The cache is optional. A daemon has two URLs: `--upstream`, the server, and an
+optional `--cache`. With a cache, the daemon sends the two object reads,
+`GetObjects` and `HasObjects`, to it, and every other call, writes and mutable
+queries included, straight to the server. A cache's `--upstream` is the server.
+Each is a URL, so the topology is configuration: a daemon with no `--cache` is
+the phase 5 arrangement, unchanged.
 
-A cache's upstream is always the server, never another cache. One regional
-tier is what the architecture describes and what strict tiering bounds; a chain
-of caches would add latency and a second place for a stampede to start.
+The split keeps the cache out of the credential path. It never receives a token
+that can write or land, which the [hosting spec](graftwood-hosting.md) spells out
+and gives it a narrower credential for. It amends the architecture's rule that a
+tier calls only the one above it: for object reads the daemon's next tier is the
+cache, and for everything else it is the server. The stampede protection for the
+rest is the server's own load shedding below, which is enough because those calls
+are small. The object reads are the load that matters, and they keep strict
+tiering.
+
+A cache's upstream is always the server, never another cache. One regional tier
+is what the architecture describes and what strict tiering bounds; a chain of
+caches would add latency and a second place for a stampede to start.
 
 ### Transport
 
@@ -134,8 +147,8 @@ What changes is TLS in the clients.
 ### The cache
 
 `graftwood-cache` is a new crate and binary, `crates/graftwood-cache`,
-`publish = false`. It serves the server's HTTP routes on `--listen`, and
-forwards to one `--upstream`.
+`publish = false`. It serves the two object routes on `--listen`, and asks one
+`--upstream`, the server, for what it does not hold.
 
 - **`GetObjects` (`POST /v1/objects`).** Answer what the cache holds, ask the
   upstream for the rest in one request, verify every received object against its
@@ -144,9 +157,9 @@ forwards to one `--upstream`.
 - **`HasObjects`** is answered from the cache where it can be, and by the
   upstream otherwise. A cache never says an object is missing unless the
   upstream did.
-- **`PutBlobs` and every other route** are forwarded unchanged, and the response
-  is passed back unchanged, errors included. Refs, the log, and derived data are
-  never cached.
+- **Every other route is refused** with a `404`. A daemon never sends one, and a
+  cache that forwarded them would become a place credentials and mutable data
+  pass through. It holds no refs, no log, and no derived data.
 - **Memory only.** The store is bounded by `--max-bytes` and lives in memory. It
   evicts by generations, as the daemon's store does: two generations, a hit in
   the older one is copied into the newer, and the older is dropped when the
@@ -165,29 +178,19 @@ Whether that is one shared crate or the daemon's modules reused is the plan's
 call. What matters is one implementation of "fetch once, verify, bound", so the
 two tiers cannot disagree about it.
 
-### Telling a daemon what it fronts
+### Which calls go where
 
-`gw` goes through a daemon only if the daemon's `upstream` is the working copy's
-server. With a cache in the middle the daemon's upstream is the cache, so this
-spec adds an answer to a different question: which server do you serve?
+A daemon with a `--cache` sends `GetObjects` and `HasObjects` to it and everything
+else to its `--upstream`. The rest of the contract is the daemon's today.
 
-- `DaemonInfo` gains `origin`: the server at the top of the chain, as a URL. A
-  daemon with no cache has `origin == upstream`. This is a new field on a
-  `#[non_exhaustive]` payload, which is a minor protocol bump, and `gw` reads it
-  when present and falls back to `upstream` when it is not, so a new `gw` works
-  with an old daemon.
-- A tier learns its origin from its upstream, with a new route `GET /v1/tier`:
-  `{ role: "server" | "cache", origin }`. The server answers with its own
-  advertised URL (`--public-url`, defaulting to the `--listen` address); a cache
-  answers with its upstream's `origin`. A daemon asks once at startup and again
-  when its upstream stops answering and then answers.
-- `gw` compares the daemon's `origin` with the working copy's server, with the
-  same normalization as today (scheme, host, port, no trailing `/`). A daemon
-  whose origin does not match is still skipped, and `gw` talks to the server
-  directly, as today.
-
-The origin is for matching only. It is not a credential, and a daemon never
-connects to it.
+- `DaemonInfo.upstream` is the server, with or without a cache, so `gw`'s check
+  that a daemon fronts the working copy's server is unchanged and no field is
+  added to the protocol.
+- A cache that answers `Unavailable`, or cannot be reached, is retried with
+  backoff. The daemon does not fetch the objects from the server instead, since
+  the object reads are what a regional cache exists to absorb.
+- A cache refuses any route but the two above, so a daemon that sent it a write
+  by mistake would learn at once, and the cache would never hold the request.
 
 ### Load shedding in the server
 
@@ -201,7 +204,7 @@ The server bounds the work it accepts, so the last tier fails as the others do.
 - The bound counts requests, not connections. Reads and writes share it, so a
   flood of clones cannot starve a `Land`, and `Land` is counted when it starts,
   not when it takes the repository's write lock.
-- `GET /healthz`, `GET /v1/version`, and `GET /v1/tier` are never shed. A health
+- `GET /healthz` and `GET /v1/version` are never shed. A health
   check that fails under load makes a busy server look dead.
 
 A shed request has done nothing. The server answers `Unavailable` before it
@@ -227,9 +230,8 @@ a TCP address. The same rules as the daemon's apply.
 - `--listen` can be given twice, to serve a socket and a TCP address at once.
 - `gw`, the daemon, and the cache accept `unix:/path` where they accept a URL for
   a server. A `unix:` URL is a transport, so it is only for a server on the same
-  machine, and it is never compared to a daemon's origin: `gw` is told which
-  server a working copy belongs to by its `https://` or `http://` URL, as now.
-  How an origin on a Unix socket is named is an open question below.
+  machine. How `gw` compares one with a daemon's `upstream` is an open question
+  below.
 
 The socket is what makes several servers on one machine cheap: each repository
 gets `/run/graftwood/<name>.sock` and no port. For a single user it also makes
@@ -295,7 +297,8 @@ neither it, `GRAFTWOOD_SERVER`, nor a value in a config file, the daemon uses
 the user's remote. A daemon and a `gw` run by one person therefore share one
 setting. The daemon reads the user's config only, never a working copy's, since
 one daemon serves many. A cache takes `--upstream` only, as a cache is a
-regional service, not a user's.
+regional service, not a user's, and the daemon's `--cache` is always explicit. The daemon's `--cache` is always explicit; no
+setting finds one.
 
 **Moving a server.** `gw remote set` in a working copy changes its remote and
 nothing else; the changesets and objects are content-addressed and the same
@@ -307,10 +310,9 @@ with an error that names both URLs and writes nothing.
 ### Errors and the protocol version
 
 `Unavailable` is the one existing error that grows a use: the server and the
-cache now answer it. No new error is added. `GET /v1/tier` and the `origin`
-field are new, so this is a minor protocol bump, and `IncompatibleProtocol`
-works as it does today. A cache forwards the version header unchanged and
-answers `IncompatibleProtocol` itself only for a version it cannot serve.
+cache now answer it. No error, operation, or field is added to the protocol, so
+there is no protocol bump, and `IncompatibleProtocol` works as it does today. A
+cache answers `IncompatibleProtocol` itself for a version it cannot serve.
 
 ## Threat model
 
@@ -325,7 +327,7 @@ availability, and, once the hosting spec lands, callers' credentials.
 | another local user | yes | whatever the socket directory's permissions allow |
 | a network attacker | yes | any hop that is not TLS |
 | a caller with no identity | yes, until the hosting spec | every route of a server that listens on the network |
-| a cache or daemon operator | a compromised one | everything that passes through it |
+| a cache or daemon operator | a compromised one | the object requests that reach it, and the objects it serves |
 | a server, to the `gw` that trusts it | a hostile or compromised one | the trees `gw` writes to disk |
 
 **What this phase requires**
@@ -360,11 +362,11 @@ availability, and, once the hosting spec lands, callers' credentials.
   miss on `HasObjects` or `GetObjects` confirms whether a file with a known hash
   is in the repository. Read access control is deferred, and this is the same
   exposure the server has.
-- **A cache sees what passes through it.** With strict tiering, a request to the
-  server goes through the cache. Today that is repository content, which the
-  cache could read anyway. Once the hosting spec adds credentials it is every
-  caller's token, so a compromised cache would harvest them. See the open
-  question below; it must be settled before the hosting spec is accepted.
+- **A cache sees object requests.** It is only sent `GetObjects` and
+  `HasObjects`, so a compromised one sees which objects are wanted and the
+  contents it serves, which it could read anyway. It is never sent a token that
+  can write or land; the hosting spec gives it a narrow, short-lived read
+  credential instead.
 - **Resources are bounded globally, not per caller.** One client can use the
   whole in-flight budget, and nothing caps what an unbounded writer stores.
   Per-caller limits and quotas need a caller, so they wait for the hosting spec.
@@ -377,11 +379,13 @@ machine running `gw`, which holds the working copy and any credential it uses.
 
 ## Invariants and constraints
 
-- **Strict tiering.** A client calls the nearest tier. A daemon calls its one
-  upstream, a cache calls the server, and no tier skips another or calls one
-  below it.
-- **Mutable data is never cached.** The log, refs, derived data, and every write
-  are forwarded on every request.
+- **Strict tiering for object reads.** A client calls the daemon, the daemon calls
+  its cache if it has one, and the cache calls the server. No tier skips another
+  or calls one below it.
+- **A cache is only sent object reads.** Writes, refs, the log, derived data, and
+  every credential that can write go from the daemon to the server.
+- **Mutable data is never cached, and never reaches a cache.** The log, refs,
+  derived data, and every write go to the server on every request.
 - **Objects are verified at every hop.** A cache stores and returns only objects
   that hash to their ids.
 - **A cache is disposable.** Stopping it empties it, and nothing is lost.
@@ -410,9 +414,12 @@ machine running `gw`, which holds the working copy and any credential it uses.
   upstream again.
 - A cache that is handed an object not matching its id by a hostile upstream
   does not store or return it.
-- `gw` through a daemon whose upstream is a cache goes through that daemon, not
-  around it, and a daemon whose origin is another server is skipped.
-- `gw` with an old daemon, with no `origin`, behaves as it does today.
+- A daemon with a `--cache` sends `GetObjects` and `HasObjects` to the cache and
+  every other call to the server, shown by a test that records the requests each
+  one receives, and the cache refuses every other route with a `404`.
+- `gw` through a daemon with a cache goes through that daemon, which reports the
+  server as its `upstream`, and a daemon whose `upstream` is another server is
+  skipped, as today.
 - After `gw remote set --user URL`, `gw log`, `gw clone`, and a daemon
   started with no `--upstream` all use `URL` with no other setting.
 - `gw remote set` in a working copy moves it to a new server that holds the
@@ -425,8 +432,7 @@ machine running `gw`, which holds the working copy and any credential it uses.
 - A cache at its `--upstream-concurrency` bound answers `Unavailable`, and the
   daemon retries the cache, never the server.
 - A server past `--max-in-flight` and `--max-queued` answers `Unavailable`,
-  `GET /healthz` and `GET /v1/tier` still answer, and a shed `UpdateRef` changed
-  nothing.
+  `GET /healthz` still answers, and a shed `UpdateRef` changed nothing.
 - A `gw` talking to a server directly retries an `Unavailable` and succeeds when
   the server recovers within its attempts.
 - A burst of concurrent clones does not delay a `Land` past a stated bound, in
@@ -453,27 +459,20 @@ machine running `gw`, which holds the working copy and any credential it uses.
   or the platform's. The musl static build rules out anything needing a C build
   that does not cross-compile, and the decision belongs in an ADR with a
   measurement of binary size. Not for this spec to pick.
-- **Credentials and the cache.** Strict tiering sends every call, writes
-  included, through the cache, so once callers have tokens a compromised cache
-  sees them all. The alternative is that only object reads (`GetObjects`,
-  `HasObjects`) go through a cache and every mutable call and write goes from
-  the daemon straight to the server. That shrinks the cache's trust to content
-  that is verified anyway, at the cost of the rule that a tier calls only the one
-  above it, and of the stampede protection for mutable calls, which are small.
-  The recommendation is the second, decided with the hosting spec.
 - **Native TLS in the server.** Leaving termination to a proxy is the smaller
   change. A deployment on one machine with no proxy is left with plain HTTP on
   loopback or a socket, which is fine for one machine and not for a network.
   Decide whether that is acceptable when the hosting spec is.
 - **Naming a server on a Unix socket.** A working copy records its server as a
-  URL, and the daemon compares `origin` to it. A `unix:` server has no URL. The
+  URL, and `gw` compares it with the daemon's `upstream`. A `unix:` server has no
+  URL. The
   options are an `http://localhost/` placeholder plus a socket path in
   configuration, or recording the socket path itself and comparing paths. The
   second is simpler, and the first keeps `gw`'s notion of "the server" one
   thing. This decides how `gw clone` is written for a socket server.
-- **How the cache is addressed.** Whether a daemon finds its cache by
-  configuration only, or the server advertises the nearest one. This spec says
-  configuration. A hosted product may want the second.
+- **How the cache is addressed.** A daemon finds its cache by `--cache`
+  configuration only, or the server could advertise the nearest one. This spec
+  says configuration. A hosted product may want the second.
 - **Cache warming.** A fresh cache is cold, as a fresh daemon was before the
   snapshot boot. Whether the cache boots from a snapshot like the daemon's, or
   from the daemons below it, is deferred until the cold-start cost is measured.
