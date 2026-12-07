@@ -68,7 +68,7 @@ $want_rpm"
   [[ "$(rpm -qp --qf '%{LICENSE}' "$rpm")" == "GPL-3.0-only" ]] || fail "$rpm has the wrong license"
   [[ "$(rpm -qp --qf '%{ARCH}' "$rpm")" == "$rpm_arch" ]] || fail "$rpm has the wrong architecture"
   if [[ "$package" == graftwood ]]; then
-    rpm -qp --recommends "$rpm" | grep -q '^git' || fail "$rpm does not recommend git"
+    [[ "$(rpm -qp --recommends "$rpm")" == *git* ]] || fail "$rpm does not recommend git"
   fi
 
   # No maintainer script: nothing starts, enables, or configures anything.
