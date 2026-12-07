@@ -204,6 +204,42 @@ for the objects already on the machine only when the store is cleared**, and for
 everything else on the next request. The README for a hosted deployment says so, and the
 daemon's store is already a cache that can be deleted at no cost to correctness.
 
+### Credentials and the cache
+
+Phase 10 adds a regional cache between daemons and the server (see
+[network tiers](graftwood-network-tiers.md)). If every call went through it, as
+strict tiering would have it, a compromised cache would see every caller's token,
+and a token can write and land. So the cache is kept out of the credential path.
+
+- **Only object reads go through a cache.** A daemon sends `GetObjects` and
+  `HasObjects` to its cache, when it has one, and every other call, writes and
+  mutable queries included, straight to the server. The cache never receives a
+  user token, a `write` token, or a `land:` token. This amends the architecture's
+  rule that a tier calls only the one above it: for object reads the daemon's next
+  tier is the cache, and for everything else it is the server. Stampede protection
+  for the rest is the server's own load shedding, which is enough because those
+  calls are small.
+- **The cache gets a narrower token.** The daemon exchanges the user's token at the
+  gateway for a **read ticket**: scope `read`, one repository, valid for minutes
+  (default ten). It sends the ticket to the cache, which checks it with the gateway
+  as the server does and remembers a valid answer until the ticket expires. The
+  ticket cannot be exchanged for anything, and the daemon renews it before it
+  lapses.
+- **What a compromised cache gets.** The object contents it already holds, and
+  read tickets good for minutes on one repository. Not a write, not a land, not a
+  refresh token, and nothing that outlives the ticket. A principal whose access is
+  revoked can still read through a cache for at most the ticket's remaining
+  lifetime.
+- **Without a cache nothing changes.** A daemon with no cache sends everything to
+  the server with the user's token, as above.
+
+This makes the daemon take two URLs, the server as `--upstream` and the cache as
+an optional `--cache`, where the phase 10 draft had the daemon point at the cache
+alone. If this is accepted, that spec's `origin` field and `GET /v1/tier` route
+are not needed, because a daemon's `--upstream` is again the server `gw` compares
+against. The daemon's own cache of objects is unaffected, with the staleness
+described in the previous section.
+
 ### Errors
 
 New: `Unauthenticated` (no credential, or one that is expired, revoked, or unknown) and
@@ -226,6 +262,8 @@ when a principal is rate limited, which the client library maps to `Unavailable`
   came in.
 - **A protected ref moves only by `land:` on it.** There is no other way to move it,
   including a direct `UpdateRef`, and no administrator override without that scope.
+- **A cache never holds a credential that can write.** The only thing a cache is
+  sent is a read ticket, for one repository, which expires in minutes.
 - **The daemon and `gw` hold no authority.** A modified client gets the permissions of
   its token and no more.
 - **Unauthenticated deployments are unchanged.** A server started without a gateway
@@ -254,6 +292,10 @@ Hosting is accepted when, with a gateway and a server over a real link:
   request, including the lost-race retry, without a poll of any ref;
 - `gw login` obtains a token with no secret on the command line or in `.gw/`, and the
   daemon forwards it;
+- a cache given a read ticket serves object reads, refuses one that is expired,
+  revoked, or for another repository, and is never sent a request carrying a user,
+  `write`, or `land:` token, shown by a test that records every request the cache
+  receives;
 - a hosted server is not reachable without credentials by any route the gateway
   exposes, shown by a test that tries every operation unauthenticated.
 
@@ -289,3 +331,13 @@ Hosting is accepted when, with a gateway and a server over a real link:
 - **Does the daemon refresh tokens?** A short-lived token that expires during a long
   `gw` session needs a refresh path in `gw` or the daemon. The device flow gives a
   refresh token; where it is kept is undecided.
+- **How a read ticket is made.** An exchange at the gateway, as above, costs a call
+  per daemon per ten minutes and revokes at once at the gateway. The alternative is a
+  signed token the cache verifies locally with a public key, which costs no call and
+  cannot be revoked before it expires, so the lifetime has to be short. Which one is
+  the same trade as the [token format](#open-questions) question, and should be
+  answered with it.
+- **Whether a cache needs a ticket at all.** A cache that serves only objects, which
+  are verified and keyed by a hash, could be open to anyone who has an id. That leaves
+  the membership oracle and the cost of serving strangers, and removes a ticket
+  exchange. A hosted deployment should not run one open, but a private network might.
