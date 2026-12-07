@@ -132,7 +132,9 @@ What changes is TLS in the clients.
 - `gw` and the daemon accept `https://` URLs for `--server`, `--upstream`, and
   a cache's upstream, and verify the server's certificate against the platform's
   trust roots, or against a CA file named by `--ca-file` or `GRAFTWOOD_CA_FILE`.
-  There is no option to skip verification.
+  A CA file **replaces** the platform roots for that connection, so a private
+  server cannot be impersonated by a certificate from a public CA. There is no
+  option to skip verification.
 - The TLS library is a dependency decision for the plan and an ADR. It must be
   pure Rust or ship its own build, so the static musl packages stay static, and
   it must not reach `graftwood-proto`, which CI keeps free of transports.
@@ -140,6 +142,9 @@ What changes is TLS in the clients.
   front of them, by a reverse proxy, by a load balancer, or by the platform. They
   bind to loopback or a Unix socket by default, and a server told to listen on a
   non-loopback TCP address says on startup that the connection is not encrypted.
+  They speak no TLS even to the hosting spec's gateway: that link is a Unix socket
+  or loopback inside one trust boundary, or mutual TLS supplied by a sidecar or a
+  service mesh.
 - Objects are verified against their ids at every hop, so a hostile network
   cannot substitute a blob. TLS protects what verification cannot: the refs, the
   log, and the contents of every request from being read or changed on the way.
@@ -201,21 +206,34 @@ The server bounds the work it accepts, so the last tier fails as the others do.
   cannot be queued is answered `503` with the `Unavailable` error body, as the
   daemon answers it. The client's backoff decides when to retry; a
   `Retry-After` header is not part of this phase.
-- The bound counts requests, not connections. Reads and writes share it, so a
+- `--max-connections` (default 1024) bounds open connections, and a connection
+  that has not sent its request headers in ten seconds, or stalls for thirty
+  while sending a body, is closed. Without these a client that opens many slow
+  connections holds the server's file descriptors and never reaches the request
+  bound that sheds load.
+- The in-flight bound counts requests. Reads and writes share it, so a
   flood of clones cannot starve a `Land`, and `Land` is counted when it starts,
   not when it takes the repository's write lock.
 - `GET /healthz` and `GET /v1/version` are never shed. A health
   check that fails under load makes a busy server look dead.
 
-A shed request has done nothing. The server answers `Unavailable` before it
-reads the body, so a client can retry any call, writes included, without
-asking whether it ran.
+A shed request has done nothing: the server answers before it reads the body. But
+`Unavailable` has a second cause, an upstream that cannot be reached, and a tier
+that loses its upstream after forwarding a `Land` cannot say whether it ran. So the
+`Unavailable` body gains a field, `processed`, which a tier sets to `false` only
+when it refused the request before forwarding it. A client retries as follows.
+
+- A **read** is retried on any `Unavailable`.
+- A **write** is retried only when `processed` is `false`. Otherwise it asks the
+  server what happened (`ResolveRef`, `GetChangesets`) before deciding, since a
+  repeated `UpdateRef` that already succeeded would otherwise report a conflict
+  with itself.
 
 A client that talks to the server directly does not retry `Unavailable` today;
 only a client going through a daemon does. Once the server sheds, that is a
 gap: a busy server would fail a `gw commit` that a short wait would have
-completed. A direct client retries `Unavailable` with the same backoff policy
-as one going through a daemon.
+completed. A direct client retries with the same backoff policy as one going
+through a daemon, under the rules above.
 
 ### Listening on a Unix socket
 
@@ -297,8 +315,12 @@ neither it, `GRAFTWOOD_SERVER`, nor a value in a config file, the daemon uses
 the user's remote. A daemon and a `gw` run by one person therefore share one
 setting. The daemon reads the user's config only, never a working copy's, since
 one daemon serves many. A cache takes `--upstream` only, as a cache is a
-regional service, not a user's, and the daemon's `--cache` is always explicit. The daemon's `--cache` is always explicit; no
-setting finds one.
+regional service, not a user's, and the daemon's `--cache` is always explicit.
+
+**A working copy's config is input.** `.gw/config` can come from an archive or a
+copied directory, so a credential is sent only to the origin it was issued for,
+and `gw` confirms the working copy's base changeset exists on the server before it
+uploads a blob, as the security spec requires.
 
 **Moving a server.** `gw remote set` in a working copy changes its remote and
 nothing else; the changesets and objects are content-addressed and the same
@@ -310,72 +332,20 @@ with an error that names both URLs and writes nothing.
 ### Errors and the protocol version
 
 `Unavailable` is the one existing error that grows a use: the server and the
-cache now answer it. No error, operation, or field is added to the protocol, so
-there is no protocol bump, and `IncompatibleProtocol` works as it does today. A
+cache now answer it. The one addition to the protocol is the optional
+`processed` field on `Unavailable`, a minor bump that an older client ignores, and
+`IncompatibleProtocol` works as it does today. A
 cache answers `IncompatibleProtocol` itself for a version it cannot serve.
 
-## Threat model
+## Security
 
-This phase is the first that lets a server be reached by something other than
-its own machine, so it is where the trust boundaries have to be stated. The
-assets are the repository's contents, the integrity of its refs and history, its
-availability, and, once the hosting spec lands, callers' credentials.
-
-| Party | Can it be hostile? | What it can reach |
-| --- | --- | --- |
-| another process of the same user | assume yes, on a shared CI host | the daemon's socket and every object in its store |
-| another local user | yes | whatever the socket directory's permissions allow |
-| a network attacker | yes | any hop that is not TLS |
-| a caller with no identity | yes, until the hosting spec | every route of a server that listens on the network |
-| a cache or daemon operator | a compromised one | the object requests that reach it, and the objects it serves |
-| a server, to the `gw` that trusts it | a hostile or compromised one | the trees `gw` writes to disk |
-
-**What this phase requires**
-
-- **No unauthenticated network listener by default.** A server or cache told to
-  listen on a non-loopback TCP address refuses to start unless given
-  `--allow-remote-clients`, and says on startup that nothing yet identifies
-  callers. The flag goes away when the hosting spec's authentication is
-  accepted. A Unix socket and loopback need no flag.
-- **No plain HTTP across a network.** `gw`, the daemon, and the cache refuse an
-  `http://` URL whose host is not loopback unless given `--allow-insecure-http`,
-  so a typo or a stripped redirect cannot silently turn TLS off. This is separate
-  from certificate checking, which has no off switch.
-- **The peer is checked, not only the directory.** A server, cache, or daemon on
-  a Unix socket checks the connecting process's user on accept, and `gw` checks
-  the daemon's after it connects. The directory rules stay; this closes the gap
-  between checking a directory and connecting to what is in it.
-- **A tree from a server is untrusted input.** Checkout and update refuse a
-  path with a `..` component, an absolute path, or a component named `.gw`, and
-  refuse to write through a symlink that leaves the working copy, with nothing
-  written. Earlier fixes (symlinks, case-colliding paths) covered the cases found so
-  far; this makes it a stated rule with a test over both `clone` and `update`.
-- **The daemon's trust domain is one OS user.** Every client of a daemon can read
-  every object in its store, and no read check is made on a cached object.
-  Jobs of different trust must not share a daemon: run them as separate users, or
-  with `--no-daemon`. The client-daemon spec's "one daemon per user" becomes a
-  security rule, not only a convenience.
-
-**Accepted for now, with the reason**
-
-- **Anyone who can reach a tier can learn whether it holds an object.** A hit or
-  miss on `HasObjects` or `GetObjects` confirms whether a file with a known hash
-  is in the repository. Read access control is deferred, and this is the same
-  exposure the server has.
-- **A cache sees object requests.** It is only sent `GetObjects` and
-  `HasObjects`, so a compromised one sees which objects are wanted and the
-  contents it serves, which it could read anyway. It is never sent a token that
-  can write or land; the hosting spec gives it a narrow, short-lived read
-  credential instead.
-- **Resources are bounded globally, not per caller.** One client can use the
-  whole in-flight budget, and nothing caps what an unbounded writer stores.
-  Per-caller limits and quotas need a caller, so they wait for the hosting spec.
-- **Attribution is whatever the client says.** `author` is free-form.
-  The hosting spec adds a server-set principal and an event log.
-
-**What no part of this phase protects against:** a compromised server, which
-holds the data and the refs and answers every mutable query, and a compromised
-machine running `gw`, which holds the working copy and any credential it uses.
+Who may be hostile, what this phase requires because of it, and what it accepts
+for now are in [`graftwood-network-security.md`](graftwood-network-security.md).
+In short: nothing listens for other machines or sends plain text across a network
+without a flag that says so; a socket's peer is checked as well as its directory;
+a tree from a server is untrusted input; a credential goes only to the origin that
+issued it; and the daemon's trust domain is one OS user. The invariants and
+acceptance criteria below carry each.
 
 ## Invariants and constraints
 
@@ -391,7 +361,9 @@ machine running `gw`, which holds the working copy and any credential it uses.
 - **A cache is disposable.** Stopping it empties it, and nothing is lost.
 - **No cache, no difference.** With no cache and no TLS, every command's
   behavior and output are what they are before this phase.
-- **Shedding is safe to retry.** A request answered `Unavailable` did nothing.
+- **A write is retried only when it is known not to have run.** `Unavailable`
+  with `processed: false` did nothing; any other `Unavailable` on a write is
+  settled by asking the server.
 - **No bypass.** A saturated tier is retried, never gone around. A daemon
   that gets `Unavailable` from its cache does not fall back to the server.
 - **Certificates are always verified.** There is no flag to turn it off.
@@ -433,6 +405,15 @@ machine running `gw`, which holds the working copy and any credential it uses.
   daemon retries the cache, never the server.
 - A server past `--max-in-flight` and `--max-queued` answers `Unavailable`,
   `GET /healthz` still answers, and a shed `UpdateRef` changed nothing.
+- A `Land` whose upstream connection is dropped after it was forwarded is not
+  repeated blindly: the client asks the server, and the change lands once. A
+  request shed before forwarding is retried and lands once.
+- A server with `--max-connections` open slow connections, none sending a header,
+  closes them by the timeout and still answers `GET /healthz` and a normal request.
+- A connection with `--ca-file` set refuses a certificate from a public CA that the
+  file does not name.
+- A working copy whose `.gw/config` names another host sends that host no token
+  and no blob, only the base-changeset question, and stops if it is not known.
 - A `gw` talking to a server directly retries an `Unavailable` and succeeds when
   the server recovers within its attempts.
 - A burst of concurrent clones does not delay a `Land` past a stated bound, in
