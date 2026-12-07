@@ -143,8 +143,12 @@ See [`crates/graftwood-server`](crates/graftwood-server/README.md) and
 [`crates/graftwood-store`](crates/graftwood-store/README.md), and the
 [benchmarks](benchmarks/README.md) for what durability costs.
 
-Install the client from crates.io with `cargo install graftwood`, which
-provides the `gw` binary.
+Install a release with the packages on the
+[releases page](https://github.com/graftwood/graftwood/releases) (`.deb`, `.rpm`,
+`.dmg`, and tarballs for Linux and macOS, with the server and the daemon; Windows runs
+the Linux package under WSL), as [`docs/install.md`](docs/install.md) says, or install
+only the client from crates.io with `cargo install graftwood`, which provides the
+`gw` binary.
 
 ## For agents
 
