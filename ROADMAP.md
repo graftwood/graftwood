@@ -76,23 +76,43 @@ This page tracks where things stand.
   only reads; numbers in
   [`benchmarks/GIT.md`](benchmarks/GIT.md#exporting-to-git).
 
+- **Agent skill** ([spec](docs/specs/graftwood-agent-skill.md),
+  [plan](docs/plans/graftwood-agent-skill.md)): `skills/graftwood/` teaches a coding
+  agent the `gw` working loop, how to recover when a commit or update is refused, and
+  `gw git`, shipped in the binary (`gw skill print`, `gw skill install`) and
+  installable with `npx skills add graftwood/graftwood --skill graftwood`. Tests
+  parse every command it shows, perform every recovery it describes, and match every
+  output line it quotes. **Findings:** the two commonest refusals (`UpdateConflict`,
+  `CommitConflict`) both end in a fresh clone with the edit reapplied by hand, because
+  conflicts are per path and `gw` cannot drop one path's local change; and the
+  repository's own contributor skill is found by the installer too. All six evaluation
+  tasks passed with and without the skill on one run each, so they do not yet show
+  that it helps, only that it does not mislead
+  ([`evals/agent-skill/`](evals/agent-skill/README.md)).
+
+- **Packages** ([spec](docs/specs/graftwood-packaging.md),
+  [plan](docs/plans/graftwood-packaging.md)): `.deb` and `.rpm` (two each, so a laptop
+  gets no server), `.dmg`, and tarballs, glibc and static musl, built from the tag on native
+  runners with reproducible tarballs, license notices, checksums and attestations, each
+  installed and used on a clean system before it ships, and the release gated on them.
+  The install guide is [`docs/install.md`](docs/install.md). **Findings:** the musl
+  builds work first time; the static stack is slower (a durable import 3 times, a lone
+  commit 2.7 times on one arm64 run); and the first release, v0.2.2, made all
+  fifteen files, verified attestations, and installable downloads; crates.io is waiting on
+  a `CARGO_REGISTRY_TOKEN` secret.
+
 ## Next
 
-**Phase 8: an agent skill** ([spec](docs/specs/graftwood-agent-skill.md), draft;
-a plan follows its acceptance). A short skill file that teaches a coding agent
-the `gw` working loop and how to recover from a refused commit or update, shipped
-in the `gw` binary (`gw skill print`, `gw skill install`) and installable with
-`npx skills add graftwood/graftwood`, and kept true by tests
-that parse every command it shows and perform every recovery it describes. The
-spec's open questions come first: where the skill lives, whether `gw` needs a way
-to resolve one path, and whether it needs machine-readable output.
+**Next release steps:** add the `CARGO_REGISTRY_TOKEN` secret and resume v0.2.2 with
+`bump: current` so crates.io has it; set a real maintainer address in the `.deb` metadata and
+set up the `security@` mailbox. macOS signing and notarization stay open until the project has
+a Developer ID.
 
-**Phase 9: packages** ([spec](docs/specs/graftwood-packaging.md), draft). `gw`,
-`graftwood-server`, and `graftwood-daemon` built on native runners for Linux amd64
-and arm64 (`.deb`, `.rpm`, `.tar.gz`, and a static musl `.tar.gz`) and macOS on Apple silicon (`.dmg`, `.tar.gz`),
-attached to each release with checksums and attestations, and installed and run on
-a clean system before they ship. Windows runs the Linux packages under WSL; a native
-port is an open question in the spec, because the daemon is Unix-only.
+Follow-ups the agent skill makes plain: **`gw restore PATH...`**, which drops or
+keeps one path's local change and would shorten the two commonest recoveries to a
+step each, and a **`--json` output mode**, so an agent need not read text. Each is a
+change to `gw` with its own spec amendment, and the skill is updated when either
+lands.
 
 Follow-ups to the git phases, in no fixed order:
 

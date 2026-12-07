@@ -42,3 +42,33 @@ serde_json = { workspace = true }
 
 [lints]
 workspace = true
+
+# The Linux packages for the server. The unit is rendered by
+# `.github/scripts/build-package.sh`, installed, and never enabled: the server has
+# no authentication, so nothing may start it for the user.
+[package.metadata.deb]
+name = "graftwood-server"
+maintainer = "Graftwood <noreply@graftwood.dev>"
+section = "vcs"
+priority = "optional"
+depends = "$auto"
+extended-description = "The Graftwood server, which serves the Graftwood API over HTTP and keeps the repository on disk. A systemd unit is installed but not enabled; the server has no authentication and listens on loopback."
+assets = [
+    ["target/release/graftwood-server", "usr/bin/graftwood-server", "755"],
+    ["../../target/packaging/linux/graftwood-server.service", "usr/lib/systemd/system/graftwood-server.service", "644"],
+    ["../../LICENSE", "usr/share/doc/graftwood-server/copyright", "644"],
+    ["../../target/packaging/THIRD-PARTY-NOTICES", "usr/share/doc/graftwood-server/THIRD-PARTY-NOTICES", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "graftwood-server"
+summary = "The Graftwood server"
+release = "1"
+license = "GPL-3.0-only"
+url = "https://graftwood.dev"
+assets = [
+    { source = "target/release/graftwood-server", dest = "/usr/bin/graftwood-server", mode = "755" },
+    { source = "target/packaging/linux/graftwood-server.service", dest = "/usr/lib/systemd/system/graftwood-server.service", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/graftwood-server/LICENSE", mode = "644", doc = false },
+    { source = "target/packaging/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/graftwood-server/THIRD-PARTY-NOTICES", mode = "644", doc = false },
+]

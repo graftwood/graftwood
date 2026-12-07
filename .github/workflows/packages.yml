@@ -1,0 +1,148 @@
+name: Packages
+
+# Builds and checks the release packages on a pull request that could change them, with
+# the same scripts the release workflow runs, so a packaging mistake is found before a
+# release depends on it. The scripts' own tests (`.github/scripts/test/`) run too.
+on:
+  pull_request:
+    paths:
+      - packaging/**
+      - .github/scripts/**
+      - .github/workflows/packages.yml
+      - .github/workflows/release.yml
+      - about.toml
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  workflows:
+    name: Lint workflows and scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+
+  # The scripts' tests, in the same container the packages are built for locally, on both
+  # Linux architectures. They install packages, so they run as root in a container.
+  scripts-linux:
+    name: Script tests (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    container: rust:1
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    steps:
+      - name: Install what the tests use
+        run: apt-get update -qq && apt-get install -y -qq jq git musl-tools rpm dpkg-dev systemd
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.1,cargo-about@0.9.3
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Tarball
+        run: .github/scripts/test/build-package.test.sh
+      - name: .deb and .rpm
+        run: .github/scripts/test/linux-packages.test.sh
+      - name: Notices
+        run: .github/scripts/test/notices.test.sh
+      - name: The package check
+        run: .github/scripts/test/check-package.test.sh
+      - name: The libc benchmark script
+        run: |
+          rustup target add "$(uname -m)-unknown-linux-musl"
+          .github/scripts/test/bench-libc.test.sh
+
+  scripts-macos:
+    name: Script tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - run: brew install gnu-tar jq
+
+      - name: Tarball
+        run: .github/scripts/test/build-package.test.sh
+      - name: Disk image
+        run: .github/scripts/test/dmg.test.sh
+      - name: Notices
+        run: .github/scripts/test/notices.test.sh
+
+  # Builds the Linux amd64 packages from the branch, glibc and static, and checks each on
+  # a clean system of its kind, as a release does; the files are kept with the run.
+  packages-linux:
+    name: Packages (Linux amd64)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.1,cargo-about@0.9.3
+
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+
+      - name: Build
+        run: |
+          .github/scripts/build-package.sh x86_64-unknown-linux-gnu target/packages
+          .github/scripts/build-package.sh x86_64-unknown-linux-musl target/packages
+
+      - name: Check
+        working-directory: target/packages
+        run: |
+          set -euo pipefail
+          ../../.github/scripts/check-package.sh graftwood_*.deb graftwood-server_*.deb
+          ../../.github/scripts/check-package.sh graftwood-[0-9]*.rpm graftwood-server-[0-9]*.rpm
+          ../../.github/scripts/check-package.sh graftwood-*-linux-gnu.tar.gz
+          ../../.github/scripts/check-package.sh graftwood-*-linux-musl.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packages-x86_64-linux
+          path: |
+            target/packages/*.tar.gz
+            target/packages/*.deb
+            target/packages/*.rpm
+          if-no-files-found: error

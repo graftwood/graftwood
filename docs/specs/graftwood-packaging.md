@@ -1,14 +1,13 @@
 # Graftwood packages
 
-- **Status:** Draft (phase 9)
+- **Status:** Implemented (phase 9), except the by-hand release dry run; see the plan
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)
 - **Builds on:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md), whose
   daemon is Unix-only, and the release workflow in
   [`.github/workflows/release.yml`](../../.github/workflows/release.yml)
-- **Plan:** to be written once this spec is accepted, in
-  `docs/plans/graftwood-packaging.md`
+- **Plan:** [`../plans/graftwood-packaging.md`](../plans/graftwood-packaging.md)
 - **Phase:** 9 of the delivery phases
 
 This spec covers building installable packages of `gw`, `graftwood-server`, and
@@ -86,8 +85,23 @@ graftwood-0.3.0-aarch64-apple-darwin/
 ├── LICENSE
 ├── README.md
 └── share/
-    └── doc/…              # the license notices of the dependencies that ship in the binaries
+    ├── doc/…              # the license notices of the dependencies that ship in the binaries
+    └── graftwood/
+        ├── systemd/       # Linux tarballs: graftwood-server.service, graftwood-daemon.service
+        └── launchd/       # macOS: dev.graftwood.server.plist, dev.graftwood.daemon.plist
 ```
+
+The tarball and the disk image carry the service files the platform's own init system
+reads, **as files to copy, never installed**: a Linux tarball has the two systemd
+units, a macOS one the two launchd property lists. Their `ExecStart` and
+`ProgramArguments` name `/usr/local/bin`, where `INSTALL.txt` and the README tell the
+user to put the binaries, and the README says to edit the path if they put them
+elsewhere. Nothing loads or enables them. On macOS both are per-user LaunchAgents,
+because the server's data and the daemon's socket belong to one user: the server runs
+`graftwood-server --listen 127.0.0.1:7878` with its data in `~/Library/Application
+Support/Graftwood`, through `/bin/sh -c`, since a property list does not expand `~`.
+Copying a plist into `~/Library/LaunchAgents` is the opt-in, and the plists are not
+set to start at login until the user loads them.
 
 Names are `graftwood-<version>-<target-triple>.tar.gz`, with the version the workspace
 version and no leading `v`.
@@ -112,8 +126,8 @@ that started it, or opened a port, would be a hazard. Neither does either.
 
 ### Building
 
-The release workflow gains a `packages` job, after `prepare` and in parallel with
-`publish-crates`, that runs a matrix, one runner per target:
+The release workflow gains a `packages` job, before `publish-crates` and
+`github-release` (they wait for it, because crates.io cannot be unpublished), that runs a matrix, one runner per target:
 
 | Target | Runner |
 | --- | --- |
@@ -212,7 +226,8 @@ is the workspace version; the `.rpm` version is the same with release `1`.
   maintainer script starts, enables, or configures anything.
 - **The license travels with the binary.** The project is GPL-3.0-only. Every package
   carries the license and the notices of the dependencies compiled into it (from
-  `cargo-about` or `cargo-deny`), and the release carries the tag, which is the source
+  `cargo-about`; the project's `deny.toml` keeps the license policy, and `about.toml`'s
+  accepted list is tested equal to it), and the release carries the tag, which is the source
   that corresponds to the binaries.
 - **No network at run time** beyond what the user asks of `gw` and the server.
 - **No new behavior in the programs to suit the package.** Anything the packaging
@@ -226,7 +241,8 @@ Packaging is accepted when, for a release made from a tag:
   `SHA256SUMS` and an attestation for each, and a `.deb` and an `.rpm` each for
   `graftwood` and `graftwood-server`;
 - `sha256sum -c SHA256SUMS` passes, and rebuilding the tag on the same runner image
-  gives byte-identical tarballs;
+  gives byte-identical tarballs (the `.dmg` is not byte-reproducible, because the image embeds
+  times and a volume id; its check is that it mounts and matches the tarball);
 - every package passes its check above on its clean system, on the architecture it was
   built for, and the `.dmg` mounts, holds the same files as the macOS tarball plus
   `INSTALL.txt`, and unmounts cleanly;
@@ -238,6 +254,10 @@ Packaging is accepted when, for a release made from a tag:
   show the license and the dependencies in the table, and installing and then
   removing a package leaves no file behind;
 - installing a package starts no process and opens no port;
+- the Linux tarballs hold the two systemd units and the macOS tarball and disk image the
+  two launchd plists, in `share/graftwood/`, and `systemd-analyze verify` accepts the
+  units and `plutil -lint` the plists; none is installed, loaded, or enabled by
+  unpacking;
 - the README's install commands for each platform, run as written on a fresh machine
   or container of that kind, give a working `gw version`. The Windows instructions
   install the Linux package inside WSL, so the Linux check covers them.
@@ -258,6 +278,31 @@ Settled by the maintainers, and so no longer open:
   metadata in each crate's `Cargo.toml`, rather than `nfpm`.
 - **No test under WSL in CI.** WSL runs the Linux packages as they are, so the
   standard Linux checks stand for it. The README says how to install there.
+
+## Implementation notes
+
+Where the build settled what the draft left open. The
+[plan](../plans/graftwood-packaging.md) has the reasoning.
+
+- **The release is gated on the packages.** `packages` runs after `prepare`, and
+  `publish-crates` and `github-release` wait for it; an `attach` job, after the release
+  exists, writes `SHA256SUMS`, attests each file, and uploads them with `--clobber`.
+- **One script builds, one checks.** `.github/scripts/build-package.sh TARGET` and
+  `check-package.sh PACKAGE...` are what the release and the pull-request workflow
+  (`packages.yml`) both run, and what a person runs on a laptop; their tests are in
+  `.github/scripts/test/`.
+- **Both musl targets build and pass the workspace's tests** (checked on arm64 in a
+  container; amd64 is checked by CI).
+- **The `.deb` is built with `--no-strip`**, so its binaries are the tarball's, byte for
+  byte, and the check compares them.
+- **An `.rpm` leaves empty directories behind** (`/usr/share/licenses/graftwood*`),
+  because `cargo-generate-rpm` does not make a package own the directories it creates.
+  The check looks for files, not directories.
+- **The benchmark compares builds of `graftwood-bench`,** not a packaged server, because
+  the harness runs the server in its own process. Built for glibc and for musl and run on
+  one runner, it measures what the C library does to the whole stack.
+- **The notices are generated for the whole workspace** (without dev and build
+  dependencies), a superset of the three programs' dependencies.
 
 ## Open questions
 

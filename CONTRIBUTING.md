@@ -83,6 +83,38 @@ Avoid mixing formatting, refactors, and behavior changes unless they are
 inseparable. Never commit secrets; `.env` is git-ignored and new variables are
 documented in `.env.example` with placeholder values.
 
+## The Agent Skill
+
+`skills/graftwood/` is the skill agents install. Edit it there: the `graftwood`
+crate reaches the same files through the symlink `crates/graftwood/skills`, and
+the tests in `crates/graftwood/src/skill/` fail when it names a command, flag, or
+error that `gw` lacks, quotes output no test prints, or links outside itself.
+`.github/scripts/check-skill-layout.sh` checks the layout an installer needs.
+
+Before a release, from a clean checkout of the release commit:
+
+```sh
+npx skills add . --list                              # expect `graftwood` (and the contributor skill)
+npx skills add . --skill graftwood                   # into a scratch project: SKILL.md and references/
+```
+
+## Building A Package
+
+The release packages (`.deb`, `.rpm`, `.dmg`, and tarballs) come from two scripts that
+the release workflow also runs:
+
+```sh
+.github/scripts/build-package.sh [TARGET [OUTDIR]]   # build, then archive; Linux gnu targets also make .deb/.rpm
+.github/scripts/check-package.sh PACKAGE...          # install on a clean system and use it
+```
+
+They need `cargo-about` (and `cargo-deb` and `cargo-generate-rpm` for Linux), GNU tar
+(`brew install gnu-tar` on a Mac), and a container runtime for the Linux checks (`CONTAINER=podman`
+to use podman). The scripts' own tests are in `.github/scripts/test/`, run by the
+`Packages` workflow on a pull request that touches packaging. If you change packaging,
+run the release workflow once on a throwaway tag with `bump: current` before a real
+release, and check the release page, `SHA256SUMS`, and `gh attestation verify`.
+
 ## Issue Triage
 
 Good issues include the version or commit, the toolchain, the relevant module or

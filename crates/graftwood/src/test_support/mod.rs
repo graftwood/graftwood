@@ -48,7 +48,13 @@ pub(crate) fn daemon_for(upstream: &str) -> std::path::PathBuf {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     // A short name: a socket path is limited to about a hundred bytes.
     let socket = dir.join("d.sock");
-    let config = graftwood_daemon::DaemonConfig::new(&socket, upstream);
+    // The daemon answers "unconfirmed", and the client scans, if the file
+    // watcher is slow to report its sentinel. The default wait is a second,
+    // which a loaded runner can exceed, and a test that expects the journal
+    // would then fail by timing alone. The wait ends as soon as the watcher
+    // reports, so a long limit costs nothing when it is met.
+    let config = graftwood_daemon::DaemonConfig::new(&socket, upstream)
+        .with_watching(graftwood_daemon::DEFAULT_JOURNAL_BOUND, 30_000);
     let (ready, bound) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().unwrap();

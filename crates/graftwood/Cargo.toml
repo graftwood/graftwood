@@ -37,3 +37,40 @@ tokio = { workspace = true }
 
 [lints]
 workspace = true
+
+# The Linux packages (`.deb` and `.rpm`), built by `.github/scripts/build-package.sh`
+# after the release build. The service file is rendered there with the package's
+# `/usr/bin`; it is installed but never enabled, and no package has a maintainer
+# script. `gw git` runs `git`, so it is recommended and not required.
+[package.metadata.deb]
+name = "graftwood"
+maintainer = "Graftwood <noreply@graftwood.dev>"
+section = "vcs"
+priority = "optional"
+depends = "$auto"
+recommends = "git"
+extended-description = "gw, the Graftwood client, and graftwood-daemon, the per-machine daemon that sits in front of a Graftwood server. No service is started or enabled."
+assets = [
+    ["target/release/gw", "usr/bin/gw", "755"],
+    ["target/release/graftwood-daemon", "usr/bin/graftwood-daemon", "755"],
+    ["../../target/packaging/linux/graftwood-daemon.service", "usr/lib/systemd/user/graftwood-daemon.service", "644"],
+    ["../../LICENSE", "usr/share/doc/graftwood/copyright", "644"],
+    ["../../target/packaging/THIRD-PARTY-NOTICES", "usr/share/doc/graftwood/THIRD-PARTY-NOTICES", "644"],
+]
+
+[package.metadata.generate-rpm]
+name = "graftwood"
+summary = "gw, the Graftwood client, and the per-machine graftwood-daemon"
+release = "1"
+license = "GPL-3.0-only"
+url = "https://graftwood.dev"
+assets = [
+    { source = "target/release/gw", dest = "/usr/bin/gw", mode = "755" },
+    { source = "target/release/graftwood-daemon", dest = "/usr/bin/graftwood-daemon", mode = "755" },
+    { source = "target/packaging/linux/graftwood-daemon.service", dest = "/usr/lib/systemd/user/graftwood-daemon.service", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/graftwood/LICENSE", mode = "644", doc = false },
+    { source = "target/packaging/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/graftwood/THIRD-PARTY-NOTICES", mode = "644", doc = false },
+]
+
+[package.metadata.generate-rpm.recommends]
+git = "*"

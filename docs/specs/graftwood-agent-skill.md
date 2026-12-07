@@ -1,14 +1,13 @@
 # Graftwood agent skill
 
-- **Status:** Draft (phase 8)
+- **Status:** Implemented (phase 8)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)
 - **Builds on:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md) and
   [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md), whose commands
   and errors the skill teaches
-- **Plan:** to be written once this spec is accepted, in
-  `docs/plans/graftwood-agent-skill.md`
+- **Plan:** [`../plans/graftwood-agent-skill.md`](../plans/graftwood-agent-skill.md)
 - **Phase:** 8 of the delivery phases
 
 This spec covers a *skill file*: a short, versioned document that tells a coding
@@ -151,8 +150,9 @@ npx skills add graftwood/graftwood --skill graftwood  # name the skill, for a re
 npx skills add graftwood/graftwood --list             # show what would be installed, install nothing
 ```
 
-The repository holds no other `SKILL.md`, so the tool has one skill to find and
-nothing to choose between. It is installed per project or globally, as the user
+The repository's own contributor skill, `gh-stack`, is also found (it sits in
+`.claude/skills/` and `.agents/skills/`), so the documented commands name the skill
+with `--skill graftwood`; see [Implementation notes](#implementation-notes). It is installed per project or globally, as the user
 asks of the tool; Graftwood does nothing to support either beyond the layout.
 
 **`gw skill`.** The skill is also embedded in the `gw` binary, so a machine that
@@ -187,7 +187,8 @@ The skill states only what the code does and a test checks. In particular:
   read from the repository at build time. There is no second copy to edit.
 - **Found by the installer.** `skills/graftwood/SKILL.md` exists, its frontmatter
   has a `name` equal to its directory (lower case and hyphens) and a one-line
-  `description`, and no other `SKILL.md` is anywhere in the repository.
+  `description`, it is the only `SKILL.md` under `skills/`, and no other skill in
+  the repository is named `graftwood`.
 - **Small front door.** `SKILL.md` is under 200 lines, and every Markdown file in
   the skill is under 500, like the rest of the repository's documentation.
 - **No secrets, no paths of one machine.** The skill names environment variables, not
@@ -220,13 +221,13 @@ results go in the pull request that changes the skill. They do not gate a merge.
 
 The skill is accepted when:
 
-- `npx skills add graftwood/graftwood --list` names the `graftwood` skill and no
-  other, and `npx skills add graftwood/graftwood --skill graftwood` installs the
+- `npx skills add graftwood/graftwood --list` names the `graftwood` skill (and the
+  contributor skill), and `npx skills add graftwood/graftwood --skill graftwood` installs the
   whole directory, `references/` included, into at least one agent, checked by hand
   against the repository's default branch before each release;
 - a test checks, without Node or a network, the layout that tool needs: the file's
   path, the frontmatter fields, the name matching the directory, and no other
-  `SKILL.md` in the repository;
+  skill of that name;
 - `gw skill print` and `gw skill install` work offline, from the binary alone;
 - `install` writes exactly the embedded files, refuses to overwrite a different
   directory without `--force`, and is a no-op when the directory already matches;
@@ -241,6 +242,40 @@ The skill is accepted when:
 - every quoted output line matches one pinned by an existing test;
 - the evaluation tasks exist, each with a checker, and have been run once with and
   without the skill, the results recorded.
+
+## Implementation notes
+
+Where the build settled what the draft left open. The
+[plan](../plans/graftwood-agent-skill.md) has the reasoning.
+
+- **Where the skill lives.** `skills/graftwood/` is the one copy. The crate reaches
+  it through the symlink `crates/graftwood/skills -> ../../skills`: `cargo package
+  --list` includes the files through it, so `include_str!` works in the published
+  crate with no second copy and no build script. A test keeps the embedded table
+  equal to the directory.
+- **Which `gw`.** `SKILL.md` says `Requires gw 0.2.2 or later` and tells the agent to
+  run `gw version` and, if older, `gw skill print`. A test refuses a minimum above
+  the next release. Installing a tag with `npx skills add` is not relied on.
+- **`install`** never deletes, refuses (writing nothing) if any of the skill's files
+  differs unless `--force`, is a no-op when all match, and writes each file by
+  renaming a sibling into place.
+- **The installer finds two skills.** `npx skills add . --list` also finds the
+  contributor skill `gh-stack`, which the repository ships for its own developers.
+  The invariants above were amended from "no other `SKILL.md` anywhere", and the
+  docs name `--skill graftwood`.
+- **Error names.** `gw` prints messages, not variant names, so `recovery.md` keys
+  each row by what the agent sees and gives the name in backticks; tests keep the
+  names real (an `Error` variant or a server code) and require every error a command
+  in the loop can return to have a row. A "busy daemon" is not an error `gw` has
+  today, so it has no row.
+- **The two clumsy recoveries** (`UpdateConflict`, `CommitConflict`) are one recipe
+  that every test performs: clone again, reapply the edit to the new content, commit.
+  Conflicts are per path, not per line, so the recipe is needed whenever both sides
+  touched a path. `gw restore` and `--json` are not built; see the roadmap.
+- **CI** runs only the offline layout check
+  (`.github/scripts/check-skill-layout.sh`); `npx skills add` is run by hand before a
+  release (`CONTRIBUTING.md`).
+- **One format.** The directory-and-frontmatter format only; no second is rendered.
 
 ## Open questions
 

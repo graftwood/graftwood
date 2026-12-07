@@ -1,0 +1,14 @@
+[Unit]
+Description=Graftwood node daemon
+Documentation=https://github.com/graftwood/graftwood
+
+[Service]
+# A user unit: the daemon's socket and cache belong to one user. With no
+# arguments it listens at $XDG_RUNTIME_DIR/graftwood/daemon.sock and forwards to
+# the server at $GRAFTWOOD_SERVER (http://127.0.0.1:7878 by default).
+ExecStart=@BINDIR@/graftwood-daemon
+Restart=on-failure
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -508,7 +508,8 @@ fn a_clone_through_a_daemon_stores_a_token_and_status_uses_the_journal() {
     let (_, link, root) = watched();
     assert!(crate::workcopy::load(&root).unwrap().token.is_some());
     // The clone's own writes came after the token, so the journal names them.
-    assert!(matches!(basis(&link, &root), Basis::Journal { .. }));
+    let first = basis(&link, &root);
+    assert!(matches!(first, Basis::Journal { .. }), "{first:?}");
     // Then the working copy is refreshed, and the next look has little to do.
     let quiet = basis(&link, &root);
     assert!(matches!(quiet, Basis::Journal { .. }), "{quiet:?}");
@@ -566,7 +567,8 @@ fn a_restarted_daemon_means_one_full_scan_and_then_the_journal_again() {
         Basis::Scan(_)
     ));
     commit(&restarted, &root, "t", "edited").unwrap();
-    assert!(matches!(basis(&restarted, &root), Basis::Journal { .. }));
+    let after = basis(&restarted, &root);
+    assert!(matches!(after, Basis::Journal { .. }), "{after:?}");
 }
 
 #[test]
@@ -575,7 +577,8 @@ fn a_clean_scan_after_a_restart_stores_a_token_for_the_next_look() {
     let _ = status(&link, &root).unwrap();
     let restarted = Link::at(daemon_for(&server)).with_journal_floor(Some(0));
     assert!(matches!(basis(&restarted, &root), Basis::Scan(_)));
-    assert!(matches!(basis(&restarted, &root), Basis::Journal { .. }));
+    let next = basis(&restarted, &root);
+    assert!(matches!(next, Basis::Journal { .. }), "{next:?}");
 }
 
 #[test]

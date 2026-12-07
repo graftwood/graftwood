@@ -230,6 +230,21 @@ pub enum Error {
         /// Why export cannot continue from it.
         reason: String,
     },
+    /// `gw skill print` was asked for a file the skill does not have.
+    #[error("the skill has no file {name}; it has: {available}")]
+    SkillFileNotFound {
+        /// The name asked for.
+        name: String,
+        /// The names the skill has, separated by commas.
+        available: String,
+    },
+    /// `gw skill install` would overwrite a skill directory that differs from
+    /// the embedded one. Nothing was written; `--force` overwrites.
+    #[error("{} differs from the skill in this gw; pass --force to overwrite it", .path.display())]
+    SkillExists {
+        /// The first file that differs.
+        path: PathBuf,
+    },
     /// A line of an `--author-map` file is not a rule.
     #[error("author map line {line}: {message}")]
     BadAuthorMap {

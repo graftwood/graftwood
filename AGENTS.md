@@ -278,8 +278,10 @@ Releases run from `.github/workflows/release.yml` via a manual
 an interrupted release after its version commit and tag exist. The workflow
 re-runs the full validation suite, computes the next version, updates
 the root `[workspace.package]` version and `Cargo.lock`, commits and tags
-`vX.Y.Z`, pushes, and creates a GitHub release. No binaries are attached yet;
-the server, daemon, and `gw` packages arrive with the phases that build them.
+`vX.Y.Z`, pushes, and creates a GitHub release. The same workflow builds and checks the packages (`.deb`, `.rpm`, `.dmg`, tarballs) on
+native runners before anything is published, attaches them with `SHA256SUMS` and
+attestations, and `publish-crates` and `github-release` wait for it. Build one locally with
+`.github/scripts/build-package.sh`.
 
 Consequently:
 
