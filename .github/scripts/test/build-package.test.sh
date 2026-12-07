@@ -15,8 +15,8 @@ epoch="$(git log -1 --format=%ct)"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
-first="$(CARGO_TARGET_DIR="$scratch/target-a" .github/scripts/build-package.sh "$target" "$scratch/out-a")"
-second="$(CARGO_TARGET_DIR="$scratch/target-b" .github/scripts/build-package.sh "$target" "$scratch/out-b")"
+first="$(CARGO_TARGET_DIR="$scratch/target-a" .github/scripts/build-package.sh "$target" "$scratch/out-a" | tail -1)"
+second="$(CARGO_TARGET_DIR="$scratch/target-b" .github/scripts/build-package.sh "$target" "$scratch/out-b" | tail -1)"
 [[ "$(basename "$first")" == "$name.tar.gz" ]] || fail "the tarball is named $(basename "$first"), not $name.tar.gz"
 
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -33,6 +33,12 @@ $name/bin/
 $name/bin/graftwood-daemon
 $name/bin/graftwood-server
 $name/bin/gw
+$name/share/
+$name/share/graftwood/
+$(case "$target" in
+  *-linux-*) printf '%s\n' "$name/share/graftwood/systemd/" "$name/share/graftwood/systemd/graftwood-daemon.service" "$name/share/graftwood/systemd/graftwood-server.service" ;;
+  *-apple-darwin) printf '%s\n' "$name/share/graftwood/launchd/" "$name/share/graftwood/launchd/dev.graftwood.daemon.plist" "$name/share/graftwood/launchd/dev.graftwood.server.plist" ;;
+esac)
 EOF
 )"
 listed="$("$gnu_tar" -tzf "$first" | LC_ALL=C sort)"
@@ -56,5 +62,16 @@ for bin in gw graftwood-daemon graftwood-server; do
   reported="$("$scratch/$name/bin/$bin" --version)"
   [[ "$reported" == "$bin $version" ]] || fail "$bin reports '$reported', not '$bin $version'"
 done
+
+# The service files name /usr/local/bin, where the tarball says to put the binaries,
+# and nothing was left unrendered.
+for file in "$scratch/$name"/share/graftwood/*/*; do
+  grep -q '@BINDIR@' "$file" && fail "$file still has @BINDIR@"
+  grep -q '/usr/local/bin/graftwood-' "$file" || fail "$file does not name /usr/local/bin"
+done
+case "$target" in
+  *-linux-*) [[ ! -e "$scratch/$name/share/graftwood/launchd" ]] || fail "a Linux tarball holds launchd files" ;;
+  *-apple-darwin) [[ ! -e "$scratch/$name/share/graftwood/systemd" ]] || fail "a macOS tarball holds systemd files" ;;
+esac
 
 echo "ok: $name.tar.gz is reproducible and holds what it should"
