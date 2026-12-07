@@ -1,0 +1,24 @@
+Graftwood
+=========
+
+1. Copy the three programs in bin/ to a directory on your PATH, for example:
+
+     sudo cp bin/gw bin/graftwood-daemon bin/graftwood-server /usr/local/bin/
+
+2. If macOS refuses to open them because they came from a browser, remove the
+   quarantine flag (these programs are not signed or notarized yet):
+
+     sudo xattr -d com.apple.quarantine /usr/local/bin/gw /usr/local/bin/graftwood-daemon /usr/local/bin/graftwood-server
+
+3. Check it works:
+
+     gw version
+
+Nothing here starts a server or a daemon. To run one at login, copy a property list
+from share/graftwood/launchd/ to ~/Library/LaunchAgents and load it:
+
+     cp share/graftwood/launchd/dev.graftwood.server.plist ~/Library/LaunchAgents/
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.graftwood.server.plist
+
+The server has no authentication and listens on 127.0.0.1 only. If you put the
+programs somewhere other than /usr/local/bin, edit the path in the plist first.
