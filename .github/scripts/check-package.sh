@@ -76,11 +76,11 @@ tar_files() { # prefix
 case "$kind" in
   deb)
     apt-get update -qq >/dev/null; apt-get install -y -qq --no-install-recommends "$@" >/dev/null || fail "the .deb does not install"
-    installed="$(for p in "$@"; do dpkg-deb -f "$p" Package; done | xargs dpkg -L | while read -r f; do if [[ -f "$f" ]]; then echo "$f"; fi; done | grep -v '^/usr/share/doc' | sorted)"
+    installed="$(for p in "$@"; do dpkg-deb -f "$p" Package; done | sort -u | xargs dpkg -L | while read -r f; do if [[ -f "$f" ]]; then echo "$f"; fi; done | grep -v '^/usr/share/doc' | sorted)"
     bin=/usr/bin ;;
   rpm)
     dnf install -y -q "$@" >/dev/null 2>&1 || fail "the .rpm does not install"
-    installed="$(for p in "$@"; do rpm -qp --qf '%{NAME}\n' "$p"; done | xargs rpm -ql | grep -v '^/usr/share/licenses' | sorted)"
+    installed="$(for p in "$@"; do rpm -qp --qf '%{NAME}\n' "$p"; done | sort -u | xargs rpm -ql | grep -v '^/usr/share/licenses' | sorted)"
     bin=/usr/bin ;;
   tar|musl)
     tar -xzf "$first" -C "$work"; dir="$(ls "$work")"
@@ -152,10 +152,10 @@ for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; pids=(); slee
 # Removing the package leaves nothing behind.
 case "$kind" in
   deb)
-    mapfile -t names < <(for p in "$@"; do dpkg-deb -f "$p" Package; done)
+    mapfile -t names < <(for p in "$@"; do dpkg-deb -f "$p" Package; done | sort -u)
     apt-get remove --purge -y -qq "${names[@]}" >/dev/null ;;
   rpm)
-    mapfile -t names < <(for p in "$@"; do rpm -qp --qf '%{NAME}\n' "$p"; done)
+    mapfile -t names < <(for p in "$@"; do rpm -qp --qf '%{NAME}\n' "$p"; done | sort -u)
     dnf remove -y -q "${names[@]}" >/dev/null 2>&1 ;;
 esac
 if [[ "$kind" == deb || "$kind" == rpm ]]; then
