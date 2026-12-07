@@ -181,9 +181,83 @@ jobs:
           git push origin "HEAD:${GITHUB_REF_NAME}"
           git push origin "${RELEASE_TAG}"
 
+  # Builds and checks every package from the tag, one native runner per target, before
+  # anything irreversible: crates.io cannot be unpublished, so a leg that fails stops
+  # the release here, and `bump: current` resumes from the tag as it always has.
+  # The build script and the check are the ones `packages.yml` runs on pull requests.
+  packages:
+    name: Package ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # The oldest Ubuntu images GitHub offers, so the glibc builds run on every
+          # distribution still supported (glibc 2.35 or later).
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-22.04-arm }
+          - { target: aarch64-apple-darwin, runner: macos-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.target }}
+
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.1,cargo-about@0.9.3
+
+      - name: Install musl-tools
+        if: ${{ endsWith(matrix.target, '-musl') }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+
+      - name: Install GNU tar
+        if: ${{ runner.os == 'macOS' }}
+        run: brew install gnu-tar
+
+      - name: Build the packages
+        run: .github/scripts/build-package.sh "${{ matrix.target }}" target/packages
+
+      # Installs each package on a clean system of its kind and uses it.
+      - name: Check the packages
+        run: |
+          set -euo pipefail
+          cd target/packages
+          case "${{ matrix.target }}" in
+            *-linux-gnu)
+              ../../.github/scripts/check-package.sh graftwood_*.deb graftwood-server_*.deb
+              ../../.github/scripts/check-package.sh graftwood-*.rpm graftwood-server-*.rpm
+              ../../.github/scripts/check-package.sh graftwood-*-linux-gnu.tar.gz ;;
+            *-linux-musl) ../../.github/scripts/check-package.sh graftwood-*-linux-musl.tar.gz ;;
+            *-apple-darwin)
+              ../../.github/scripts/check-package.sh graftwood-*-apple-darwin.tar.gz
+              ../../.github/scripts/check-package.sh graftwood-*-apple-darwin.dmg ;;
+          esac
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packages-${{ matrix.target }}
+          path: |
+            target/packages/*.tar.gz
+            target/packages/*.deb
+            target/packages/*.rpm
+            target/packages/*.dmg
+          if-no-files-found: error
+
   publish-crates:
     name: Publish to crates.io
-    needs: prepare
+    needs: [prepare, packages]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -218,12 +292,10 @@ jobs:
 
   github-release:
     name: Create GitHub release
-    needs: prepare
+    needs: [prepare, packages]
     runs-on: ubuntu-latest
     steps:
-      # No binaries are attached yet; `gw` installs from crates.io with
-      # `cargo install graftwood`. Prebuilt server and client packages arrive in
-      # later phases (see docs/specs/graftwood-architecture.md).
+      # The packages are attached by the `attach` job, once the release exists.
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -240,3 +312,42 @@ jobs:
               --title "$RELEASE_TAG" \
               --generate-notes
           fi
+
+  # Gathers every package from `packages`, writes SHA256SUMS, attests where each file
+  # was built (`gh attestation verify FILE --repo ...`), and attaches them all. It
+  # needs the attestation permissions that no other job has. `--clobber` replaces a file
+  # from an earlier attempt, so resuming a release with `bump: current` is clean.
+  attach:
+    name: Attach packages to the release
+    needs: [prepare, packages, github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: packages-*
+          path: release-files
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        working-directory: release-files
+        run: |
+          set -euo pipefail
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: release-files/*
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" release-files/* --repo "$REPOSITORY" --clobber
