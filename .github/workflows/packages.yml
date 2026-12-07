@@ -130,7 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           ../../.github/scripts/check-package.sh graftwood_*.deb graftwood-server_*.deb
-          ../../.github/scripts/check-package.sh graftwood-*.rpm graftwood-server-*.rpm
+          ../../.github/scripts/check-package.sh graftwood-[0-9]*.rpm graftwood-server-[0-9]*.rpm
           ../../.github/scripts/check-package.sh graftwood-*-linux-gnu.tar.gz
           ../../.github/scripts/check-package.sh graftwood-*-linux-musl.tar.gz
 

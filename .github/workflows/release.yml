@@ -237,7 +237,7 @@ jobs:
           case "${{ matrix.target }}" in
             *-linux-gnu)
               ../../.github/scripts/check-package.sh graftwood_*.deb graftwood-server_*.deb
-              ../../.github/scripts/check-package.sh graftwood-*.rpm graftwood-server-*.rpm
+              ../../.github/scripts/check-package.sh graftwood-[0-9]*.rpm graftwood-server-[0-9]*.rpm
               ../../.github/scripts/check-package.sh graftwood-*-linux-gnu.tar.gz ;;
             *-linux-musl) ../../.github/scripts/check-package.sh graftwood-*-linux-musl.tar.gz ;;
             *-apple-darwin)
