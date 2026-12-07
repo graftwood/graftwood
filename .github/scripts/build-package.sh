@@ -71,6 +71,20 @@ find "$stage" -exec touch -h -t "$stamp" {} +
 (cd "$out" && "$tar_cmd" --sort=name --owner=0 --group=0 --numeric-owner \
   --mtime="@$epoch" -cf - "$name" | gzip -n -9 >"$name.tar.gz")
 
+# macOS also gets a disk image: the same directory, and a short INSTALL.txt, since an
+# image cannot run an installer or change the PATH. It is not byte-reproducible (the
+# image embeds times and a volume id), so its check is that it mounts and matches.
+if [[ "$target" == *-apple-darwin ]]; then
+  image="$out/$name.dmg"
+  rm -rf "$out/dmg-root" "$image"
+  mkdir -p "$out/dmg-root"
+  cp -R "$stage" "$out/dmg-root/$name"
+  install -m 644 packaging/macos/INSTALL.txt "$out/dmg-root/INSTALL.txt"
+  hdiutil create -quiet -format UDZO -fs HFS+ -volname "Graftwood $version" -srcfolder "$out/dmg-root" "$image"
+  rm -rf "$out/dmg-root"
+  echo "$image"
+fi
+
 # The Linux packages: only for the glibc builds, since a `.deb` or `.rpm` belongs to a
 # distribution's own C library. Two of each, `graftwood` and `graftwood-server`, built
 # from the binaries just made, so they hold the same bytes as the tarball.

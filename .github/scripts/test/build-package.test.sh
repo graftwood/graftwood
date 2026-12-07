@@ -25,6 +25,14 @@ sum() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1;
 gnu_tar=tar
 [[ "$(tar --version 2>/dev/null)" == *'GNU tar'* ]] || gnu_tar=gtar
 
+case "$target" in
+  *-linux-*) kind=systemd; files="graftwood-daemon.service graftwood-server.service" ;;
+  *-apple-darwin) kind=launchd; files="dev.graftwood.daemon.plist dev.graftwood.server.plist" ;;
+esac
+share="$name/share/graftwood/$kind/"
+for file in $files; do share="$share
+$name/share/graftwood/$kind/$file"; done
+
 expected="$(cat <<EOF
 $name/
 $name/LICENSE
@@ -35,10 +43,7 @@ $name/bin/graftwood-server
 $name/bin/gw
 $name/share/
 $name/share/graftwood/
-$(case "$target" in
-  *-linux-*) printf '%s\n' "$name/share/graftwood/systemd/" "$name/share/graftwood/systemd/graftwood-daemon.service" "$name/share/graftwood/systemd/graftwood-server.service" ;;
-  *-apple-darwin) printf '%s\n' "$name/share/graftwood/launchd/" "$name/share/graftwood/launchd/dev.graftwood.daemon.plist" "$name/share/graftwood/launchd/dev.graftwood.server.plist" ;;
-esac)
+$share
 EOF
 )"
 listed="$("$gnu_tar" -tzf "$first" | LC_ALL=C sort)"
@@ -51,7 +56,7 @@ $expected"
 [[ "$("$gnu_tar" -tzf "$first" | cut -d/ -f1 | sort -u)" == "$name" ]] || fail "more than one top-level entry"
 
 # Root-owned, numerically, and stamped with the commit time.
-"$gnu_tar" --numeric-owner -tvzf "$first" --full-time | while read -r _ owner _ day time _; do
+TZ=UTC "$gnu_tar" --numeric-owner -tvzf "$first" --full-time | while read -r _ owner _ day time _; do
   [[ "$owner" == "0/0" ]] || fail "an entry is owned by $owner"
   [[ "$day $time" == "$(date -u -d "@$epoch" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || date -u -r "$epoch" '+%Y-%m-%d %H:%M:%S')" ]] || fail "an entry is stamped $day $time, not the commit's time"
 done
