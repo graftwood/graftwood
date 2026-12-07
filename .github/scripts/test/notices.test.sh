@@ -11,7 +11,7 @@ cargo about generate --locked -c about.toml --workspace packaging/about.hbs >"$s
 [[ "$(wc -l <"$scratch/notices")" -gt 100 ]] || fail "the notices are nearly empty"
 
 # Every crate the three programs link, from cargo's own tree, is named.
-cargo tree --locked -e normal --prefix none -p graftwood -p graftwood-server -p graftwood-daemon \
+cargo tree --color never --locked -e normal --prefix none -p graftwood -p graftwood-server -p graftwood-daemon \
   | sed 's/ (.*//; s/^\([^ ]*\) v\(.*\)$/\1 \2/' | grep -v '^$' | sort -u >"$scratch/crates"
 [[ "$(wc -l <"$scratch/crates")" -gt 50 ]] || fail "cargo tree found too few crates"
 while read -r name version; do
