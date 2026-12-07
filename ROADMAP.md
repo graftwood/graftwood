@@ -90,14 +90,22 @@ This page tracks where things stand.
   that it helps, only that it does not mislead
   ([`evals/agent-skill/`](evals/agent-skill/README.md)).
 
+- **Packages** ([spec](docs/specs/graftwood-packaging.md),
+  [plan](docs/plans/graftwood-packaging.md)): `.deb` and `.rpm` (two each, so a laptop
+  gets no server), `.dmg`, and tarballs, glibc and static musl, built from the tag on native
+  runners with reproducible tarballs, license notices, checksums and attestations, each
+  installed and used on a clean system before it ships, and the release gated on them.
+  The install guide is [`docs/install.md`](docs/install.md). **Findings:** the musl
+  builds work first time; the static stack is slower (a durable import 3 times, a lone
+  commit 2.7 times on one arm64 run); and the release dry run is not done and must be
+  before the first release.
+
 ## Next
 
-**Phase 9: packages** ([spec](docs/specs/graftwood-packaging.md), draft; [plan](docs/plans/graftwood-packaging.md)). `gw`,
-`graftwood-server`, and `graftwood-daemon` built on native runners for Linux amd64
-and arm64 (`.deb`, `.rpm`, `.tar.gz`, and a static musl `.tar.gz`) and macOS on Apple silicon (`.dmg`, `.tar.gz`),
-attached to each release with checksums and attestations, and installed and run on
-a clean system before they ship. Windows runs the Linux packages under WSL; a native
-port is an open question in the spec, because the daemon is Unix-only.
+**Before the first release:** run the release workflow once on a throwaway tag with
+`bump: current` and check the packages page, `SHA256SUMS`, and `gh attestation verify`;
+set a real maintainer address in the `.deb` metadata; and set up the `security@` mailbox.
+macOS signing and notarization stay open until the project has a Developer ID.
 
 Follow-ups the agent skill makes plain: **`gw restore PATH...`**, which drops or
 keeps one path's local change and would shorten the two commonest recoveries to a

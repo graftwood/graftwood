@@ -1,6 +1,6 @@
 # Graftwood packages
 
-- **Status:** Draft (phase 9)
+- **Status:** Implemented (phase 9), except the by-hand release dry run; see the plan
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)
@@ -126,8 +126,8 @@ that started it, or opened a port, would be a hazard. Neither does either.
 
 ### Building
 
-The release workflow gains a `packages` job, after `prepare` and in parallel with
-`publish-crates`, that runs a matrix, one runner per target:
+The release workflow gains a `packages` job, before `publish-crates` and
+`github-release` (they wait for it, because crates.io cannot be unpublished), that runs a matrix, one runner per target:
 
 | Target | Runner |
 | --- | --- |
@@ -226,7 +226,8 @@ is the workspace version; the `.rpm` version is the same with release `1`.
   maintainer script starts, enables, or configures anything.
 - **The license travels with the binary.** The project is GPL-3.0-only. Every package
   carries the license and the notices of the dependencies compiled into it (from
-  `cargo-about` or `cargo-deny`), and the release carries the tag, which is the source
+  `cargo-about`; the project's `deny.toml` keeps the license policy, and `about.toml`'s
+  accepted list is tested equal to it), and the release carries the tag, which is the source
   that corresponds to the binaries.
 - **No network at run time** beyond what the user asks of `gw` and the server.
 - **No new behavior in the programs to suit the package.** Anything the packaging
@@ -240,7 +241,8 @@ Packaging is accepted when, for a release made from a tag:
   `SHA256SUMS` and an attestation for each, and a `.deb` and an `.rpm` each for
   `graftwood` and `graftwood-server`;
 - `sha256sum -c SHA256SUMS` passes, and rebuilding the tag on the same runner image
-  gives byte-identical tarballs;
+  gives byte-identical tarballs (the `.dmg` is not byte-reproducible, because the image embeds
+  times and a volume id; its check is that it mounts and matches the tarball);
 - every package passes its check above on its clean system, on the architecture it was
   built for, and the `.dmg` mounts, holds the same files as the macOS tarball plus
   `INSTALL.txt`, and unmounts cleanly;
@@ -276,6 +278,31 @@ Settled by the maintainers, and so no longer open:
   metadata in each crate's `Cargo.toml`, rather than `nfpm`.
 - **No test under WSL in CI.** WSL runs the Linux packages as they are, so the
   standard Linux checks stand for it. The README says how to install there.
+
+## Implementation notes
+
+Where the build settled what the draft left open. The
+[plan](../plans/graftwood-packaging.md) has the reasoning.
+
+- **The release is gated on the packages.** `packages` runs after `prepare`, and
+  `publish-crates` and `github-release` wait for it; an `attach` job, after the release
+  exists, writes `SHA256SUMS`, attests each file, and uploads them with `--clobber`.
+- **One script builds, one checks.** `.github/scripts/build-package.sh TARGET` and
+  `check-package.sh PACKAGE...` are what the release and the pull-request workflow
+  (`packages.yml`) both run, and what a person runs on a laptop; their tests are in
+  `.github/scripts/test/`.
+- **Both musl targets build and pass the workspace's tests** (checked on arm64 in a
+  container; amd64 is checked by CI).
+- **The `.deb` is built with `--no-strip`**, so its binaries are the tarball's, byte for
+  byte, and the check compares them.
+- **An `.rpm` leaves empty directories behind** (`/usr/share/licenses/graftwood*`),
+  because `cargo-generate-rpm` does not make a package own the directories it creates.
+  The check looks for files, not directories.
+- **The benchmark compares builds of `graftwood-bench`,** not a packaged server, because
+  the harness runs the server in its own process. Built for glibc and for musl and run on
+  one runner, it measures what the C library does to the whole stack.
+- **The notices are generated for the whole workspace** (without dev and build
+  dependencies), a superset of the three programs' dependencies.
 
 ## Open questions
 
