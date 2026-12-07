@@ -7,6 +7,10 @@ history and landing APIs (see
 Today it implements import, commit, clone, log, diff, rebase, land, and revert
 against a `graftwood-server`.
 
+Install it from a release package (with the server and the daemon) as
+[`docs/install.md`](../../docs/install.md) says, or from crates.io with `cargo
+install graftwood`.
+
 ```sh
 gw version
 gw server-info                                   # default http://127.0.0.1:7878
