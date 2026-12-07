@@ -72,6 +72,10 @@ jobs:
         run: .github/scripts/test/notices.test.sh
       - name: The package check
         run: .github/scripts/test/check-package.test.sh
+      - name: The libc benchmark script
+        run: |
+          rustup target add "$(uname -m)-unknown-linux-musl"
+          .github/scripts/test/bench-libc.test.sh
 
   scripts-macos:
     name: Script tests (macOS)

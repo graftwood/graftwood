@@ -255,6 +255,39 @@ jobs:
             target/packages/*.dmg
           if-no-files-found: error
 
+  # What the static server costs against the glibc one: the same benchmark built for each,
+  # run on the same runner, attached as benchmarks-<version>.txt. It reports and never
+  # fails the release.
+  libc-benchmark:
+    name: Benchmark glibc against musl
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+
+      - name: Measure
+        run: |
+          set -euo pipefail
+          mkdir -p benchmarks
+          .github/scripts/bench-libc.sh "benchmarks/benchmarks-${{ needs.prepare.outputs.next_version }}.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: packages-benchmarks
+          path: benchmarks/*.txt
+          if-no-files-found: error
+
   publish-crates:
     name: Publish to crates.io
     needs: [prepare, packages]
@@ -319,7 +352,7 @@ jobs:
   # from an earlier attempt, so resuming a release with `bump: current` is clean.
   attach:
     name: Attach packages to the release
-    needs: [prepare, packages, github-release]
+    needs: [prepare, packages, libc-benchmark, github-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
