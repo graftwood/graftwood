@@ -72,8 +72,7 @@ tar_files() { # prefix
   printf '%s\n' "$1/LICENSE" "$1/README.md" "$1/bin/gw" "$1/bin/graftwood-daemon" "$1/bin/graftwood-server"
 }
 
-# `files_left` is what the install put on disk (for the leftover check after removal).
-files_left=""
+# `installed` is what the install put on disk, for the leftover check after removal.
 case "$kind" in
   deb)
     apt-get update -qq >/dev/null; apt-get install -y -qq --no-install-recommends "$@" >/dev/null || fail "the .deb does not install"
@@ -90,7 +89,7 @@ case "$kind" in
   dmg)
     mounted="$work/mount"; mkdir "$mounted"
     hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mounted" "$first" || fail "the image does not mount"
-    dir="$(ls "$mounted" | grep graftwood-)"
+    dir="$(basename "$(find "$mounted" -maxdepth 1 -name 'graftwood-*' | head -1)")"
     installed="$(cd "$mounted" && find "$dir" -type f | grep -v "/share/" | sorted)"
     bin="$mounted/$dir/bin" ;;
 esac
@@ -152,8 +151,12 @@ for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; pids=(); slee
 
 # Removing the package leaves nothing behind.
 case "$kind" in
-  deb) apt-get remove --purge -y -qq $(for p in "$@"; do dpkg-deb -f "$p" Package; done) >/dev/null ;;
-  rpm) dnf remove -y -q $(for p in "$@"; do rpm -qp --qf '%{NAME} ' "$p"; done) >/dev/null 2>&1 ;;
+  deb)
+    mapfile -t names < <(for p in "$@"; do dpkg-deb -f "$p" Package; done)
+    apt-get remove --purge -y -qq "${names[@]}" >/dev/null ;;
+  rpm)
+    mapfile -t names < <(for p in "$@"; do rpm -qp --qf '%{NAME}\n' "$p"; done)
+    dnf remove -y -q "${names[@]}" >/dev/null 2>&1 ;;
 esac
 if [[ "$kind" == deb || "$kind" == rpm ]]; then
   while read -r file; do [[ -e "$file" ]] && fail "removing the package left $file"; done <<<"$installed"
