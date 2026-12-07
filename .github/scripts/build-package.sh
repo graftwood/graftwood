@@ -45,6 +45,23 @@ for bin in "${bins[@]}"; do
 done
 install -m 644 LICENSE README.md "$stage/"
 
+# Service files are shipped as files to copy, never installed. `@BINDIR@` is where
+# the program's path goes: the package manager's `/usr/bin` for `.deb` and `.rpm`,
+# `/usr/local/bin` for a tarball, which says to put the binaries there.
+render() { # render KIND BINDIR DESTDIR
+  local kind="$1" bindir="$2" dest="$3" file
+  mkdir -p "$dest"
+  for file in packaging/"$kind"/*; do
+    [[ "$kind" == systemd && "$file" != *.service ]] && continue
+    [[ "$kind" == launchd && "$file" != *.plist ]] && continue
+    sed "s|@BINDIR@|$bindir|g" "$file" >"$dest/$(basename "$file")"
+  done
+}
+case "$target" in
+  *-linux-*) render systemd /usr/local/bin "$stage/share/graftwood/systemd" ;;
+  *-apple-darwin) render launchd /usr/local/bin "$stage/share/graftwood/launchd" ;;
+esac
+
 # Every file and directory gets a fixed mode and time, whatever the checkout had.
 find "$stage" -type d -exec chmod 755 {} +
 find "$stage" -type f ! -path "$stage/bin/*" -exec chmod 644 {} +
@@ -53,5 +70,22 @@ find "$stage" -exec touch -h -t "$stamp" {} +
 
 (cd "$out" && "$tar_cmd" --sort=name --owner=0 --group=0 --numeric-owner \
   --mtime="@$epoch" -cf - "$name" | gzip -n -9 >"$name.tar.gz")
+
+# The Linux packages: only for the glibc builds, since a `.deb` or `.rpm` belongs to a
+# distribution's own C library. Two of each, `graftwood` and `graftwood-server`, built
+# from the binaries just made, so they hold the same bytes as the tarball.
+if [[ "$target" == *-linux-gnu ]]; then
+  for tool in cargo-deb cargo-generate-rpm; do
+    command -v "$tool" >/dev/null || { echo "build-package: $tool is required for $target (cargo install $tool)" >&2; exit 1; }
+  done
+  render systemd /usr/bin target/packaging/linux
+  rm -f "$out"/*.deb "$out"/*.rpm
+  for package in graftwood graftwood-server; do
+    cargo deb --no-build --no-strip --target "$target" -p "$package" --output "$out/" >/dev/null
+    cargo generate-rpm --target "$target" -p "crates/$package" --output "$out/" >/dev/null
+  done
+  # Predictable names, with the architecture the package manager uses.
+  for file in "$out"/*.deb "$out"/*.rpm; do echo "$file"; done
+fi
 
 echo "$out/$name.tar.gz"

@@ -1,0 +1,24 @@
+[Unit]
+Description=Graftwood server
+Documentation=https://github.com/graftwood/graftwood
+After=network.target
+
+[Service]
+# The server has no authentication, so it listens on loopback. Change --listen
+# only behind something that authenticates.
+ExecStart=@BINDIR@/graftwood-server --listen 127.0.0.1:7878 --data-dir /var/lib/graftwood
+DynamicUser=yes
+StateDirectory=graftwood
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
