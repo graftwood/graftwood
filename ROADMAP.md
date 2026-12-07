@@ -98,7 +98,8 @@ This page tracks where things stand.
   The install guide is [`docs/install.md`](docs/install.md). **Findings:** the musl
   builds work first time; the static stack is slower (a durable import 3 times, a lone
   commit 2.7 times on one arm64 run); and the release dry run is not done and must be
-  before the first release.
+  before the first release (the scripts' tests and the Linux amd64 packages do run in CI on
+  every pull request that touches packaging).
 
 ## Next
 

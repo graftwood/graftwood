@@ -321,11 +321,15 @@ The decisions above held except for these:
 - **The pull-request workflow is its own file,** `packages.yml`, with a path filter,
   rather than a job in `ci.yml`, which has no path-filtered jobs.
 - **Pinned by commit** in the new workflows: every action, with its tag in a comment.
+- **Run in CI, on the pull requests:** the scripts' tests on Linux amd64, Linux arm64, and
+  macOS, and the Linux amd64 packages built (glibc and static) and checked on clean
+  Debian, Fedora, and Alpine containers. They passed after fixing three things the first
+  run found: `cargo tree` prints colors under `CARGO_TERM_COLOR=always`, a glob that
+  matched the server's `.rpm` twice, and the package check naming a package twice.
 - **Not done:** the dry-run release (a throwaway tag, `bump: current`, then `gh attestation
-  verify`), the amd64 runs, the macOS runs of the scripts' tests in CI, and running the
-  download-URL install commands. They need the workflows to run on GitHub. A release must
-  not be made before the dry run; a broken leg stops it before crates.io, which is the
-  safety.
+  verify`), the macOS legs of the release job itself, and running the download-URL install
+  commands. They need a release. A release must not be made before the dry run; a broken
+  leg stops it before crates.io, which is the safety.
 
 ## Verification
 
