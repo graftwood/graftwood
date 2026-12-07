@@ -12,6 +12,7 @@
 | [Graftwood git export](graftwood-git-export.md) | Implemented |
 | [Graftwood agent skill](graftwood-agent-skill.md) | Implemented |
 | [Graftwood packages](graftwood-packaging.md) | Implemented |
+| [Graftwood hosting](graftwood-hosting.md) | Draft |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module
