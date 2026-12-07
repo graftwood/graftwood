@@ -311,6 +311,69 @@ field are new, so this is a minor protocol bump, and `IncompatibleProtocol`
 works as it does today. A cache forwards the version header unchanged and
 answers `IncompatibleProtocol` itself only for a version it cannot serve.
 
+## Threat model
+
+This phase is the first that lets a server be reached by something other than
+its own machine, so it is where the trust boundaries have to be stated. The
+assets are the repository's contents, the integrity of its refs and history, its
+availability, and, once the hosting spec lands, callers' credentials.
+
+| Party | Can it be hostile? | What it can reach |
+| --- | --- | --- |
+| another process of the same user | assume yes, on a shared CI host | the daemon's socket and every object in its store |
+| another local user | yes | whatever the socket directory's permissions allow |
+| a network attacker | yes | any hop that is not TLS |
+| a caller with no identity | yes, until the hosting spec | every route of a server that listens on the network |
+| a cache or daemon operator | a compromised one | everything that passes through it |
+| a server, to the `gw` that trusts it | a hostile or compromised one | the trees `gw` writes to disk |
+
+**What this phase requires**
+
+- **No unauthenticated network listener by default.** A server or cache told to
+  listen on a non-loopback TCP address refuses to start unless given
+  `--allow-remote-clients`, and says on startup that nothing yet identifies
+  callers. The flag goes away when the hosting spec's authentication is
+  accepted. A Unix socket and loopback need no flag.
+- **No plain HTTP across a network.** `gw`, the daemon, and the cache refuse an
+  `http://` URL whose host is not loopback unless given `--allow-insecure-http`,
+  so a typo or a stripped redirect cannot silently turn TLS off. This is separate
+  from certificate checking, which has no off switch.
+- **The peer is checked, not only the directory.** A server, cache, or daemon on
+  a Unix socket checks the connecting process's user on accept, and `gw` checks
+  the daemon's after it connects. The directory rules stay; this closes the gap
+  between checking a directory and connecting to what is in it.
+- **A tree from a server is untrusted input.** Checkout and update refuse a
+  path with a `..` component, an absolute path, or a component named `.gw`, and
+  refuse to write through a symlink that leaves the working copy, with nothing
+  written. Earlier fixes (symlinks, case-colliding paths) covered the cases found so
+  far; this makes it a stated rule with a test over both `clone` and `update`.
+- **The daemon's trust domain is one OS user.** Every client of a daemon can read
+  every object in its store, and no read check is made on a cached object.
+  Jobs of different trust must not share a daemon: run them as separate users, or
+  with `--no-daemon`. The client-daemon spec's "one daemon per user" becomes a
+  security rule, not only a convenience.
+
+**Accepted for now, with the reason**
+
+- **Anyone who can reach a tier can learn whether it holds an object.** A hit or
+  miss on `HasObjects` or `GetObjects` confirms whether a file with a known hash
+  is in the repository. Read access control is deferred, and this is the same
+  exposure the server has.
+- **A cache sees what passes through it.** With strict tiering, a request to the
+  server goes through the cache. Today that is repository content, which the
+  cache could read anyway. Once the hosting spec adds credentials it is every
+  caller's token, so a compromised cache would harvest them. See the open
+  question below; it must be settled before the hosting spec is accepted.
+- **Resources are bounded globally, not per caller.** One client can use the
+  whole in-flight budget, and nothing caps what an unbounded writer stores.
+  Per-caller limits and quotas need a caller, so they wait for the hosting spec.
+- **Attribution is whatever the client says.** `author` is free-form.
+  The hosting spec adds a server-set principal and an event log.
+
+**What no part of this phase protects against:** a compromised server, which
+holds the data and the refs and answers every mutable query, and a compromised
+machine running `gw`, which holds the working copy and any credential it uses.
+
 ## Invariants and constraints
 
 - **Strict tiering.** A client calls the nearest tier. A daemon calls its one
@@ -327,6 +390,8 @@ answers `IncompatibleProtocol` itself only for a version it cannot serve.
 - **No bypass.** A saturated tier is retried, never gone around. A daemon
   that gets `Unavailable` from its cache does not fall back to the server.
 - **Certificates are always verified.** There is no flag to turn it off.
+- **No silent exposure.** Nothing listens for other machines, and nothing sends
+  a request in plain text across a network, without a flag that says so.
 - **The socket is private.** Mode `0600`, in a directory only its user can
   enter, owns, and reaches without a symlink.
 
@@ -365,6 +430,13 @@ answers `IncompatibleProtocol` itself only for a version it cannot serve.
   the server recovers within its attempts.
 - A burst of concurrent clones does not delay a `Land` past a stated bound, in
   a test with a measured budget.
+- A server or cache told to listen on a non-loopback TCP address exits with an
+  error unless given `--allow-remote-clients`; `gw` and the daemon refuse a
+  non-loopback `http://` URL unless given `--allow-insecure-http`.
+- A process of another user that can reach a socket is refused on accept, and
+  `gw` does not use a daemon whose peer is another user.
+- A tree with a `..`, absolute, or `.gw` path, or one that writes through an
+  escaping symlink, is refused by `clone` and by `update`, and writes nothing.
 - A server and a cache on a Unix socket serve the full API test suite with the
   socket in a private directory, refuse a directory that is a symlink or that
   another user can enter, replace a stale socket, and refuse a live one.
@@ -380,6 +452,14 @@ answers `IncompatibleProtocol` itself only for a version it cannot serve.
   or the platform's. The musl static build rules out anything needing a C build
   that does not cross-compile, and the decision belongs in an ADR with a
   measurement of binary size. Not for this spec to pick.
+- **Credentials and the cache.** Strict tiering sends every call, writes
+  included, through the cache, so once callers have tokens a compromised cache
+  sees them all. The alternative is that only object reads (`GetObjects`,
+  `HasObjects`) go through a cache and every mutable call and write goes from
+  the daemon straight to the server. That shrinks the cache's trust to content
+  that is verified anyway, at the cost of the rule that a tier calls only the one
+  above it, and of the stampede protection for mutable calls, which are small.
+  The recommendation is the second, decided with the hosting spec.
 - **Native TLS in the server.** Leaving termination to a proxy is the smaller
   change. A deployment on one machine with no proxy is left with plain HTTP on
   loopback or a socket, which is fine for one machine and not for a network.
