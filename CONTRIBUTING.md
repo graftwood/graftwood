@@ -98,6 +98,23 @@ npx skills add . --list                              # expect `graftwood` (and t
 npx skills add . --skill graftwood                   # into a scratch project: SKILL.md and references/
 ```
 
+## Building A Package
+
+The release packages (`.deb`, `.rpm`, `.dmg`, and tarballs) come from two scripts that
+the release workflow also runs:
+
+```sh
+.github/scripts/build-package.sh [TARGET [OUTDIR]]   # build, then archive; Linux gnu targets also make .deb/.rpm
+.github/scripts/check-package.sh PACKAGE...          # install on a clean system and use it
+```
+
+They need `cargo-about` (and `cargo-deb` and `cargo-generate-rpm` for Linux), GNU tar
+(`brew install gnu-tar` on a Mac), and a container runtime for the Linux checks (`CONTAINER=podman`
+to use podman). The scripts' own tests are in `.github/scripts/test/`, run by the
+`Packages` workflow on a pull request that touches packaging. If you change packaging,
+run the release workflow once on a throwaway tag with `bump: current` before a real
+release, and check the release page, `SHA256SUMS`, and `gh attestation verify`.
+
 ## Issue Triage
 
 Good issues include the version or commit, the toolchain, the relevant module or

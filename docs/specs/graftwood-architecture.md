@@ -249,7 +249,7 @@ each builds on the one before.
    [`graftwood-agent-skill.md`](graftwood-agent-skill.md) and delivered by the
    [agent skill plan](../plans/graftwood-agent-skill.md) as `skills/graftwood/`
    and `gw skill`.
-9. **Packages.** Installable `gw`, `graftwood-server`, and `graftwood-daemon`
+9. **Packages** (delivered by the [packaging plan](../plans/graftwood-packaging.md)). Installable `gw`, `graftwood-server`, and `graftwood-daemon`
    for Linux (amd64 and arm64, as `.deb`, `.rpm`, and `.tar.gz`, and a static
    musl `.tar.gz`) and macOS on Apple silicon (`.dmg` and `.tar.gz`), attached to each release, with Windows served by the Linux
    packages under WSL, specified in

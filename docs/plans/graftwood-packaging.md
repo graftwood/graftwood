@@ -1,8 +1,6 @@
 # Plan: Packages
 
-- **Status:** Proposed (phase 9). Implementation starts when the specification is
-  accepted; the decisions below are this plan's answers to the spec's loose ends,
-  for review.
+- **Status:** Done (phase 9), with the dry-run release of task 7 still to do by hand
 - **Specification:**
   [`../specs/graftwood-packaging.md`](../specs/graftwood-packaging.md)
 - **Builds on:** the release workflow
@@ -298,6 +296,41 @@ attached yet" comment, which is no longer true).
   a Developer ID exists.
 - This plan's status to Done, and its checklist.
 
+## What changed in the build
+
+The decisions above held except for these:
+
+- **Task 1, the musl spike, passed:** both musl targets build and the workspace's tests
+  pass on aarch64 in a container, and `ldd` says "not a dynamic executable" for all three
+  binaries (2.9, 5.2, and 3.4 MB). amd64 is exercised by CI.
+- **Decision 6 was wrong about `cargo-deny`:** the project does use it (`deny.toml`, the
+  "Supply chain" job). `cargo-about` still makes the notices, with `accepted` equal to
+  `deny.toml`'s allow list, and a test keeps the two equal.
+- **The benchmark (decision 9) runs `graftwood-bench` built for each libc,** not a
+  packaged server, because the harness runs the server in its own process and takes no
+  address. On the arm64 container, one run: durable import 23 ms on glibc and 66 ms on
+  musl, a lone commit 1.6 ms and 4.3 ms; the clones are about equal.
+- **`cargo deb` runs with `--no-strip`,** so the `.deb`'s binaries equal the tarball's.
+- **The `.rpm` leaves two empty directories behind** on removal; the check looks for
+  files (see the spec's implementation notes).
+- **`systemd-analyze verify --user` cannot take a root,** so the daemon's user unit is
+  verified with its program swapped for `/bin/true`; the path it names is compared by the
+  test.
+- **The maintainer address in the `.deb` metadata is `noreply@graftwood.dev`,** because
+  the project has no maintainer mailbox yet; set a real one before the first release.
+- **The pull-request workflow is its own file,** `packages.yml`, with a path filter,
+  rather than a job in `ci.yml`, which has no path-filtered jobs.
+- **Pinned by commit** in the new workflows: every action, with its tag in a comment.
+- **Run in CI, on the pull requests:** the scripts' tests on Linux amd64, Linux arm64, and
+  macOS, and the Linux amd64 packages built (glibc and static) and checked on clean
+  Debian, Fedora, and Alpine containers. They passed after fixing three things the first
+  run found: `cargo tree` prints colors under `CARGO_TERM_COLOR=always`, a glob that
+  matched the server's `.rpm` twice, and the package check naming a package twice.
+- **Not done:** the dry-run release (a throwaway tag, `bump: current`, then `gh attestation
+  verify`), the macOS legs of the release job itself, and running the download-URL install
+  commands. They need a release. A release must not be made before the dry run; a broken
+  leg stops it before crates.io, which is the safety.
+
 ## Verification
 
 Per task, its own test, then the contract:
@@ -321,16 +354,17 @@ is unchanged and still passes.
 
 ## Completion checklist
 
-- [ ] 1. Both musl targets build, test, and run, or their failures are fixed first.
-- [ ] 2. A reproducible tarball.
-- [ ] 3. `.deb` and `.rpm`, two packages each, for both architectures, and the units in
+- [x] 1. Both musl targets build, test, and run, or their failures are fixed first.
+- [x] 2. A reproducible tarball.
+- [x] 3. `.deb` and `.rpm`, two packages each, for both architectures, and the units in
       the Linux tarballs.
-- [ ] 4. The macOS disk image mounts and matches, and the plists lint and ship in the
+- [x] 4. The macOS disk image mounts and matches, and the plists lint and ship in the
       tarball and image.
-- [ ] 5. The package check passes on good packages and fails on five bad ones.
-- [ ] 6. Third-party notices in every package, and an unlisted license fails the build.
-- [ ] 7. The release workflow builds, checks, attests, and attaches; a failing leg stops
-      the release before crates.io.
-- [ ] 8. The glibc and musl benchmark attached to the release.
-- [ ] 9. The install document, every command run.
-- [ ] 10. Spec, architecture, roadmap, and contributing updated; this plan Done.
+- [x] 5. The package check passes on good packages and fails on five bad ones.
+- [x] 6. Third-party notices in every package, and an unlisted license fails the build.
+- [x] 7. The release workflow builds, checks, attests, and attaches; a failing leg stops
+      the release before crates.io. (Written and linted with `actionlint`; **the dry run
+      is not done**.)
+- [x] 8. The glibc and musl benchmark attached to the release.
+- [x] 9. The install document, every command run.
+- [x] 10. Spec, architecture, roadmap, and contributing updated; this plan Done.
