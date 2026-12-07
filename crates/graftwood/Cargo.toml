@@ -55,6 +55,7 @@ assets = [
     ["target/release/graftwood-daemon", "usr/bin/graftwood-daemon", "755"],
     ["../../target/packaging/linux/graftwood-daemon.service", "usr/lib/systemd/user/graftwood-daemon.service", "644"],
     ["../../LICENSE", "usr/share/doc/graftwood/copyright", "644"],
+    ["../../target/packaging/THIRD-PARTY-NOTICES", "usr/share/doc/graftwood/THIRD-PARTY-NOTICES", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -68,6 +69,7 @@ assets = [
     { source = "target/release/graftwood-daemon", dest = "/usr/bin/graftwood-daemon", mode = "755" },
     { source = "target/packaging/linux/graftwood-daemon.service", dest = "/usr/lib/systemd/user/graftwood-daemon.service", mode = "644" },
     { source = "LICENSE", dest = "/usr/share/licenses/graftwood/LICENSE", mode = "644", doc = false },
+    { source = "target/packaging/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/graftwood/THIRD-PARTY-NOTICES", mode = "644", doc = false },
 ]
 
 [package.metadata.generate-rpm.recommends]

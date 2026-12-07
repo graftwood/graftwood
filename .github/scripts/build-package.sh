@@ -45,6 +45,13 @@ for bin in "${bins[@]}"; do
 done
 install -m 644 LICENSE README.md "$stage/"
 
+# The notices of the dependencies compiled into the programs. `cargo about` fails the
+# build when a dependency's license is not one `about.toml` accepts.
+command -v cargo-about >/dev/null || { echo "build-package: cargo-about is required (cargo install cargo-about --features cli)" >&2; exit 1; }
+mkdir -p target/packaging "$stage/share/doc/graftwood"
+cargo about generate --locked -c about.toml --workspace packaging/about.hbs >target/packaging/THIRD-PARTY-NOTICES
+install -m 644 target/packaging/THIRD-PARTY-NOTICES "$stage/share/doc/graftwood/THIRD-PARTY-NOTICES"
+
 # Service files are shipped as files to copy, never installed. `@BINDIR@` is where
 # the program's path goes: the package manager's `/usr/bin` for `.deb` and `.rpm`,
 # `/usr/local/bin` for a tarball, which says to put the binaries there.
