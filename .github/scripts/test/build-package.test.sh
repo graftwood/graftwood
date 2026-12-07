@@ -42,6 +42,9 @@ $name/bin/graftwood-daemon
 $name/bin/graftwood-server
 $name/bin/gw
 $name/share/
+$name/share/doc/
+$name/share/doc/graftwood/
+$name/share/doc/graftwood/THIRD-PARTY-NOTICES
 $name/share/graftwood/
 $share
 EOF

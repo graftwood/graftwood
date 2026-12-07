@@ -27,10 +27,12 @@ sha() { sha256sum "$1" | cut -d' ' -f1; }
 expect_graftwood="/usr/bin/gw
 /usr/bin/graftwood-daemon
 /usr/lib/systemd/user/graftwood-daemon.service
-/usr/share/doc/graftwood/copyright"
+/usr/share/doc/graftwood/copyright
+/usr/share/doc/graftwood/THIRD-PARTY-NOTICES"
 expect_server="/usr/bin/graftwood-server
 /usr/lib/systemd/system/graftwood-server.service
-/usr/share/doc/graftwood-server/copyright"
+/usr/share/doc/graftwood-server/copyright
+/usr/share/doc/graftwood-server/THIRD-PARTY-NOTICES"
 
 deb_files() { dpkg-deb -c "$1" | awk '{print $NF}' | sed 's|^\./|/|' | grep -v '/$' | sorted; }
 rpm_files() { rpm -qlp "$1" | sorted; }
@@ -44,7 +46,7 @@ for package in graftwood graftwood-server; do
 
   if [[ "$package" == graftwood ]]; then want="$expect_graftwood"; else want="$expect_server"; fi
   want_deb="$(sorted <<<"$want")"
-  want_rpm="$(sorted <<<"$(sed 's|^/usr/share/doc/\(graftwood[a-z-]*\)/copyright$|/usr/share/licenses/\1/LICENSE|' <<<"$want")")"
+  want_rpm="$(sorted <<<"$(sed 's|^/usr/share/doc/\(graftwood[a-z-]*\)/copyright$|/usr/share/licenses/\1/LICENSE|; s|^/usr/share/doc/\(graftwood[a-z-]*\)/THIRD-PARTY-NOTICES$|/usr/share/licenses/\1/THIRD-PARTY-NOTICES|' <<<"$want")")"
   [[ "$(deb_files "$deb")" == "$want_deb" ]] || fail "$deb holds:
 $(deb_files "$deb")
 not:
