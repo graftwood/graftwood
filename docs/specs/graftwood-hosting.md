@@ -148,9 +148,10 @@ the product's gateway.
 
 1. `gw` names the public key it will use, taken from `ssh-agent` or a `.pub` file,
    and asks for a challenge. The gateway answers with a random nonce, valid for
-   one use and sixty seconds, and its own URL as the audience.
-2. `gw` has the key sign a message made of the nonce, the audience, and the
-   scopes and repositories it asks for, in the OpenSSH signature format with a
+   one use and sixty seconds, measured by the gateway's clock alone, and its own
+   origin as the audience. It answers the same way for any key, registered or not.
+2. `gw` has the key sign a message made of the nonce, the audience, the key's
+   fingerprint, and the scopes and repositories it asks for, in the OpenSSH signature format with a
    fixed namespace, `graftwood-login`. The namespace means a signature made for
    anything else, such as a git commit, can never be used here, and the reverse.
 3. `gw` sends the signature. The gateway verifies it against the registered key,
@@ -168,13 +169,28 @@ of the two is a decision for the plan.
 - A nonce is accepted once. A replayed signature, or one made for another audience
   or after the sixty seconds, is refused.
 - An unregistered key and a bad signature get the same answer, in the same time, so
-  a login cannot be used to find out which keys are registered.
+  a login cannot be used to find out which keys are registered. That starts at the
+  challenge, which is issued for any key, since an answer that differed there would
+  reveal the same thing.
+- RSA signatures must be `rsa-sha2-256` or `rsa-sha2-512`; the SHA-1 `ssh-rsa`
+  signature is refused.
+- A token a key earns carries `read`, `write`, and `land:` on refs that are not
+  protected, within the owner's grants. It never carries `admin`, `events`, or
+  `land:` on a protected ref, and a deploy key is no exception: a key that could
+  land on `main` would bypass the review gate. The product's own `service`
+  credentials are not obtained by a key login.
 - A security-key signature must carry the user-presence flag. A key registered as
   requiring verification must carry that flag too.
-- Failed logins are rate limited by key and by source address.
+- Failed logins and challenge requests are rate limited by key and by source
+  address, and the outstanding challenges are capped per source, so unauthenticated
+  requests cannot make the gateway hold state without limit.
+- `gw login` refuses a gateway that is not `https://`, unless it is on loopback.
 - Deleting a key stops new logins at once and revokes every token the key earned,
   since each token records its key. A token already issued otherwise lasts until it
-  expires, as any token does.
+  expires, as any token does. Revoking tokens needs the gateway to check each token
+  as it is used, or to consult a revocation list; if the token-format question below
+  is answered with signed tokens and no list, deleting a key stops new logins and
+  nothing else until the tokens expire.
 
 **Re-login.** A token that expires is renewed by logging in again, which an agent
 that holds the key does without a prompt. A key that needs a touch prompts every
@@ -395,7 +411,10 @@ Hosting is accepted when, with a gateway and a server over a real link:
   one after its sixty seconds are each refused;
 - an unregistered key and a bad signature are indistinguishable by answer and by timing;
 - deleting a key refuses its next login and revokes the tokens it earned;
-- a deploy key reaches one repository and cannot exceed the scopes it was given;
+- a deploy key reaches one repository and cannot exceed the scopes it was given, and
+  no token a key earns carries `admin`, `events`, or `land:` on a protected ref;
+- a challenge for an unregistered key is indistinguishable from one for a
+  registered key, and an `ssh-rsa` (SHA-1) signature is refused;
 - a security-key signature without the user-presence flag is refused, and DSA and RSA
   under 3072 bits are refused at registration;
 - a test that traces `gw login --ssh` against a test agent shows it opens no
