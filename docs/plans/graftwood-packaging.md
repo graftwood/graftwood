@@ -326,10 +326,20 @@ The decisions above held except for these:
   Debian, Fedora, and Alpine containers. They passed after fixing three things the first
   run found: `cargo tree` prints colors under `CARGO_TERM_COLOR=always`, a glob that
   matched the server's `.rpm` twice, and the package check naming a package twice.
-- **Not done:** the dry-run release (a throwaway tag, `bump: current`, then `gh attestation
-  verify`), the macOS legs of the release job itself, and running the download-URL install
-  commands. They need a release. A release must not be made before the dry run; a broken
-  leg stops it before crates.io, which is the safety.
+- **The release was run for real (v0.2.2), from `main`:** all five package legs passed (the
+  macOS leg and the glibc and static legs on both architectures), the release was created,
+  and `attach` uploaded 15 files with `SHA256SUMS` (all 15 sums verify). `gh attestation
+  verify` verified a file of each kind (`.dmg`, `.deb`, `.rpm`, glibc and static tarballs),
+  each built by this repository's workflow from `refs/heads/main`. The download-URL commands
+  in `docs/install.md` were run as written on clean Debian, Fedora, and Alpine containers
+  (arm64) and on macOS (the `.dmg` and the tarball, through `check-package.sh`), and each
+  gave `gw 0.2.2`.
+- **`publish-crates` failed: `CARGO_REGISTRY_TOKEN` is not set** in the repository's
+  secrets, so crates.io has none of v0.2.2 yet. Add the secret and run the Release workflow
+  with `bump: current`, which resumes from the tag and skips what is published.
+- **Not done:** the `systemctl` and `launchctl` commands (they need a systemd machine and a
+  login session), and running the amd64 packages on amd64 hardware outside CI (CI checked
+  them on amd64 runners).
 
 ## Verification
 

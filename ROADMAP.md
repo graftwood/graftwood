@@ -97,16 +97,16 @@ This page tracks where things stand.
   installed and used on a clean system before it ships, and the release gated on them.
   The install guide is [`docs/install.md`](docs/install.md). **Findings:** the musl
   builds work first time; the static stack is slower (a durable import 3 times, a lone
-  commit 2.7 times on one arm64 run); and the release dry run is not done and must be
-  before the first release (the scripts' tests and the Linux amd64 packages do run in CI on
-  every pull request that touches packaging).
+  commit 2.7 times on one arm64 run); and the first release, v0.2.2, made all
+  fifteen files, verified attestations, and installable downloads; crates.io is waiting on
+  a `CARGO_REGISTRY_TOKEN` secret.
 
 ## Next
 
-**Before the first release:** run the release workflow once on a throwaway tag with
-`bump: current` and check the packages page, `SHA256SUMS`, and `gh attestation verify`;
-set a real maintainer address in the `.deb` metadata; and set up the `security@` mailbox.
-macOS signing and notarization stay open until the project has a Developer ID.
+**Next release steps:** add the `CARGO_REGISTRY_TOKEN` secret and resume v0.2.2 with
+`bump: current` so crates.io has it; set a real maintainer address in the `.deb` metadata and
+set up the `security@` mailbox. macOS signing and notarization stay open until the project has
+a Developer ID.
 
 Follow-ups the agent skill makes plain: **`gw restore PATH...`**, which drops or
 keeps one path's local change and would shorten the two commonest recoveries to a
