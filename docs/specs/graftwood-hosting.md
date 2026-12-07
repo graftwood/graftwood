@@ -1,0 +1,291 @@
+# Graftwood hosting
+
+- **Status:** Draft
+- **Owner:** Maintainers
+- **Parent spec:**
+  [`graftwood-architecture.md`](graftwood-architecture.md)
+- **Builds on:** [`graftwood-api.md`](graftwood-api.md), whose operations and
+  [access control](graftwood-api.md#access-control) this spec makes real, and
+  [`graftwood-persistence.md`](graftwood-persistence.md), whose log and refs it extends
+- **Plan:** to be written once this spec is accepted, in
+  `docs/plans/graftwood-hosting.md`
+- **Phase:** not yet in the delivery phases; see [Open questions](#open-questions)
+
+This spec covers what a hosted product around Graftwood, in the manner of GitHub,
+GitLab, or Bitbucket, needs from Graftwood and how the two talk: who a caller is, what
+they may do, how the product learns that something happened, and how it acts on behalf
+of a user. It adds identity to the server's requests, a durable event stream, and a
+rule for who may move a protected ref. It does **not** specify the product itself.
+
+## Problem
+
+Today the server trusts every caller. It has no authentication, so it listens on
+loopback by default and the packages do not start it. The API spec says the server "receives
+an authenticated principal from its transport" and leaves it there. A changeset's
+`author` is a free-form string the client chooses. The server has a single
+repository (`The repository every request shares`), and it has no way to tell anyone
+that a ref moved: a product that wants to run CI on a landing, show an activity feed,
+or gate a merge on approval must poll `ResolveRef` for every ref it cares about.
+
+A product built on this has three needs the system cannot meet:
+
+1. **Know who is acting**, so permissions, audit, and attribution mean something.
+2. **Hear about changes** without polling, reliably, and without losing an event when
+   it is down.
+3. **Act as a user** (the merge button) without handing every user the power to move
+   a protected ref directly.
+
+## Goals
+
+- **Authenticate at the edge, enforce at the server.** A gateway establishes who the
+  caller is; the server applies the rules, so a request that bypasses the product's
+  code still meets them.
+- **One identity model for people, agents, and machines**, with tokens that carry a
+  scope and an expiry and can be revoked.
+- **A durable, ordered event stream** of what changed, written in the same
+  transaction as the change, that a product reads at its own pace and resumes from a
+  cursor.
+- **Review gating that the server enforces.** A protected ref moves only through a
+  principal the product controls, so "this needs an approval" is a property of the
+  system, not a convention.
+- **No new behavior in the daemon or `gw` beyond carrying a credential.** They stay
+  untrusted by the server.
+- **Keep the data model.** Changesets and ids do not change.
+
+## Non-goals
+
+- **The product.** Users, organizations, repositories as billable things, pull
+  requests and their review UI, comments, notifications, billing, search, and CI
+  runners. They are the product's, and live in its database.
+- **Single sign-on, organization membership, and password handling.** The product
+  establishes identity and issues tokens; Graftwood checks them.
+- **Webhook delivery.** The product turns events into webhooks; the server makes no
+  outbound requests.
+- **Read access control by content.** A blob may appear under many paths. See
+  [Open questions](#open-questions).
+- **A git server, and changes to `gw git`.** Export already lets a hosted repository
+  be mirrored to any git host.
+- **Choosing a transport framing**, which remains the architecture spec's question.
+
+## Proposed behavior
+
+### The parts
+
+```text
+ gw ──▶ daemon ──▶ ┌─────────┐   principal   ┌──────────────────┐
+ web app ────────▶ │ gateway │ ────────────▶ │ graftwood-server │ (one per repository)
+ product ────────▶ └─────────┘               └────────┬─────────┘
+    ▲                                                 │ events
+    └──────────────── ListEvents (pulled) ◀───────────┘
+```
+
+- The **gateway** terminates TLS, checks a credential, applies rate limits, finds the
+  server that holds the named repository, and passes the request on with the
+  authenticated principal. It is a separate process from the server (see [Open
+  questions](#open-questions)); it can be the product's own edge.
+- The **server** is the data plane: the repository, the rules, the event log. It
+  trusts the principal only from the gateway, over a link the gateway authenticates
+  (a Unix socket in one pod, or mutual TLS).
+- The **product** is the control plane. It issues credentials, owns users and reviews,
+  reads events, and acts through the same API as anyone else.
+- The **daemon** forwards the credential it is given and holds no authority. It runs
+  on machines the user controls, so nothing it says is believed beyond the token.
+
+### Principals and credentials
+
+A **principal** is `{ id, kind, on_behalf_of? }`, where `kind` is `user`, `agent`, or
+`service`. A `service` principal (the product's merge button) may carry `on_behalf_of`,
+the user it is acting for, recorded wherever the principal is.
+
+A credential is an opaque bearer token sent as `Authorization: Bearer …`, issued by
+the product, checked by the gateway, and carrying:
+
+| Field | Meaning |
+| --- | --- |
+| `principal` | who it names |
+| `repositories` | the repositories it may reach |
+| `scopes` | `read`, `write` (create changesets and rebase), and `land:<ref pattern>` (move a ref) |
+| `paths` | optional path prefixes it may change, narrowing the repository's rules |
+| `expires` | a time after which it is refused |
+
+Tokens are never put in URLs or logs, are shown once when issued, and are stored by the
+product only as a hash. `gw login` obtains a user token by the device-authorization
+flow (the product shows a code, the user approves in a browser) and `gw` keeps it in
+the operating system's credential store, never in `.gw/`. An agent is given a narrowly
+scoped, short-lived token by whoever launches it.
+
+### What the server checks
+
+The server applies, to the principal the gateway names:
+
+- **Write rules.** The API spec's path-prefix rules: `CreateChangeset`, `Rebase`,
+  `Revert`, and `Land` fail with `PermissionDenied { path }` when a changed path is not
+  allowed. A token's `paths` can only narrow what the rules give.
+- **Ref rules.** `UpdateRef` and `Land` are checked against `land:<pattern>`. A
+  **protected ref**, one the repository's rules mark `protected`, can be moved only by a
+  principal with `land:` on it, and the product gives that scope to its own `service`
+  principal and to no user token. This is how a review gate is enforced: the product
+  decides when a changeset has the approvals it needs and then calls `Land`, and a user
+  who calls `Land` or `UpdateRef` on `main` directly is refused.
+- **The rules themselves** are a versioned document, `PutAccessRules` and
+  `GetAccessRules`, replaced whole under a compare-and-swap on its version and
+  writable only by a principal with `admin`. The server holds them in its store; the
+  product edits them as settings change.
+
+Attribution: `author` stays the free-form string the data model defines, so a client can
+say which human an agent worked for. The server adds metadata `graftwood.principal` to
+every changeset it creates or lands, set from the authenticated principal and never
+from the request, and it is the one an audit trusts.
+
+### Events
+
+The server writes an **event** in the same transaction as the change it describes:
+
+| Kind | When | Body |
+| --- | --- | --- |
+| `changeset.created` | `CreateChangeset`, `Rebase`, `Revert` created one | `id`, `parents`, `lsn`, `principal` |
+| `ref.updated` | a ref moved by `UpdateRef` or `Land` | `name`, `old`, `new`, `version`, `via`, `principal`, and for `Land` how many changes others made |
+| `ref.created`, `ref.deleted` | likewise | `name`, `target`, `principal` |
+
+An event holds ids, never content. Each has a `seq`, a gap-free increasing integer per
+repository, which is the cursor. This needs one new table beside the log and the refs,
+`events(seq, kind, body)`, because the refs table keeps only the current value and so
+cannot say what moved or by whom.
+
+```text
+ListEvents { since: seq, limit?, kinds?, wait?: seconds }
+  -> { events: [Event], next: seq }       // next == since when nothing is new
+  or Gone { oldest: seq }                 // since is older than the retention
+```
+
+`wait` holds the request open until an event arrives or the time passes, so a product
+gets prompt delivery without an open stream. Delivery is **at least once and in order**:
+a product that crashes resumes from the last `seq` it recorded and may see an event
+twice, and `seq` is the key to make handling idempotent. Events are kept for a
+configured time or size, and a reader that asks for `since` older than that gets `Gone`
+and resynchronizes from `ListRefs` and `Log`, as the daemon does when its journal
+overflows.
+
+The product turns events into what its users see: webhooks with their retries and
+signatures, CI triggers, notifications, an activity feed. It keeps its own delivery
+state. The server never calls out.
+
+### The product acting on behalf of a user
+
+The product calls the same API with a `service` token that has `land:` on the protected
+refs. A merge button is: check approvals, then `Rebase` (to find out whether it is
+mergeable, and to produce what will land) and `Land`, with `on_behalf_of` the user who
+pressed it. A "mergeable?" badge is a `Rebase` that is read and not landed. A revert
+button is `Revert` then `Land`. None of it needs a new server operation.
+
+**Reviews belong to the product.** A pull request is a row that names a base ref, a head
+changeset, its state, and its comments. Because changesets are immutable and content
+addressed, a comment on a changeset and path stays attached to exactly what the reviewer
+saw. When the author pushes another changeset or the head is rebased, the product
+records the new head and keeps the old one as a revision. Review state may be mirrored
+into changeset metadata under `review.*` for tools that read the log, but the server does
+not read it and nothing is gated on it there.
+
+### Many repositories
+
+The server holds one repository, and its data directory is locked to one process. The
+gateway therefore maps a repository name to a server, by path (`/<owner>/<repo>/v1/…`)
+or by a host name, and the server sees only the repository's own API. One process per
+repository is the simplest isolation and needs no change to the server; whether to host
+many small repositories in one process is an [open question](#open-questions).
+
+### The daemon, and what it may cache
+
+The daemon forwards the token it is handed and treats the server's `Unauthenticated` and
+`PermissionDenied` as it treats any error. It is per user (its socket directory is one
+only that user can enter), so its object store holds only what that principal fetched.
+A cache hit does not ask the server, so **revoking a token or a permission takes effect
+for the objects already on the machine only when the store is cleared**, and for
+everything else on the next request. The README for a hosted deployment says so, and the
+daemon's store is already a cache that can be deleted at no cost to correctness.
+
+### Errors
+
+New: `Unauthenticated` (no credential, or one that is expired, revoked, or unknown) and
+`Gone { oldest }` (an event cursor older than the retention). `PermissionDenied` and
+`Unavailable` are as the API spec has them. The gateway answers `429` with `Retry-After`
+when a principal is rate limited, which the client library maps to `Unavailable`.
+
+## Invariants and constraints
+
+- **The server believes a principal only from the gateway.** A request that arrives on
+  any other path is `Unauthenticated`, and no request header names a principal that the
+  server accepts unverified.
+- **Credentials never reach a log, a URL, an event, or a changeset.**
+- **An event exists if and only if its change does.** The change and the event are one
+  transaction, so no change is missed by a reader and none is announced that did not
+  happen.
+- **Events are ordered and gap-free per repository.** A reader that has applied every
+  event through `seq` has seen everything through `seq`.
+- **The server makes no outbound request.** Everything leaving is an answer to one that
+  came in.
+- **A protected ref moves only by `land:` on it.** There is no other way to move it,
+  including a direct `UpdateRef`, and no administrator override without that scope.
+- **The daemon and `gw` hold no authority.** A modified client gets the permissions of
+  its token and no more.
+- **Unauthenticated deployments are unchanged.** A server started without a gateway
+  keeps its current behavior on loopback, and a build that does not enable hosting
+  carries none of this.
+
+## Acceptance criteria
+
+Hosting is accepted when, with a gateway and a server over a real link:
+
+- a request with no token, an expired token, or a revoked one is refused with
+  `Unauthenticated` and changes nothing;
+- a request that reaches the server without passing the gateway is refused;
+- a user token with `write` but no `land:main` can create a changeset and is refused by
+  `Land` and `UpdateRef` on `main`, and the product's `service` token can `Land` it;
+- a token narrowed to `paths` cannot change a path outside them, even where the
+  repository's rules would allow it;
+- every changeset the server creates carries `graftwood.principal` equal to the caller,
+  whatever `author` the request named;
+- a landing, a created changeset, and a ref creation and deletion each produce exactly
+  one event, in order, and a crash between the change and its event leaves neither;
+- `ListEvents` resumed from a recorded `seq` returns the rest with no gap and no loss,
+  returns `Gone` past the retention, and returns promptly when `wait` is set and an event
+  arrives;
+- the product, reading only `ListEvents` and the API, can run a merge from a pull
+  request, including the lost-race retry, without a poll of any ref;
+- `gw login` obtains a token with no secret on the command line or in `.gw/`, and the
+  daemon forwards it;
+- a hosted server is not reachable without credentials by any route the gateway
+  exposes, shown by a test that tries every operation unauthenticated.
+
+## Open questions
+
+- **Where does this sit in the phases?** It is not network tiers (phase 10), though it
+  shares the gateway. Before phase 10 lets a hosted product start; alongside it if the
+  gateway is built once.
+- **Is the gateway part of the server or separate?** Separate keeps the server small and
+  lets the product bring its own edge, but needs the authenticated link above. The
+  alternative is a server mode that verifies tokens itself, which means key distribution
+  into every server.
+- **Token format.** Opaque tokens checked by the product on each request are simple and
+  revocable at once, and cost a call; signed tokens the gateway checks locally cost
+  nothing per request and are revoked only when they expire or a list reaches it.
+- **One process per repository, or many in one?** A hosted product with millions of
+  small repositories cannot run a process each. A multi-repository server is a change to
+  the server's state and to the data directory's lock.
+- **Read access control.** Path reads can be filtered, but `GetObjects` is by id and a
+  blob may live under a readable path and a forbidden one. Options are a per-repository
+  read boundary only, a reachability check on every fetch, or chunked per-path blobs. This
+  is on the "Later" list and a hosted product needs an answer before a private-path
+  feature.
+- **Event retention and size.** How long, and whether a large repository's event log
+  needs its own store apart from SQLite.
+- **Does `Rebase` record where a changeset came from?** A product that tracks a pull
+  request's head across rebases is easier if the rebased changeset names its source in
+  metadata. This is a check of what the rebase and landing spec already writes, and a
+  small change if it does not.
+- **Quotas and metering.** Billing by storage, requests, or seats can be derived from
+  events and the stores' sizes, but who counts, and whether the server must refuse over
+  quota, is the product's decision to bring.
+- **Does the daemon refresh tokens?** A short-lived token that expires during a long
+  `gw` session needs a refresh path in `gw` or the daemon. The device flow gives a
+  refresh token; where it is kept is undecided.

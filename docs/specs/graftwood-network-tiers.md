@@ -5,7 +5,8 @@
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#uniform-rpcs-and-strict-tiering)
 - **Related:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md),
-  [`graftwood-api.md`](graftwood-api.md)
+  [`graftwood-api.md`](graftwood-api.md),
+  [`graftwood-hosting.md`](graftwood-hosting.md) (a draft; identity and access)
 - **Phase:** 10 of the [delivery
   phases](graftwood-architecture.md#delivery-phases)
 
@@ -69,8 +70,8 @@ socket is.
 - **Server-side TLS termination.** This phase adds TLS to the clients. A server
   and a cache terminate TLS behind a reverse proxy or a load balancer, which
   every deployment of one already has; see [Transport](#transport).
-- **Authentication.** Who may call is the question of the hosting spec, a draft
-  that is not part of this phase. Nothing here depends on an answer, and
+- **Authentication.** Who may call is the question of the
+  [hosting spec](graftwood-hosting.md), a draft that is not part of this phase. Nothing here depends on an answer, and
   nothing here prevents one.
 - **Multiple repositories in one server or cache.** One process serves one
   repository, as today.

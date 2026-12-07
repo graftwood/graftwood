@@ -12,6 +12,7 @@
 | [Graftwood git export](graftwood-git-export.md) | Implemented |
 | [Graftwood agent skill](graftwood-agent-skill.md) | Implemented |
 | [Graftwood packages](graftwood-packaging.md) | Implemented |
+| [Graftwood hosting](graftwood-hosting.md) | Draft |
 | [Graftwood network tiers](graftwood-network-tiers.md) | Draft |
 
 Specifications define what the system must do before implementation details
