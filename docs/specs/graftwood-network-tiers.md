@@ -57,7 +57,7 @@ socket is.
 - Make the server shed load with `Unavailable` instead of queueing without
   bound.
 - Let the server and the cache listen on a Unix socket as well as TCP.
-- Let a person set the upstream once, as a named remote, the way `git remote
+- Let a person set the upstream once, as the one remote, the way `git remote
   add origin` does, and never name it again.
 - Keep the topology invisible to a client: nothing a client does changes
   because a cache exists.
@@ -242,64 +242,61 @@ and commands inside it use that. Everything else needs `--server` or
 A server that moves cannot be changed without a new clone. This section makes
 the upstream something you set once.
 
-**Remotes.** A remote is a name and a URL. `origin` is the one that matters.
+**One remote.** A Graftwood repository has one authority, so there is one
+remote and it has no name: a URL.
 
 ```sh
-gw remote add origin https://graftwood.example.com/acme
-gw remote set-url origin https://graftwood.example.com/acme-new
-gw remote remove NAME
-gw remote            # lists them, one `NAME URL` line each
+gw remote                 # prints the URL, or says none is set
+gw remote set URL         # sets it, or replaces it
+gw remote check           # asks the server for its version and protocol
 ```
 
-- `gw remote add` fails if the name exists, and `set-url` fails if it does not,
-  as git's do. A URL that carries a user name or password is refused, so a secret
-  never lands in a config file; how a client proves who it is belongs to the
-  hosting spec.
-- `gw remote add` and `set-url` do not contact the server. `gw remote check
-  [NAME]` does, and prints the server's version and protocol, as `gw version`
-  does today.
+- `gw remote set` does not contact the server; `gw remote check` does, and
+  prints what `gw version` does today.
+- A URL that carries a user name or password is refused, so a secret never lands
+  in a config file. How a client proves who it is belongs to the hosting spec.
 
-**Where they live, and which wins.** A remote is stored where it is set.
+**Where it lives, and which wins.** The remote is stored where it is set.
 
 | Scope | File | Set with |
 | --- | --- | --- |
-| a working copy | `.gw/config` | `gw remote add` run inside it |
-| the user | `$XDG_CONFIG_HOME/graftwood/config`, or `~/.config/graftwood/config` | `gw remote add --user` |
+| a working copy | `.gw/config` | `gw remote set` run inside it |
+| the user | `$XDG_CONFIG_HOME/graftwood/config`, or `~/.config/graftwood/config` | `gw remote set --user` |
 
 `gw` resolves the server for a command in this order, and the first that is set
 wins:
 
-1. `--server URL`, which may also be a remote's name;
+1. `--server URL`;
 2. `GRAFTWOOD_SERVER`;
-3. the working copy's `origin`, for a command run inside one;
-4. the user's `origin`;
+3. the working copy's remote, for a command run inside one;
+4. the user's remote;
 5. `http://127.0.0.1:7878`, as today.
 
-A command inside a working copy that finds no `origin` in `.gw/config` reads the
+A command inside a working copy that finds no remote in `.gw/config` reads the
 server recorded in `.gw/state`, so every working copy made before this phase
 keeps working, and the first command that writes the working copy's state also
-writes the `origin` to `.gw/config`. `.gw/config` is never rewritten by a
-command other than `gw remote`.
+writes the remote to `.gw/config`. `.gw/config` is never rewritten by a command
+other than `gw remote`.
 
 **Cloning.** `gw clone` records the server it cloned from as the working copy's
-`origin`, and accepts one as an argument:
+remote, and accepts one as an argument:
 
 ```sh
-gw clone https://graftwood.example.com/acme ./acme   # records origin
-gw clone ./acme                                      # uses the user's origin
+gw clone https://graftwood.example.com/acme ./acme   # records the remote
+gw clone ./acme                                      # uses the user's remote
 ```
 
-A person who has set the user's `origin` once types neither `--server` nor the
+A person who has set the user's remote once types neither `--server` nor the
 URL again.
 
-**The daemon and the cache follow the same rule.** `--upstream` is a URL or a
-remote's name, and with neither it, `GRAFTWOOD_SERVER`, nor a value in a config
-file, the daemon uses the user's `origin`. A daemon and a `gw` run by one person
-therefore share one setting. The daemon reads the user's config only, never a
-working copy's, since one daemon serves many. A cache takes `--upstream` only, as
-a cache is a regional service, not a user's.
+**The daemon and the cache.** The daemon's `--upstream` is a URL, and with
+neither it, `GRAFTWOOD_SERVER`, nor a value in a config file, the daemon uses
+the user's remote. A daemon and a `gw` run by one person therefore share one
+setting. The daemon reads the user's config only, never a working copy's, since
+one daemon serves many. A cache takes `--upstream` only, as a cache is a
+regional service, not a user's.
 
-**Moving a server.** `gw remote set-url` changes the working copy's `origin` and
+**Moving a server.** `gw remote set` in a working copy changes its remote and
 nothing else; the changesets and objects are content-addressed and the same
 wherever they are served. A working copy whose server now answers a
 *different* repository is caught by the first command that talks to it: the
@@ -350,14 +347,14 @@ answers `IncompatibleProtocol` itself only for a version it cannot serve.
 - `gw` through a daemon whose upstream is a cache goes through that daemon, not
   around it, and a daemon whose origin is another server is skipped.
 - `gw` with an old daemon, with no `origin`, behaves as it does today.
-- After `gw remote add --user origin URL`, `gw log`, `gw clone`, and a daemon
+- After `gw remote set --user URL`, `gw log`, `gw clone`, and a daemon
   started with no `--upstream` all use `URL` with no other setting.
-- `gw remote set-url` in a working copy moves it to a new server that holds the
+- `gw remote set` in a working copy moves it to a new server that holds the
   same history, and `gw commit` then lands there. Moving it to a server with a
   different history stops with an error naming both URLs, and changes nothing.
 - A working copy made before this phase, with a server only in `.gw/state`, keeps
-  working, and gains an `origin` in `.gw/config` on its next state write.
-- `gw remote add` with a URL carrying a password fails and writes nothing, and
+  working, and gains a remote in `.gw/config` on its next state write.
+- `gw remote set` with a URL carrying a password fails and writes nothing, and
   the precedence order above is pinned by a test for each pair of neighbours.
 - A cache at its `--upstream-concurrency` bound answers `Unavailable`, and the
   daemon retries the cache, never the server.
@@ -399,11 +396,6 @@ answers `IncompatibleProtocol` itself only for a version it cannot serve.
 - **Cache warming.** A fresh cache is cold, as a fresh daemon was before the
   snapshot boot. Whether the cache boots from a snapshot like the daemon's, or
   from the daemons below it, is deferred until the cold-start cost is measured.
-- **More than one remote.** A graftwood repository has one authority, so
-  `origin` is the only remote anything uses in this phase. Named remotes are
-  there so a second one (a read-only mirror, say) has a place later. If that
-  never comes, a single `gw server set URL` is simpler; the name costs one
-  word.
 - **Whether the server's bounds are per route class.** One bound is simplest.
   Separate bounds for reads and writes protect `Land` from a clone burst better,
   at the cost of two numbers to tune.
