@@ -337,9 +337,14 @@ The decisions above held except for these:
 - **`publish-crates` failed: `CARGO_REGISTRY_TOKEN` is not set** in the repository's
   secrets, so crates.io has none of v0.2.2 yet. Add the secret and run the Release workflow
   with `bump: current`, which resumes from the tag and skips what is published.
-- **Not done:** the `systemctl` and `launchctl` commands (they need a systemd machine and a
-  login session), and running the amd64 packages on amd64 hardware outside CI (CI checked
-  them on amd64 runners).
+- **The systemd commands were run** in a Debian container with systemd as PID 1, from the
+  released `.deb` files: `systemctl enable --now graftwood-server` started the server as a
+  dynamic user with its data in `/var/lib/graftwood` and it answered `/v1/version` with 0.2.2;
+  `systemctl --user enable --now graftwood-daemon` started the daemon and created its socket.
+- **Not done:** the `launchctl` commands (they load a LaunchAgent into a real login session,
+  which is left to a person: copy the plist from `share/graftwood/launchd/`, `launchctl
+  bootstrap gui/$(id -u) <file>`, then `launchctl bootout`), and the amd64 packages on amd64
+  hardware outside CI (CI checked them on amd64 runners).
 
 ## Verification
 
