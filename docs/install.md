@@ -8,8 +8,9 @@ Linux (amd64 and arm64) and macOS (Apple silicon), with `SHA256SUMS` and a build
 attestation for each file. In the commands below, `VERSION` is a release's version,
 such as `0.3.0`, without the `v`.
 
-If you have a Rust toolchain, `cargo install graftwood` installs only `gw`; the
-packages are how you get the server and the daemon without building them.
+If you have a Rust toolchain, `cargo install --git https://github.com/graftwood/graftwood
+graftwood` builds only `gw`; the packages are how you get the server and the daemon
+without building them. Nothing is published to crates.io yet.
 
 ## Which package
 

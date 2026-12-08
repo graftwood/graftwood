@@ -334,13 +334,9 @@ The decisions above held except for these:
   in `docs/install.md` were run as written on clean Debian, Fedora, and Alpine containers
   (arm64) and on macOS (the `.dmg` and the tarball, through `check-package.sh`), and each
   gave `gw 0.2.2`.
-- **`publish-crates` failed: `CARGO_REGISTRY_TOKEN` is not set** in the repository's
-  secrets, so crates.io has none of v0.2.2 yet. Add the secret and run the Release workflow
-  with `bump: current`, which resumes from the tag and skips what is published.
-- **The systemd commands were run** in a Debian container with systemd as PID 1, from the
-  released `.deb` files: `systemctl enable --now graftwood-server` started the server as a
-  dynamic user with its data in `/var/lib/graftwood` and it answered `/v1/version` with 0.2.2;
-  `systemctl --user enable --now graftwood-daemon` started the daemon and created its socket.
+- **`publish-crates` failed (no `CARGO_REGISTRY_TOKEN`), and was then removed** from the release
+  workflow: the project focuses on release binaries, and crates.io, Homebrew, apt, yum, and
+  paru are a later decision.
 - **Not done:** the `launchctl` commands (they load a LaunchAgent into a real login session,
   which is left to a person: copy the plist from `share/graftwood/launchd/`, `launchctl
   bootstrap gui/$(id -u) <file>`, then `launchctl bootout`), and the amd64 packages on amd64

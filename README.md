@@ -146,9 +146,9 @@ See [`crates/graftwood-server`](crates/graftwood-server/README.md) and
 Install a release with the packages on the
 [releases page](https://github.com/graftwood/graftwood/releases) (`.deb`, `.rpm`,
 `.dmg`, and tarballs for Linux and macOS, with the server and the daemon; Windows runs
-the Linux package under WSL), as [`docs/install.md`](docs/install.md) says, or install
-only the client from crates.io with `cargo install graftwood`, which provides the
-`gw` binary.
+the Linux package under WSL), as [`docs/install.md`](docs/install.md) says, or build
+the client from source with `cargo install --git https://github.com/graftwood/graftwood
+graftwood`, which provides the `gw` binary. (Nothing is published to crates.io yet.)
 
 ## For agents
 
@@ -190,9 +190,8 @@ cargo install cargo-llvm-cov         # once
 
 Run the **Release** workflow from the Actions tab and pick a `patch`, `minor`,
 or `major` bump. The workflow re-validates the workspace, bumps the shared
-`[workspace.package]` version, tags it, publishes `graftwood-proto`,
-`graftwood-core`, and `graftwood` to crates.io (using the
-`CARGO_REGISTRY_TOKEN` secret), and creates a GitHub release. Do not edit the
+`[workspace.package]` version, tags it, builds and checks the packages, and creates a GitHub release with them
+attached. It does not publish to crates.io yet. Do not edit the
 version in the root `Cargo.toml` by hand.
 
 ## Contributing
