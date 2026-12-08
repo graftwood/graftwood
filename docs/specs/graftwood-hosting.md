@@ -66,6 +66,11 @@ A product built on this has three needs the system cannot meet:
 - **A git server, and changes to `gw git`.** Export already lets a hosted repository
   be mirrored to any git host.
 - **Choosing a transport framing**, which remains the architecture spec's question.
+- **SSH as a transport.** An `ssh://` remote, with the server run behind `sshd`,
+  is deferred. It needs a stdio mode in the server, and the daemon and the cache
+  are built around HTTP, so it would either skip the daemon's object store or make
+  the daemon dial SSH. SSH keys are supported as a way to log in; see
+  [Logging in with an SSH key](#logging-in-with-an-ssh-key).
 
 ## Proposed behavior
 
@@ -118,6 +123,89 @@ the origin (scheme, host, port) of the gateway that issued it and sent only to t
 origin, so a working copy whose remote is changed, or copied from elsewhere, cannot
 make `gw` send a token to a host it was not issued for. An agent is given a narrowly
 scoped, short-lived token by whoever launches it.
+
+### Logging in with an SSH key
+
+A person who has an SSH key for a git host should not need a password or a token
+pasted into a terminal. A key is a way to get the token above, not another kind of
+credential: the product checks a signature and issues the usual short-lived, scoped
+token, and everything after that is as described. The server never sees a key.
+
+**Registered keys.** A person registers public keys with the product, as with a git
+host. A public key belongs to exactly one owner at a time.
+
+| Kind | Belongs to | Reaches | Default scopes |
+| --- | --- | --- | --- |
+| user key | a user | whatever that user may | what the login asks for, up to the user's grants |
+| deploy key | one repository | that repository only | `read`; `write` only if given when registered |
+
+A deploy key is for a machine that has no user, such as a CI job, and acts as a
+`service` principal. Accepted key types are Ed25519, ECDSA, the `sk-` security-key
+types, and RSA of at least 3072 bits. DSA is refused at registration.
+
+**The login.** `gw login --ssh` runs a challenge and a signature, between `gw` and
+the product's gateway.
+
+1. `gw` names the public key it will use, taken from `ssh-agent` or a `.pub` file,
+   and asks for a challenge. The gateway answers with a random nonce, valid for
+   one use and sixty seconds, measured by the gateway's clock alone, and its own
+   origin as the audience. It answers the same way for any key, registered or not.
+2. `gw` has the key sign a message made of the nonce, the audience, the key's
+   fingerprint, and the scopes and repositories it asks for, in the OpenSSH signature format with a
+   fixed namespace, `graftwood-login`. The namespace means a signature made for
+   anything else, such as a git commit, can never be used here, and the reverse.
+3. `gw` sends the signature. The gateway verifies it against the registered key,
+   checks the nonce, the audience, and the clock, and issues a token for the
+   requested scopes **intersected with what the key's owner may do**, valid for an
+   hour by default and shorter for a deploy key. The token records the key that
+   earned it.
+
+`gw` never reads a private key. It asks for the signature from `ssh-agent`, which
+also covers a passphrase and a hardware key, or from `ssh-keygen -Y sign`. Which
+of the two is a decision for the plan.
+
+**Rules the gateway keeps**
+
+- A nonce is accepted once. A replayed signature, or one made for another audience
+  or after the sixty seconds, is refused.
+- An unregistered key and a bad signature get the same answer, in the same time, so
+  a login cannot be used to find out which keys are registered. That starts at the
+  challenge, which is issued for any key, since an answer that differed there would
+  reveal the same thing.
+- RSA signatures must be `rsa-sha2-256` or `rsa-sha2-512`; the SHA-1 `ssh-rsa`
+  signature is refused.
+- A token a key earns carries `read`, `write`, and `land:` on refs that are not
+  protected, within the owner's grants. It never carries `admin`, `events`, or
+  `land:` on a protected ref, and a deploy key is no exception: a key that could
+  land on `main` would bypass the review gate. The product's own `service`
+  credentials are not obtained by a key login.
+- A security-key signature must carry the user-presence flag. A key registered as
+  requiring verification must carry that flag too.
+- Failed logins and challenge requests are rate limited by key and by source
+  address, and the outstanding challenges are capped per source, so unauthenticated
+  requests cannot make the gateway hold state without limit.
+- `gw login` refuses a gateway that is not `https://`, unless it is on loopback.
+- Deleting a key stops new logins at once and revokes every token the key earned,
+  since each token records its key. A token already issued otherwise lasts until it
+  expires, as any token does. Revoking tokens needs the gateway to check each token
+  as it is used, or to consult a revocation list; if the token-format question below
+  is answered with signed tokens and no list, deleting a key stops new logins and
+  nothing else until the tokens expire.
+
+**Re-login.** A token that expires is renewed by logging in again, which an agent
+that holds the key does without a prompt. A key that needs a touch prompts every
+time. That settles the refresh question below for SSH logins: there is no refresh
+token to store, only the key.
+
+**CI.** A deploy key on a runner is a secret on disk, so a CI platform that can
+issue short-lived tokens of its own should do that instead. For one that cannot,
+`gw login --ssh --identity FILE` signs with a key file through `ssh-keygen`, and
+`gw` still does not read the file.
+
+An agent forwarded to another host lets that host ask for signatures, and so log in
+as the user while it is forwarded. The audience and the nonce stop a signature
+being reused elsewhere, not the forwarded host using it itself. The documentation
+for a hosted deployment says so.
 
 ### What the server checks
 
@@ -275,6 +363,8 @@ when a principal is rate limited, which the client library maps to `Unavailable`
   any other path is `Unauthenticated`, and no request header names a principal that the
   server accepts unverified.
 - **Credentials never reach a log, a URL, an event, or a changeset.**
+- **`gw` never reads a private key.** A login signature comes from `ssh-agent` or
+  `ssh-keygen`, and is bound to one gateway, one nonce, and sixty seconds.
 - **An event exists if and only if its change does.** The change and the event are one
   transaction, so no change is missed by a reader and none is announced that did not
   happen.
@@ -316,6 +406,19 @@ Hosting is accepted when, with a gateway and a server over a real link:
   request, including the lost-race retry, without a poll of any ref;
 - `gw login` obtains a token with no secret on the command line or in `.gw/`, and the
   daemon forwards it;
+- `gw login --ssh` with a key in an agent gets a token whose scopes are the ones asked
+  for within the owner's grants, and a replayed signature, one for another audience, and
+  one after its sixty seconds are each refused;
+- an unregistered key and a bad signature are indistinguishable by answer and by timing;
+- deleting a key refuses its next login and revokes the tokens it earned;
+- a deploy key reaches one repository and cannot exceed the scopes it was given, and
+  no token a key earns carries `admin`, `events`, or `land:` on a protected ref;
+- a challenge for an unregistered key is indistinguishable from one for a
+  registered key, and an `ssh-rsa` (SHA-1) signature is refused;
+- a security-key signature without the user-presence flag is refused, and DSA and RSA
+  under 3072 bits are refused at registration;
+- a test that traces `gw login --ssh` against a test agent shows it opens no
+  private-key file;
 - a cache given a read ticket serves object reads, refuses one that is expired,
   revoked, or for another repository, and is never sent a request carrying a user,
   `write`, or `land:` token, shown by a test that records every request the cache
@@ -372,3 +475,10 @@ Hosting is accepted when, with a gateway and a server over a real link:
   are verified and keyed by a hash, could be open to anyone who has an id. That leaves
   the membership oracle and the cost of serving strangers, and removes a ticket
   exchange. A hosted deployment should not run one open, but a private network might.
+- **The agent protocol or `ssh-keygen`.** Speaking the agent protocol directly means no
+  subprocess and a small implementation. `ssh-keygen -Y sign` is a documented
+  interface that already handles agents, passphrases, and hardware keys, and costs a
+  dependency on the OpenSSH tools being installed. The second is the safer default.
+- **SSH certificates.** A CA-signed user certificate would let an organization log in
+  with its existing SSH CA and no registered keys. It is left out here; the signature
+  check is the same, and trusting a CA is a larger decision.
