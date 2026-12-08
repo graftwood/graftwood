@@ -70,6 +70,14 @@ fn a_unix_socket_is_announced_and_a_taken_address_fails() {
         .next()
         .unwrap()
         .unwrap();
+    // Wait until it is serving, so the signal reaches its handler and the process exits
+    // normally rather than being cut off part way through starting.
+    for _ in 0..100 {
+        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     let _ = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();
