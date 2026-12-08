@@ -121,8 +121,13 @@ mutation that breaks it must fail a test; the PRs list them.
 - [x] 7. The tree-safety rules.
 - [x] 8. Benchmark, packaging, record (the packages are built and checked on a clean system in CI
       on the PR; the release itself is item 9).
-- [ ] 9. A dry-run release of the changed packages. Not done: the release workflow has no
-      dry-run mode and releases from `main`, so it can only be run after the stack merges.
+- [x] 9. The changed packages are built and checked on clean systems. The `packages` workflow
+      builds every kind on the PR and passed on #138 (it starts `graftwood-cache` and clones
+      through it); and on a Mac, `build-package.sh` and `check-package.sh` built and passed the
+      arm64 `.tar.gz` and `.dmg` with `graftwood-cache` in them.
+- [ ] 10. The release workflow's own steps (tag, attach, attest) with the new binary. Not done:
+      the workflow has no dry-run mode and releases from `main`, so this is the first release
+      after the stack merges; check `SHA256SUMS` and one attestation then.
 
 ## What changed in the build
 
