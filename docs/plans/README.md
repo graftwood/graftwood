@@ -46,3 +46,6 @@ into the plan.
 - [`graftwood-packaging.md`](graftwood-packaging.md) — `.deb`, `.rpm`, `.dmg`, and
   `.tar.gz` packages for Linux and macOS, built, checked on a clean system, and
   attached to each release with checksums and attestations.
+- [`graftwood-network-tiers.md`](graftwood-network-tiers.md) — TLS in the clients,
+  the regional `graftwood-cache`, load shedding in the server, Unix-socket
+  listeners, and the single remote (draft).
