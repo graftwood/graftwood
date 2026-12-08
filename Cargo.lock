@@ -434,6 +434,7 @@ name = "graftwood"
 version = "0.2.2"
 dependencies = [
  "clap",
+ "graftwood-cache",
  "graftwood-core",
  "graftwood-daemon",
  "graftwood-listen",

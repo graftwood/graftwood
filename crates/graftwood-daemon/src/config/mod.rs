@@ -50,6 +50,13 @@ pub struct DaemonConfig {
     #[arg(long, env = "GRAFTWOOD_SERVER", default_value = DEFAULT_UPSTREAM)]
     pub upstream: String,
 
+    /// A regional `graftwood-cache` to send object reads to, instead of the server.
+    /// Every other call, writes and mutable queries included, still goes to the
+    /// server, so the cache never receives a credential that can write. A cache that is
+    /// busy or unreachable is retried, never bypassed.
+    #[arg(long, env = "GRAFTWOOD_CACHE")]
+    pub cache: Option<String>,
+
     /// A PEM file of the certificates to trust for an `https://` upstream, in
     /// place of the built-in roots. Certificates are always verified.
     #[arg(long, env = "GRAFTWOOD_CA_FILE")]
@@ -162,6 +169,7 @@ impl DaemonConfig {
             max_bytes: DEFAULT_MAX_BYTES,
             upstream_concurrency: DEFAULT_UPSTREAM_CONCURRENCY,
             upstream_queue: DEFAULT_UPSTREAM_QUEUE,
+            cache: None,
             ca_file: None,
             allow_insecure_http: false,
             journal_bound: DEFAULT_JOURNAL_BOUND,

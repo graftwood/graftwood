@@ -34,6 +34,9 @@ const MAX_BODY_BYTES: usize = 1 << 30;
 #[derive(Debug)]
 pub(crate) struct Proxy {
     upstream: ServerClient,
+    /// Where object reads go: the regional cache when there is one, the server
+    /// otherwise.
+    object_source: ServerClient,
     instance: String,
     bound: Bound,
     watching: Arc<Registry>,
@@ -44,6 +47,7 @@ impl Proxy {
     /// A proxy to `upstream`, named `instance`, with the given bounds.
     pub(crate) fn new(
         upstream: ServerClient,
+        cache: Option<ServerClient>,
         instance: String,
         concurrency: usize,
         queue: usize,
@@ -51,6 +55,7 @@ impl Proxy {
         objects: Objects,
     ) -> Self {
         Self {
+            object_source: cache.unwrap_or_else(|| upstream.clone()),
             upstream,
             instance,
             bound: Bound::new(concurrency, queue),

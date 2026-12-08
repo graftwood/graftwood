@@ -184,3 +184,7 @@ with `path must be shorter than SUN_LEN`.
 - A request or answer is held whole in memory, as it is on the server (1 GiB
   at most for a request).
 - Unix only.
+
+`--cache URL` (or `GRAFTWOOD_CACHE`) points object reads at a regional `graftwood-cache`; every other call still goes to
+`--upstream`, so the cache never receives a credential that can write. A cache that is busy or unreachable is
+retried, never bypassed. `DaemonInfo.upstream` is still the server.

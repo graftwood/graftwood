@@ -36,6 +36,8 @@ graftwood-server = { workspace = true }
 # The end-to-end test runs `gw` through a real daemon.
 graftwood-daemon = { workspace = true }
 tokio = { workspace = true }
+# The network-tier tests put a cache between daemons and the server.
+graftwood-cache = { workspace = true }
 # The TLS tests make a certificate authority and certificates in the test, and
 # serve them with a small blocking HTTPS responder, so nothing depends on a
 # network or on the clock beyond a fixed past date for an expired certificate.

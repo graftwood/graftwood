@@ -77,11 +77,13 @@ impl Daemon {
             config.journal_bound,
             Duration::from_millis(config.fence_timeout_ms),
         );
+        let tls = graftwood::Tls::new(config.ca_file.clone(), config.allow_insecure_http);
         let proxy = Proxy::new(
-            ServerClient::new(&config.upstream).with_tls(&graftwood::Tls::new(
-                config.ca_file.clone(),
-                config.allow_insecure_http,
-            )),
+            ServerClient::new(&config.upstream).with_tls(&tls),
+            config
+                .cache
+                .as_ref()
+                .map(|cache| ServerClient::new(cache).with_tls(&tls)),
             instance,
             config.upstream_concurrency,
             config.upstream_queue,
