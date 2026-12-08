@@ -53,7 +53,7 @@ async fn run(config: DaemonConfig) -> Result<()> {
     // socket from.
     say(format_args!(
         "graftwood-daemon: forwarding to {}",
-        config.upstream
+        config.upstream()
     ));
     if let (Some(path), Some(loaded)) = (&config.boot_from, daemon.booted()) {
         say(format_args!(

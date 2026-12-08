@@ -67,6 +67,28 @@ pub enum Error {
         /// Why not.
         message: String,
     },
+    /// A remote URL cannot be used: it is not a server address, or it carries a secret.
+    #[error("{url} cannot be the remote: {reason}")]
+    BadRemote {
+        /// The URL.
+        url: String,
+        /// What is wrong with it.
+        reason: String,
+    },
+    /// The working copy's base changeset is not on the server its remote names, which is
+    /// a different repository from the one it was made from. Nothing was written or sent
+    /// but the question.
+    #[error(
+        "{remote} does not hold this working copy's history (its base {base} is unknown there); it was made from {recorded}"
+    )]
+    WrongRepository {
+        /// The server asked now.
+        remote: String,
+        /// The server the working copy was made from.
+        recorded: String,
+        /// The base changeset the server does not know.
+        base: String,
+    },
     /// A rebase, revert, or land conflicts with what the target changed. The
     /// server created nothing and moved nothing; `paths` lists every
     /// conflicting path.

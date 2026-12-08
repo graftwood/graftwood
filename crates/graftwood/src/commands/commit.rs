@@ -36,7 +36,9 @@ pub(crate) struct Committed {
 /// the working copy, and its state are untouched.
 pub(crate) fn commit(link: &Link, root: &Path, author: &str, message: &str) -> Result<Committed> {
     let mut state = workcopy::load(root)?;
-    let client = link.client(&state.server);
+    let remote = crate::remote::working_copy_remote(root).unwrap_or_else(|| state.server.clone());
+    let client = link.client(&remote);
+    crate::remote::confirm_base(&client, &state, &remote)?;
     let observed = observe(&client, root, &mut state)?;
     let found = observed.changes;
     if found.is_empty() {

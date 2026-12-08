@@ -403,7 +403,13 @@ fn a_save_replaces_the_state_whole_and_leaves_no_temporary_file() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(names, ["state"]);
+    let mut names = names;
+    names.sort();
+    assert_eq!(
+        names,
+        ["config", "state"],
+        "the state, and the remote its first save recorded"
+    );
 
     // A save that cannot write its temporary file fails before it touches the
     // state, so the state on disk is the last one saved, byte for byte.

@@ -79,7 +79,7 @@ impl Daemon {
         );
         let tls = graftwood::Tls::new(config.ca_file.clone(), config.allow_insecure_http);
         let proxy = Proxy::new(
-            ServerClient::new(&config.upstream).with_tls(&tls),
+            ServerClient::new(config.upstream()).with_tls(&tls),
             config
                 .cache
                 .as_ref()

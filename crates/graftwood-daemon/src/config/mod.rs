@@ -46,9 +46,11 @@ pub struct DaemonConfig {
     #[arg(long, env = "GRAFTWOOD_DAEMON")]
     pub socket: Option<PathBuf>,
 
-    /// The server to forward to.
-    #[arg(long, env = "GRAFTWOOD_SERVER", default_value = DEFAULT_UPSTREAM)]
-    pub upstream: String,
+    /// The server to forward to. Without it, `GRAFTWOOD_SERVER`, then the remote in the
+    /// user's config (`gw remote set --user`), then the local default. The daemon reads
+    /// the user's config only, never a working copy's, since one daemon serves many.
+    #[arg(long, env = "GRAFTWOOD_SERVER")]
+    pub upstream: Option<String>,
 
     /// A regional `graftwood-cache` to send object reads to, instead of the server.
     /// Every other call, writes and mutable queries included, still goes to the
@@ -149,6 +151,16 @@ fn at_least_one_byte(text: &str) -> Result<u64, String> {
 }
 
 impl DaemonConfig {
+    /// The server this daemon forwards to: `--upstream`, else the user's remote, else
+    /// the local default.
+    #[must_use]
+    pub fn upstream(&self) -> String {
+        self.upstream
+            .clone()
+            .or_else(graftwood::user_remote)
+            .unwrap_or_else(|| DEFAULT_UPSTREAM.to_owned())
+    }
+
     /// Builds a configuration that listens on `socket` and forwards to
     /// `upstream`, with the default bounds.
     ///
@@ -163,7 +175,7 @@ impl DaemonConfig {
     pub fn new(socket: impl Into<PathBuf>, upstream: impl Into<String>) -> Self {
         Self {
             socket: Some(socket.into()),
-            upstream: upstream.into(),
+            upstream: Some(upstream.into()),
             store: None,
             boot_from: None,
             max_bytes: DEFAULT_MAX_BYTES,

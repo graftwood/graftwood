@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use clap::{Parser, Subcommand};
 use graftwood_core::{Change, DiffRequest, LogRequest, PROTOCOL_VERSION, RepoPath};
 
-use crate::{Error, Link, Result, ServerClient, commands, skill};
+use crate::{Error, Link, Result, ServerClient, commands, skill, workcopy};
 
 /// The server `gw` talks to when neither `--server` nor `GRAFTWOOD_SERVER`
 /// is set: a local `graftwood-server` on its default port.
@@ -20,9 +20,10 @@ pub const DEFAULT_SERVER: &str = "http://127.0.0.1:7878";
 #[command(name = "gw", version, about = "The Graftwood command-line client")]
 #[non_exhaustive]
 pub struct Cli {
-    /// Base URL of the Graftwood server.
-    #[arg(long, global = true, env = "GRAFTWOOD_SERVER", default_value = DEFAULT_SERVER)]
-    pub server: String,
+    /// Base URL of the Graftwood server. Without it, the working copy's remote, then
+    /// the user's (see `gw remote`), then `http://127.0.0.1:7878`.
+    #[arg(long, global = true, env = "GRAFTWOOD_SERVER")]
+    pub server: Option<String>,
 
     /// The node daemon's socket. Without it, `gw` looks for the daemon at
     /// `$XDG_RUNTIME_DIR/graftwood/daemon.sock`, or
@@ -64,6 +65,13 @@ impl Cli {
     /// or finds, when it forwards to `server`, and directly otherwise.
     fn client(&self, server: &str) -> ServerClient {
         self.link().client(server)
+    }
+
+    /// The server this command line talks to: `--server` or `GRAFTWOOD_SERVER`, else
+    /// the remote of the working copy it runs in, else the user's, else the local
+    /// default.
+    pub(crate) fn server(&self) -> String {
+        crate::remote::resolve(self.server.as_deref(), Some(Path::new(".")), DEFAULT_SERVER).0
     }
 
     /// Where this command line looks for a daemon.
@@ -151,6 +159,25 @@ pub enum GitCommand {
     },
 }
 
+/// What `gw remote` can do.
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+#[non_exhaustive]
+pub enum RemoteCommand {
+    /// Set the remote, replacing any. It is stored in this working copy's
+    /// `.gw/config`, or in your user config with `--user` (or outside a working copy).
+    /// It does not contact the server, and refuses a URL that carries a user name or
+    /// password.
+    Set {
+        /// The server's URL: `https://...`, `http://...`, or `unix:PATH`.
+        url: String,
+        /// Store it in the user's config instead of this working copy's.
+        #[arg(long)]
+        user: bool,
+    },
+    /// Ask the remote for its version and check that its protocol binds.
+    Check,
+}
+
 /// What `gw skill` can do.
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 #[non_exhaustive]
@@ -183,6 +210,13 @@ pub enum Command {
     Version,
     /// Ask the server for its version and check that its protocol binds.
     ServerInfo,
+    /// Show or set the one remote: the server a working copy, or you, talk to.
+    /// With no subcommand, prints the URL that would be used, or says none is set.
+    Remote {
+        /// What to do.
+        #[command(subcommand)]
+        command: Option<RemoteCommand>,
+    },
     /// Record a directory as the repository's first changeset and create the
     /// ref; the directory becomes a working copy.
     Import {
@@ -248,8 +282,10 @@ pub enum Command {
     /// Fetch a ref's snapshot into a new working copy, or only one directory
     /// of it with `--path`.
     Clone {
-        /// Where to write the working copy; must be absent or empty.
-        dest: PathBuf,
+        /// `DEST`, or `URL DEST` to clone from a server and record it as the working
+        /// copy's remote. `DEST` must be absent or empty.
+        #[arg(required = true, num_args = 1..=2, value_name = "[URL] DEST")]
+        args: Vec<String>,
         /// The ref to clone.
         #[arg(long = "ref", default_value = DEFAULT_REF)]
         ref_name: String,
@@ -333,12 +369,13 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
             .map_err(Error::Output)
         }
         Command::ServerInfo => {
-            let info = cli.client(&cli.server).info()?;
+            let info = cli.client(&cli.server()).info()?;
             let (major, minor) = info.protocol_version;
             writeln!(
                 out,
                 "{}: graftwood-server {} (protocol {major}.{minor})",
-                cli.server, info.server_version
+                cli.server(),
+                info.server_version
             )
             .map_err(Error::Output)
         }
@@ -348,11 +385,12 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
             message,
             author,
         } => {
-            let client = cli.client(&cli.server);
+            let client = cli.client(&cli.server());
             let (info, files) = commands::import(&client, dir, ref_name, author, message)?;
             writeln!(out, "imported {files} files as {} on {ref_name}", info.id)
                 .map_err(Error::Output)
         }
+        Command::Remote { command } => print_remote(cli, command.as_ref(), out),
         Command::Git { command } => print_git(cli, command, out),
         Command::Skill { command } => print_skill(command, out),
         Command::Commit {
@@ -379,43 +417,33 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
         Command::Status { dir, verbose } => print_status(&cli.link(), dir, *verbose, out),
         Command::Update { dir } => print_update(&cli.link(), dir, out),
         Command::Clone {
-            dest,
+            args,
             ref_name,
             path,
-        } => {
-            let sparse = path.as_deref().map(RepoPath::new).transpose()?;
-            let client = cli.client(&cli.server);
-            let (target, files) = commands::clone(&client, ref_name, dest, sparse.as_ref())?;
-            writeln!(
-                out,
-                "cloned {files} files of {target} into {}",
-                dest.display()
-            )
-            .map_err(Error::Output)
-        }
+        } => print_clone(cli, args, ref_name, path.as_deref(), out),
         Command::Log { from, until, path } => {
-            let client = cli.client(&cli.server);
+            let client = cli.client(&cli.server());
             print_log(&client, from, until.as_deref(), path.as_deref(), out)
         }
         Command::Diff { from, to, path } => {
-            print_diff(&cli.client(&cli.server), from, to, path, out)
+            print_diff(&cli.client(&cli.server()), from, to, path, out)
         }
         Command::Rebase { changeset, onto } => {
-            let client = cli.client(&cli.server);
+            let client = cli.client(&cli.server());
             let id = commands::rebase(&client, changeset, onto)?;
             writeln!(out, "{id}").map_err(Error::Output)
         }
         Command::Land {
             changeset,
             ref_name,
-        } => print_land(&cli.client(&cli.server), changeset, ref_name, out),
+        } => print_land(&cli.client(&cli.server()), changeset, ref_name, out),
         Command::Revert {
             changeset,
             ref_name,
             message,
             author,
         } => {
-            let client = cli.client(&cli.server);
+            let client = cli.client(&cli.server());
             let message = message.as_deref();
             print_revert(&client, changeset, ref_name, author, message, out)
         }
@@ -530,6 +558,74 @@ fn print_revert(
     .map_err(Error::Output)
 }
 
+/// Runs `gw clone [URL] DEST`: the server it came from becomes the working copy's remote.
+fn print_clone(
+    cli: &Cli,
+    args: &[String],
+    ref_name: &str,
+    path: Option<&str>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let sparse = path.map(RepoPath::new).transpose()?;
+    let dest = PathBuf::from(args.last().map_or("", String::as_str));
+    let source = match args {
+        [url, _] => {
+            crate::remote::validate(url)?;
+            url.clone()
+        }
+        _ => cli.server(),
+    };
+    let client = cli.client(&source);
+    let (target, files) = commands::clone(&client, ref_name, &dest, sparse.as_ref())?;
+    crate::remote::write(&crate::remote::working_copy_config(&dest), &source)?;
+    writeln!(
+        out,
+        "cloned {files} files of {target} into {}",
+        dest.display()
+    )
+    .map_err(Error::Output)
+}
+
+/// Runs `gw remote`.
+fn print_remote(cli: &Cli, command: Option<&RemoteCommand>, out: &mut impl Write) -> Result<()> {
+    let here = Path::new(".");
+    match command {
+        None => {
+            let (url, source) =
+                crate::remote::resolve(cli.server.as_deref(), Some(here), DEFAULT_SERVER);
+            match source {
+                crate::remote::Source::Default => {
+                    writeln!(out, "no remote is set (the default is {url})")
+                }
+                _ => writeln!(out, "{url}"),
+            }
+        }
+        Some(RemoteCommand::Set { url, user }) => {
+            let path = if *user || !workcopy::is_working_copy(here) {
+                crate::remote::user_config().ok_or_else(|| Error::BadRemote {
+                    url: url.clone(),
+                    reason: "there is no home directory to keep the user's config in".to_owned(),
+                })?
+            } else {
+                crate::remote::working_copy_config(here)
+            };
+            crate::remote::write(&path, url)?;
+            writeln!(out, "remote set to {url} in {}", path.display())
+        }
+        Some(RemoteCommand::Check) => {
+            let server = cli.server();
+            let info = cli.client(&server).info()?;
+            let (major, minor) = info.protocol_version;
+            writeln!(
+                out,
+                "{server}: graftwood-server {} (protocol {major}.{minor})",
+                info.server_version
+            )
+        }
+    }
+    .map_err(Error::Output)
+}
+
 /// Runs `gw skill` and prints what it did.
 fn print_skill(command: &SkillCommand, out: &mut impl Write) -> Result<()> {
     match command {
@@ -554,7 +650,7 @@ fn print_skill(command: &SkillCommand, out: &mut impl Write) -> Result<()> {
 
 /// Runs `gw git` and prints its summary.
 fn print_git(cli: &Cli, command: &GitCommand, out: &mut impl Write) -> Result<()> {
-    let client = cli.client(&cli.server);
+    let client = cli.client(&cli.server());
     match command {
         GitCommand::Import {
             repo,

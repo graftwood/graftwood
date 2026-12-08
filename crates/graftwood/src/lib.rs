@@ -47,6 +47,7 @@ mod commands;
 mod error;
 mod git;
 mod link;
+mod remote;
 mod skill;
 #[cfg(test)]
 mod test_support;
@@ -57,3 +58,4 @@ pub use client::{Forwarded, ServerClient, Tls};
 pub use error::{Error, Result};
 pub use graftwood_listen::{Untrusted, check_socket_directory, default_socket_path};
 pub use link::Link;
+pub use remote::user_remote;

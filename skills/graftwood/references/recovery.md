@@ -22,6 +22,8 @@ recovery, and `gw` has no command to drop a local change to one path, so read
 | `corrupt working-copy state` (`BadState`) | `.gw/state` is damaged | the fresh-clone recipe; never repair `.gw/` by hand |
 | `… is plain http to a host that is not this machine…` (`InsecureUrl`) | the server URL is `http://` and not this machine, so it would cross a network unencrypted | use the server's `https://` URL; pass `--allow-insecure-http` only if the person who set up the server says the network is trusted |
 | `cannot use CA file…` (`BadCaFile`) | `--ca-file` or `GRAFTWOOD_CA_FILE` names a file that is missing or holds no certificate | fix the path; do not turn verification off, there is no such option |
+| `… cannot be the remote…` (`BadRemote`) | `gw remote set` or `gw clone URL` was given something that is not an `http://`, `https://`, or `unix:` address, or a URL with a user name or password | give the server's plain URL; credentials never go in it |
+| `… does not hold this working copy's history…` (`WrongRepository`) | the working copy's remote now names a different repository than the one it was made from; nothing was sent but the question | `gw remote` to see where it points, and `gw remote set` the right URL, or clone again from the right server |
 | `server speaks protocol…` (`IncompatibleProtocol`) | this `gw` is too old or too new for the server | install a matching `gw`; nothing in the repository is wrong |
 | `answered 404 NotFound` (`NotFound`) | the ref, changeset, or path does not exist | check the name with `gw log` |
 

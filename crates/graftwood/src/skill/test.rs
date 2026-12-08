@@ -701,6 +701,8 @@ mod truth {
         "NothingToCommit",
         "InsecureUrl",
         "BadCaFile",
+        "BadRemote",
+        "WrongRepository",
     ];
 
     /// Which name an error is taught under, or `None` when no command in the
@@ -720,6 +722,8 @@ mod truth {
             Error::NothingToCommit => Some("NothingToCommit"),
             Error::InsecureUrl { .. } => Some("InsecureUrl"),
             Error::BadCaFile { .. } => Some("BadCaFile"),
+            Error::BadRemote { .. } => Some("BadRemote"),
+            Error::WrongRepository { .. } => Some("WrongRepository"),
             // Reported as the server's code, in the table by its own name.
             // The server's own code, taught by its name in the table; rebase,
             // revert, and land (`MergeConflict`), which are not in the loop;
