@@ -67,11 +67,10 @@ availability, and, once the hosting spec lands, callers' credentials.
 **Accepted for now, with the reason**
 
 - **Anyone who can reach a tier can learn whether it holds an object.** A hit or
-  miss on `HasObjects` or `GetObjects` confirms whether a file with a known hash
+  miss on `GetObjects` confirms whether a file with a known hash
   is in the repository. Read access control is deferred, and this is the same
   exposure the server has.
-- **A cache sees object requests.** It is only sent `GetObjects` and
-  `HasObjects`, so a compromised one sees which objects are wanted and the
+- **A cache sees object requests.** It is only sent `GetObjects`, so a compromised one sees which objects are wanted and the
   contents it serves, which it could read anyway. It is never sent a token that
   can write or land; the hosting spec gives it a narrow, short-lived read
   credential instead.
