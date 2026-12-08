@@ -126,8 +126,8 @@ that started it, or opened a port, would be a hazard. Neither does either.
 
 ### Building
 
-The release workflow gains a `packages` job, before `publish-crates` and
-`github-release` (they wait for it, because crates.io cannot be unpublished), that runs a matrix, one runner per target:
+The release workflow gains a `packages` job, before `github-release`
+(which waits for it, so a failed leg stops the release), that runs a matrix, one runner per target:
 
 | Target | Runner |
 | --- | --- |
@@ -285,7 +285,7 @@ Where the build settled what the draft left open. The
 [plan](../plans/graftwood-packaging.md) has the reasoning.
 
 - **The release is gated on the packages.** `packages` runs after `prepare`, and
-  `publish-crates` and `github-release` wait for it; an `attach` job, after the release
+  `github-release` waits for it; an `attach` job, after the release
   exists, writes `SHA256SUMS`, attests each file, and uploads them with `--clobber`.
 - **One script builds, one checks.** `.github/scripts/build-package.sh TARGET` and
   `check-package.sh PACKAGE...` are what the release and the pull-request workflow
@@ -311,3 +311,7 @@ Where the build settled what the draft left open. The
   set it. Signing and notarizing needs an Apple Developer ID. A maintainer is looking
   into getting one; until the project has it, the packages are unsigned and the README
   documents `xattr -d com.apple.quarantine`.
+
+- **No crates.io publish.** The `publish-crates` job was removed from the release workflow after
+  v0.2.2: the project focuses on release binaries, and distribution through package managers
+  (Homebrew, apt, yum, paru) and crates.io is a later decision.

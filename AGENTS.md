@@ -280,7 +280,7 @@ re-runs the full validation suite, computes the next version, updates
 the root `[workspace.package]` version and `Cargo.lock`, commits and tags
 `vX.Y.Z`, pushes, and creates a GitHub release. The same workflow builds and checks the packages (`.deb`, `.rpm`, `.dmg`, tarballs) on
 native runners before anything is published, attaches them with `SHA256SUMS` and
-attestations, and `publish-crates` and `github-release` wait for it. Build one locally with
+attestations, and `github-release` waits for it. It does not publish to crates.io. Build one locally with
 `.github/scripts/build-package.sh`.
 
 Consequently:
