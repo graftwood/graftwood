@@ -35,7 +35,7 @@ use graftwood_core::{NewObject, ObjectId, ObjectKind, ObjectStore, decode_frames
 
 /// Why an object could not be had from the server.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Failure {
+pub enum Failure {
     /// The server answered with an error, which is passed back unchanged.
     Upstream(Forwarded),
     /// The server could not be reached.
@@ -51,11 +51,11 @@ pub(crate) enum Failure {
 }
 
 /// What a request for one object came to.
-pub(crate) type Outcome = Result<Arc<[u8]>, Arc<Failure>>;
+pub type Outcome = Result<Arc<[u8]>, Arc<Failure>>;
 
 /// One object being fetched, and whoever is waiting for it.
 #[derive(Debug, Default)]
-pub(crate) struct Flight {
+pub struct Flight {
     outcome: Mutex<Option<Outcome>>,
     done: Condvar,
 }
@@ -82,20 +82,20 @@ impl Flight {
 
 /// The node's objects.
 #[derive(Debug)]
-pub(crate) struct Objects {
+pub struct Objects {
     store: Box<dyn ObjectStore>,
     flights: Mutex<HashMap<ObjectId, Arc<Flight>>>,
 }
 
 /// What a request for some objects found.
 #[derive(Debug)]
-pub(crate) struct Plan {
+pub struct Plan {
     /// The objects the store held.
-    pub(crate) found: HashMap<ObjectId, Arc<[u8]>>,
+    pub found: HashMap<ObjectId, Arc<[u8]>>,
     /// The objects this request must fetch, if there are any.
-    pub(crate) lead: Option<Lead>,
+    pub lead: Option<Lead>,
     /// The objects another request is already fetching.
-    pub(crate) follow: Vec<(ObjectId, Arc<Flight>)>,
+    pub follow: Vec<(ObjectId, Arc<Flight>)>,
 }
 
 /// The right to fetch some objects, and the duty to answer for them.
@@ -103,14 +103,14 @@ pub(crate) struct Plan {
 /// Dropping a `Lead` without filling it fails every object it still owes, so
 /// nobody waits for a fetch that will never happen.
 #[derive(Debug)]
-pub(crate) struct Lead {
+pub struct Lead {
     objects: Arc<Objects>,
     owed: Vec<(ObjectId, Arc<Flight>)>,
 }
 
 impl Objects {
     /// A node store over `store`.
-    pub(crate) fn new(store: impl ObjectStore + 'static) -> Self {
+    pub fn new(store: impl ObjectStore + 'static) -> Self {
         Self {
             store: Box::new(store),
             flights: Mutex::new(HashMap::new()),
@@ -119,7 +119,7 @@ impl Objects {
 
     /// Sorts `ids` into what the store holds, what this request must fetch,
     /// and what another request is fetching.
-    pub(crate) fn lookup(self: &Arc<Self>, ids: &[ObjectId]) -> Plan {
+    pub fn lookup(self: &Arc<Self>, ids: &[ObjectId]) -> Plan {
         let mut seen = HashSet::new();
         let unique: Vec<ObjectId> = ids.iter().copied().filter(|id| seen.insert(*id)).collect();
         let mut found = HashMap::new();
@@ -163,7 +163,7 @@ impl Objects {
     /// Stores the blobs of an upload the server accepted. A frame that is not
     /// the blob it claims to be is skipped, and a store that cannot write is
     /// not an error: this is only a cache.
-    pub(crate) fn remember_blobs(&self, frames: &[u8]) {
+    pub fn remember_blobs(&self, frames: &[u8]) {
         let Ok(frames) = decode_frames(frames) else {
             return;
         };
@@ -185,17 +185,16 @@ impl Objects {
 
 impl Lead {
     /// The objects to fetch from the server.
-    pub(crate) fn ids(&self) -> Vec<ObjectId> {
+    #[must_use]
+    pub fn ids(&self) -> Vec<ObjectId> {
         self.owed.iter().map(|(id, _)| *id).collect()
     }
 
     /// Takes the server's answer to a fetch of [`Lead::ids`]: checks each
     /// object against its id, stores the ones that pass, answers everyone
     /// waiting, and returns what each of these objects came to.
-    pub(crate) fn fill(
-        mut self,
-        fetched: Result<Forwarded, Failure>,
-    ) -> HashMap<ObjectId, Outcome> {
+    #[must_use]
+    pub fn fill(mut self, fetched: Result<Forwarded, Failure>) -> HashMap<ObjectId, Outcome> {
         let owed = std::mem::take(&mut self.owed);
         let objects = Arc::clone(&self.objects);
         let mut outcomes: HashMap<ObjectId, Outcome> = HashMap::new();
@@ -285,7 +284,7 @@ impl Objects {
 
 /// Waits for the objects other requests are fetching, and returns what each
 /// came to. Call it only after finishing your own fetch.
-pub(crate) fn wait_for(follow: &[(ObjectId, Arc<Flight>)]) -> HashMap<ObjectId, Outcome> {
+pub fn wait_for(follow: &[(ObjectId, Arc<Flight>)]) -> HashMap<ObjectId, Outcome> {
     follow
         .iter()
         .map(|(id, flight)| (*id, flight.wait()))

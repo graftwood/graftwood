@@ -45,14 +45,12 @@
 #[cfg(not(unix))]
 compile_error!("graftwood-daemon listens on a Unix domain socket and needs a Unix platform");
 
-mod bound;
 mod config;
 mod daemon;
 #[cfg(test)]
 mod equivalence;
 mod error;
 mod generations;
-mod objects;
 mod proxy;
 mod snapshot;
 mod socket;

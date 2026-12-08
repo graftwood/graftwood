@@ -13,7 +13,7 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 
 /// How many requests may be upstream, and how many may wait to be.
 #[derive(Debug)]
-pub(crate) struct Bound {
+pub struct Bound {
     slots: Semaphore,
     waiting: AtomicUsize,
     queue: usize,
@@ -22,7 +22,8 @@ pub(crate) struct Bound {
 impl Bound {
     /// A bound that lets `concurrency` requests through and queues up to
     /// `queue` more.
-    pub(crate) fn new(concurrency: usize, queue: usize) -> Self {
+    #[must_use]
+    pub fn new(concurrency: usize, queue: usize) -> Self {
         Self {
             slots: Semaphore::new(concurrency),
             waiting: AtomicUsize::new(0),
@@ -33,7 +34,7 @@ impl Bound {
     /// Takes a slot: at once if one is free, after waiting if the queue has
     /// room, and not at all if it is full. The slot is given back when the
     /// returned permit is dropped.
-    pub(crate) async fn admit(&self) -> Option<SemaphorePermit<'_>> {
+    pub async fn admit(&self) -> Option<SemaphorePermit<'_>> {
         if let Ok(permit) = self.slots.try_acquire() {
             return Some(permit);
         }
@@ -49,7 +50,7 @@ impl Bound {
 
     /// How many requests are waiting for a slot.
     #[cfg(test)]
-    pub(crate) fn waiting(&self) -> usize {
+    pub fn waiting(&self) -> usize {
         self.waiting.load(Ordering::Acquire)
     }
 }

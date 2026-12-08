@@ -7,10 +7,9 @@ use axum::http::{StatusCode, header};
 use graftwood::Forwarded;
 use graftwood_core::ErrorBody;
 
-use super::fetch::failed;
 use super::{answer, unavailable};
-use crate::objects::Failure;
 use graftwood_core::{ObjectId, ObjectKind, object_id};
+use graftwood_tier::{Failure, failed};
 
 #[tokio::test]
 async fn an_upstream_answer_keeps_its_status_content_type_and_body() {
