@@ -19,3 +19,14 @@ async fn a_connection_from_this_user_is_trusted() {
     assert!(is_same_user(&client).unwrap());
     assert!(current_user().is_some());
 }
+
+#[test]
+fn only_the_owners_own_user_is_admitted() {
+    assert!(super::admits(Some(501), 501));
+    assert!(!super::admits(Some(501), 502), "another user");
+    assert!(!super::admits(Some(501), 0), "not even root");
+    assert!(
+        !super::admits(None, 501),
+        "nobody when the owner is unknown"
+    );
+}

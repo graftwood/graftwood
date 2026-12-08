@@ -22,7 +22,13 @@ pub fn current_user() -> Option<u32> {
 /// that as a refusal, since an unknown peer is not a trusted one.
 pub fn is_same_user(stream: &UnixStream) -> std::io::Result<bool> {
     let peer = stream.peer_cred()?.uid();
-    Ok(current_user() == Some(peer))
+    Ok(admits(current_user(), peer))
+}
+
+/// Whether a peer running as `peer` may connect to a socket owned by `owner`: only the
+/// same user, and nobody when the owner cannot be known.
+fn admits(owner: Option<u32>, peer: u32) -> bool {
+    owner == Some(peer)
 }
 
 #[cfg(test)]
