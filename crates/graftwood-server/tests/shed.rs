@@ -4,7 +4,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-#[expect(dead_code, reason = "this file uses a few of the helpers the durable tests share")]
+#[expect(
+    dead_code,
+    reason = "this file uses a few of the helpers the durable tests share"
+)]
 mod common;
 
 use common::{get_bytes, get_json, post_json, try_start};
