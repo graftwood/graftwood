@@ -436,6 +436,7 @@ dependencies = [
  "clap",
  "graftwood-core",
  "graftwood-daemon",
+ "graftwood-listen",
  "graftwood-server",
  "rcgen",
  "rustls",
@@ -478,6 +479,7 @@ dependencies = [
  "clap",
  "graftwood",
  "graftwood-core",
+ "graftwood-listen",
  "graftwood-server",
  "graftwood-store",
  "notify",
@@ -485,6 +487,14 @@ dependencies = [
  "thiserror",
  "tokio",
  "ureq",
+]
+
+[[package]]
+name = "graftwood-listen"
+version = "0.2.2"
+dependencies = [
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -502,6 +512,7 @@ dependencies = [
  "axum",
  "clap",
  "graftwood-core",
+ "graftwood-listen",
  "graftwood-store",
  "hyper",
  "hyper-util",

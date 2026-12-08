@@ -28,7 +28,7 @@ const SOCKET: &str = "daemon.sock";
 /// # Examples
 ///
 /// ```
-/// # use graftwood::default_socket_path;
+/// # use graftwood_listen::default_socket_path;
 /// if let Some(path) = default_socket_path() {
 ///     assert!(path.ends_with("daemon.sock"));
 /// }
@@ -93,7 +93,7 @@ impl fmt::Display for Untrusted {
 /// # Examples
 ///
 /// ```
-/// # use graftwood::{Untrusted, check_socket_directory};
+/// # use graftwood_listen::{Untrusted, check_socket_directory};
 /// let missing = std::env::temp_dir().join("graftwood-doc-no-such-directory");
 /// assert_eq!(check_socket_directory(&missing), Err(Untrusted::Missing));
 /// ```
@@ -121,7 +121,7 @@ fn check_directory(dir: &Path, uid: Option<u32>) -> Result<(), Untrusted> {
 
 /// The process's effective user id. On Linux `/proc/self` belongs to it,
 /// which costs no process; elsewhere it comes from `id -u`.
-fn user_id() -> Option<u32> {
+pub(crate) fn user_id() -> Option<u32> {
     if let Ok(meta) = fs::metadata("/proc/self") {
         return Some(meta.uid());
     }

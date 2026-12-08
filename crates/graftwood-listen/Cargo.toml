@@ -1,0 +1,22 @@
+[package]
+name = "graftwood-listen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Where Graftwood's Unix sockets live, and how a server binds and trusts one."
+keywords = ["vcs", "source-control", "socket"]
+categories = ["development-tools"]
+
+[dependencies]
+thiserror = { workspace = true }
+# The Unix listener a server or cache binds, and the peer credentials of a connection.
+tokio = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+# The bind tests are async, and the peer test connects a real client.
+tokio = { workspace = true, features = ["macros", "rt", "net"] }
+
+[lints]
+workspace = true

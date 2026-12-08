@@ -495,3 +495,25 @@ fn a_write_is_repeated_only_when_the_tier_said_it_refused_it() {
         "a write that may have run is not repeated"
     );
 }
+
+#[test]
+fn a_server_on_a_unix_socket_is_reached_by_its_unix_address() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("gwc-{}-sock", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let address = crate::test_support::socket_server(&dir.join("s.sock"));
+    let client = ServerClient::new(&address);
+    assert_eq!(client.base(), address);
+    assert_eq!(
+        client.info().unwrap().protocol_version,
+        graftwood_core::PROTOCOL_VERSION
+    );
+    // And an error comes back over it as the server sent it.
+    let error = client.get_ref("nothing").unwrap_err();
+    assert!(
+        matches!(&error, Error::Server { code, .. } if code == "NotFound"),
+        "{error}"
+    );
+}

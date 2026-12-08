@@ -4,13 +4,13 @@
 
 use clap::Parser;
 
-use super::{DEFAULT_LISTEN, ServerConfig};
+use super::{DEFAULT_LISTEN, Listen, ServerConfig};
 
 #[test]
 fn the_default_listens_on_loopback() {
     assert_eq!(
         ServerConfig::default().listen,
-        DEFAULT_LISTEN.parse().unwrap()
+        vec![Listen::Tcp(DEFAULT_LISTEN.parse().unwrap())]
     );
 }
 
@@ -18,7 +18,10 @@ fn the_default_listens_on_loopback() {
 fn listen_is_read_from_the_command_line() {
     let config =
         ServerConfig::try_parse_from(["graftwood-server", "--listen", "0.0.0.0:9000"]).unwrap();
-    assert_eq!(config.listen, "0.0.0.0:9000".parse().unwrap());
+    assert_eq!(
+        config.listen,
+        vec![Listen::Tcp("0.0.0.0:9000".parse().unwrap())]
+    );
 }
 
 #[test]
@@ -52,4 +55,27 @@ fn with_data_dir_sets_the_directory_and_keeps_the_rest() {
 fn request_bounds_replace_the_defaults() {
     let config = ServerConfig::default().with_request_bounds(3, 5);
     assert_eq!((config.max_in_flight, config.max_queued), (3, 5));
+}
+
+#[test]
+fn listen_takes_a_unix_socket_and_may_be_given_more_than_once() {
+    let config = ServerConfig::try_parse_from([
+        "graftwood-server",
+        "--listen",
+        "unix:/run/graftwood/a.sock",
+        "--listen",
+        "127.0.0.1:0",
+    ])
+    .unwrap();
+    assert_eq!(
+        config.listen,
+        vec![
+            Listen::Unix("/run/graftwood/a.sock".into()),
+            Listen::Tcp("127.0.0.1:0".parse().unwrap())
+        ]
+    );
+    assert_eq!(config.listen[0].to_string(), "unix:/run/graftwood/a.sock");
+    assert_eq!(config.listen[1].to_string(), "127.0.0.1:0");
+    assert!(ServerConfig::try_parse_from(["graftwood-server", "--listen", "unix:"]).is_err());
+    assert!(!config.allow_remote_clients);
 }

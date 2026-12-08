@@ -23,6 +23,8 @@ graftwood-core = { workspace = true }
 # The durable stores: with `--data-dir` the server opens its repository over
 # the data directory they define, and without it nothing here is used.
 graftwood-store = { workspace = true }
+# Binding a Unix socket only its user can reach, shared with the daemon and the cache.
+graftwood-listen = { workspace = true }
 axum = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }

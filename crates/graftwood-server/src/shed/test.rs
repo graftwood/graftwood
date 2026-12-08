@@ -37,9 +37,14 @@ fn start(max_in_flight: usize, max_queued: usize) -> String {
                     max_connections: 64,
                     header_timeout: Duration::from_secs(10),
                 };
-                serve::run(listener, app, bounds, std::future::pending())
-                    .await
-                    .unwrap();
+                serve::run(
+                    vec![serve::Bound::Tcp(listener)],
+                    app,
+                    bounds,
+                    std::future::pending(),
+                )
+                .await
+                .unwrap();
             });
     });
     format!("http://{}", receiver.recv().unwrap())

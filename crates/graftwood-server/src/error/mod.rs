@@ -17,6 +17,20 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    /// A Unix socket could not be bound: its directory is not the user's alone, a
+    /// live process holds it, or the bind failed.
+    #[error(transparent)]
+    Socket(#[from] graftwood_listen::Error),
+    /// A non-loopback TCP address was asked for without `--allow-remote-clients`:
+    /// nothing identifies callers yet, so the server will not listen for other machines
+    /// unless told so.
+    #[error(
+        "{addr} is not a loopback address, and nothing yet identifies callers; pass --allow-remote-clients to listen for other machines anyway"
+    )]
+    RemoteClientsNotAllowed {
+        /// The address that was requested.
+        addr: SocketAddr,
+    },
     /// The data directory could not be opened: it is held by another process,
     /// is not a Graftwood data directory, is damaged, or cannot be read.
     #[error("cannot open the data directory {}: {source}", path.display())]

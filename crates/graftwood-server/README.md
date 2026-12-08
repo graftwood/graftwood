@@ -20,6 +20,12 @@ GRAFTWOOD_DATA_DIR=/var/lib/graftwood cargo run -p graftwood-server
 
 ## Keeping the repository on disk
 
+`--listen` takes a TCP address or `unix:PATH`, and may be given more than once. A socket is created mode
+`0600` in a directory only its user can enter (a symlink or an open directory is refused), a stale socket file
+is replaced and a live one is not, and a connection from another user is closed on accept. Two servers on one
+machine each get a socket and no port. A TCP address that is not loopback is refused unless
+`--allow-remote-clients`: nothing yet identifies callers, and the server speaks no TLS.
+
 The server bounds the work it accepts: `--max-in-flight` (256) requests at once, `--max-queued` (64)
 waiting, and past that it answers `503` `Unavailable` with `processed: false` before reading the
 request. `--max-connections` (1024) bounds open connections, and `--header-timeout-ms` (10000)

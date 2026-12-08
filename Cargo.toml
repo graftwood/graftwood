@@ -29,6 +29,9 @@ repository = "https://github.com/graftwood/graftwood"
 # crates.io, so their internal dependencies carry a `version` as well as a path.
 # The release workflow rewrites these two versions together with
 # `[workspace.package]`; do not edit them by hand.
+# Where Graftwood's Unix sockets live and how a tier binds and trusts one, shared by the
+# daemon, the server, the cache, and `gw`. Published with the crates that depend on it.
+graftwood-listen = { path = "crates/graftwood-listen", version = "0.2.2" }
 graftwood-proto = { path = "crates/graftwood-proto", version = "0.2.2" }
 # Derive macros for the crate-wide error type in `crates/graftwood-core/src/error/`.
 # Every dependency entry should carry a comment like this one saying why it is

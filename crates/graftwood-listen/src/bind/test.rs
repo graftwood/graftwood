@@ -1,4 +1,4 @@
-//! Unit tests for binding the daemon's socket.
+//! Unit tests for binding a private Unix socket.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -6,8 +6,7 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 
-use super::listen;
-use crate::Error;
+use super::{Error, bind as listen};
 
 /// A fresh directory only its owner can enter.
 fn private(name: &str) -> PathBuf {
@@ -84,7 +83,7 @@ async fn a_symlinked_directory_is_refused() {
         matches!(
             error,
             Error::UntrustedDirectory {
-                reason: graftwood::Untrusted::Symlink,
+                reason: crate::Untrusted::Symlink,
                 ..
             }
         ),

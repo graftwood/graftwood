@@ -167,6 +167,10 @@ fn same_server(a: &str, b: &str) -> bool {
 /// `scheme://host:port` in lower case, with the scheme's default port filled
 /// in, or `None` for something that is not an http or https URL.
 fn normalize(url: &str) -> Option<String> {
+    if url.starts_with("unix:") {
+        // A socket is named by its path, which is its whole address.
+        return Some(url.to_owned());
+    }
     let (scheme, rest) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     let default = match scheme.as_str() {
