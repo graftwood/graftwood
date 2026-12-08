@@ -119,7 +119,10 @@ mutation that breaks it must fail a test; the PRs list them.
 - [x] 5. The daemon's `--cache`.
 - [x] 6. `gw remote`.
 - [x] 7. The tree-safety rules.
-- [x] 8. Benchmark, packaging, record.
+- [x] 8. Benchmark, packaging, record (the packages are built and checked on a clean system in CI
+      on the PR; the release itself is item 9).
+- [ ] 9. A dry-run release of the changed packages. Not done: the release workflow has no
+      dry-run mode and releases from `main`, so it can only be run after the stack merges.
 
 ## What changed in the build
 
@@ -152,3 +155,20 @@ The decisions above held except for these:
 - **Packaging:** `graftwood-cache` is in the tarballs and in the `graftwood-server` `.deb` and
   `.rpm`, with no service unit. The package check starts it and clones through it. **Not done:**
   a dry-run release of the changed packages, which needs the workflow.
+
+## Mutation checks
+
+Each guard was broken in turn and the named tests run; every one failed a test (a hang counts
+as a failure, since the test never passes).
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| The upstream bound | the queue limit raised by 1000 | `graftwood-tier` bound tests |
+| The certificate check | a `--ca-file` ignored in favour of the built-in roots | the `graftwood` TLS tests |
+| The peer check | the comparison always true | `only_the_owners_own_user_is_admitted` |
+| The precedence order | the user's remote tried before the working copy's | `graftwood` `remote` tests |
+| The cache's 404 | the fallback route removed | `graftwood-cache` `tests/cache.rs` |
+
+Two of the first run's mutations were not caught, and were the checks that were wrong: the peer
+comparison could not be exercised with one user, so it became a function of two ids, tested with
+users that differ; and the first precedence mutation was a no-op, so it was replaced.
