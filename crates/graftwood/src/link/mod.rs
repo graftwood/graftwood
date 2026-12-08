@@ -23,7 +23,7 @@ mod unix;
 
 use std::path::{Path, PathBuf};
 
-use crate::client::Backoff;
+use crate::client::{Backoff, Tls};
 use crate::{ServerClient, check_socket_directory, default_socket_path};
 
 /// An agent that reaches its server through the socket at `path`.
@@ -37,6 +37,7 @@ pub struct Link {
     socket: Option<PathBuf>,
     backoff: Backoff,
     journal_floor: usize,
+    tls: Tls,
 }
 
 /// The fewest tracked files for which asking the daemon's journal is worth it,
@@ -60,6 +61,7 @@ impl Link {
             socket: None,
             backoff: Backoff::DEFAULT,
             journal_floor: default_journal_floor(),
+            tls: Tls::default(),
         }
     }
 
@@ -70,6 +72,7 @@ impl Link {
             socket: Some(socket.into()),
             backoff: Backoff::DEFAULT,
             journal_floor: default_journal_floor(),
+            tls: Tls::default(),
         }
     }
 
@@ -81,6 +84,15 @@ impl Link {
         if let Some(files) = files {
             self.journal_floor = files;
         }
+        self
+    }
+
+    /// The same link, whose direct connections follow the transport rules in
+    /// `tls`: a CA file to trust instead of the built-in roots, and whether plain
+    /// `http://` to another host is allowed.
+    #[must_use]
+    pub fn with_tls(mut self, tls: Tls) -> Self {
+        self.tls = tls;
         self
     }
 
@@ -134,13 +146,14 @@ impl Link {
     /// socket when there is one forwarding to that server, directly otherwise.
     #[must_use]
     pub fn client(&self, server: &str) -> ServerClient {
+        let direct = || ServerClient::new(server).with_tls(&self.tls);
         let Some(socket) = &self.socket else {
-            return ServerClient::new(server);
+            return direct();
         };
         let through = ServerClient::through(server, socket, self.backoff, self.journal_floor);
         match through.daemon_info() {
             Ok(info) if same_server(&info.upstream, server) => through,
-            _ => ServerClient::new(server),
+            _ => direct(),
         }
     }
 }

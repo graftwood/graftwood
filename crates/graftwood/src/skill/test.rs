@@ -699,6 +699,8 @@ mod truth {
         "AlreadyExists",
         "BadState",
         "NothingToCommit",
+        "InsecureUrl",
+        "BadCaFile",
     ];
 
     /// Which name an error is taught under, or `None` when no command in the
@@ -716,6 +718,8 @@ mod truth {
             Error::AlreadyExists(_) => Some("AlreadyExists"),
             Error::BadState { .. } => Some("BadState"),
             Error::NothingToCommit => Some("NothingToCommit"),
+            Error::InsecureUrl { .. } => Some("InsecureUrl"),
+            Error::BadCaFile { .. } => Some("BadCaFile"),
             // Reported as the server's code, in the table by its own name.
             // The server's own code, taught by its name in the table; rebase,
             // revert, and land (`MergeConflict`), which are not in the loop;

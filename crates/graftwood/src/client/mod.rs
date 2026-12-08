@@ -12,7 +12,7 @@
 //! One client holds one connection pool, so the many requests of a clone or
 //! an import reuse connections instead of opening one each.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use graftwood_core::{
@@ -70,6 +70,9 @@ pub struct ServerClient {
     retry: Backoff,
     /// Whether requests go through a daemon.
     daemon: bool,
+    /// Why every request must be refused, when the URL or the CA file is
+    /// unusable: reported by the first request, so building a client never fails.
+    refusal: Option<Refusal>,
     /// Working copies with fewer tracked files than this are scanned, not
     /// looked up in the daemon's journal.
     journal_floor: usize,
@@ -101,6 +104,7 @@ impl ServerClient {
             agent,
             retry: Backoff::DEFAULT,
             daemon: false,
+            refusal: None,
             journal_floor: 0,
         }
     }
@@ -122,6 +126,26 @@ impl ServerClient {
         client.daemon = true;
         client.journal_floor = journal_floor;
         client
+    }
+
+    /// The same client, with the transport rules in `tls` applied: a CA file
+    /// that replaces the built-in roots for this connection, and a refusal of
+    /// plain `http://` to a host that is not this machine.
+    #[must_use]
+    pub fn with_tls(mut self, tls: &Tls) -> Self {
+        if self.base.starts_with("http://") && !tls.allow_insecure_http && !is_loopback(&self.base)
+        {
+            self.refusal = Some(Refusal::Insecure(self.base.clone()));
+        }
+        if let Some(path) = &tls.ca_file
+            && !self.daemon
+        {
+            match agent_trusting(path) {
+                Ok(agent) => self.agent = agent,
+                Err(message) => self.refusal = Some(Refusal::CaFile(path.clone(), message)),
+            }
+        }
+        self
     }
 
     /// The fewest tracked files for which the daemon's journal is consulted.
@@ -514,6 +538,9 @@ impl ServerClient {
         attempt: impl Fn() -> Result<T>,
         repeatable: impl Fn(Option<bool>) -> bool,
     ) -> Result<T> {
+        if let Some(refusal) = &self.refusal {
+            return Err(refusal.error());
+        }
         let mut delay = self.retry.first_delay;
         let mut left = self.retry.attempts.max(1);
         loop {
@@ -529,6 +556,87 @@ impl ServerClient {
             }
         }
     }
+}
+
+/// How a connection to a server is secured. Certificates are always verified:
+/// there is no way to turn that off.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Tls {
+    /// A PEM file of the certificates to trust instead of the built-in roots.
+    pub ca_file: Option<PathBuf>,
+    /// Allow plain `http://` to a host that is not this machine.
+    pub allow_insecure_http: bool,
+}
+
+impl Tls {
+    /// The transport rules for a connection.
+    #[must_use]
+    pub fn new(ca_file: Option<PathBuf>, allow_insecure_http: bool) -> Self {
+        Self {
+            ca_file,
+            allow_insecure_http,
+        }
+    }
+}
+
+/// Why a client refuses every request.
+#[derive(Debug, Clone)]
+enum Refusal {
+    Insecure(String),
+    CaFile(PathBuf, String),
+}
+
+impl Refusal {
+    fn error(&self) -> Error {
+        match self {
+            Self::Insecure(url) => Error::InsecureUrl { url: url.clone() },
+            Self::CaFile(path, message) => Error::BadCaFile {
+                path: path.clone(),
+                message: message.clone(),
+            },
+        }
+    }
+}
+
+/// Whether the host of `url` is this machine: `localhost` or a loopback address.
+fn is_loopback(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or(bracketed)
+    } else {
+        host_port.split(':').next().unwrap_or(host_port)
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+/// An agent that trusts exactly the certificates in the PEM file at `path`.
+fn agent_trusting(path: &Path) -> std::result::Result<ureq::Agent, String> {
+    let pem = std::fs::read(path).map_err(|error| error.to_string())?;
+    let mut certificates = Vec::new();
+    for item in ureq::tls::parse_pem(&pem) {
+        if let ureq::tls::PemItem::Certificate(certificate) = item.map_err(|e| e.to_string())? {
+            certificates.push(certificate);
+        }
+    }
+    if certificates.is_empty() {
+        return Err("it holds no certificate".to_owned());
+    }
+    let tls = ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::new_with_certs(&certificates))
+        .build();
+    Ok(ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .tls_config(tls)
+        .build()
+        .into())
 }
 
 /// Fetches `ids` with `fetch`, at most [`MAX_FETCH_OBJECTS`] at a time,
@@ -667,3 +775,6 @@ fn decode_error(url: &str, error: &ureq::Error) -> Error {
 
 #[cfg(test)]
 mod test;
+
+#[cfg(test)]
+mod tls_test;

@@ -50,6 +50,15 @@ pub struct DaemonConfig {
     #[arg(long, env = "GRAFTWOOD_SERVER", default_value = DEFAULT_UPSTREAM)]
     pub upstream: String,
 
+    /// A PEM file of the certificates to trust for an `https://` upstream, in
+    /// place of the built-in roots. Certificates are always verified.
+    #[arg(long, env = "GRAFTWOOD_CA_FILE")]
+    pub ca_file: Option<PathBuf>,
+
+    /// Allow a plain `http://` upstream on a host that is not this machine.
+    #[arg(long)]
+    pub allow_insecure_http: bool,
+
     /// Where the node object store keeps its files. Defaults to `store` beside
     /// the socket, in the directory only this user can enter. The store is a
     /// cache: deleting it costs refetching, never correctness.
@@ -153,6 +162,8 @@ impl DaemonConfig {
             max_bytes: DEFAULT_MAX_BYTES,
             upstream_concurrency: DEFAULT_UPSTREAM_CONCURRENCY,
             upstream_queue: DEFAULT_UPSTREAM_QUEUE,
+            ca_file: None,
+            allow_insecure_http: false,
             journal_bound: DEFAULT_JOURNAL_BOUND,
             fence_timeout_ms: DEFAULT_FENCE_TIMEOUT_MS,
         }

@@ -49,6 +49,24 @@ pub enum Error {
         /// before running or forwarding it, so a write may be repeated.
         processed: Option<bool>,
     },
+    /// An `http://` URL names a host that is not this machine, so the request
+    /// would cross a network in plain text. Pass `--allow-insecure-http` to send
+    /// it anyway.
+    #[error(
+        "{url} is plain http to a host that is not this machine; use https, or pass --allow-insecure-http"
+    )]
+    InsecureUrl {
+        /// The URL.
+        url: String,
+    },
+    /// The file named by `--ca-file` cannot be read or holds no certificate.
+    #[error("cannot use CA file {}: {message}", path.display())]
+    BadCaFile {
+        /// The file.
+        path: PathBuf,
+        /// Why not.
+        message: String,
+    },
     /// A rebase, revert, or land conflicts with what the target changed. The
     /// server created nothing and moved nothing; `paths` lists every
     /// conflicting path.
