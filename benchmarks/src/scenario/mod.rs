@@ -35,6 +35,10 @@ pub enum Scenario {
     /// so every commit changes two files. Git's side of the comparison is
     /// `git fast-export`, which reads the same history out.
     GitImport,
+    /// Clone through a fresh node daemon whose object reads go to a regional
+    /// cache that an earlier clone through another daemon has already warmed:
+    /// the cost of a second machine joining a region. Git has no such tier.
+    CachedClone,
     /// Write a history out as git commits. The history is [`Scenario::GitImport`]'s,
     /// already in the server. Git's side of the comparison is `git
     /// fast-import` of the same commits into an empty repository.
@@ -43,7 +47,7 @@ pub enum Scenario {
 
 impl Scenario {
     /// Every scenario, in report order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Import,
         Self::CommitOneFile,
         Self::FullClone,
@@ -53,6 +57,7 @@ impl Scenario {
         Self::StatusWatched,
         Self::CommitOneFileWatched,
         Self::GitImport,
+        Self::CachedClone,
         Self::GitExport,
     ];
 
@@ -69,6 +74,7 @@ impl Scenario {
             Self::StatusWatched => "status-watched",
             Self::CommitOneFileWatched => "commit-one-file-watched",
             Self::GitImport => "git-import",
+            Self::CachedClone => "cached-clone",
             Self::GitExport => "git-export",
         }
     }

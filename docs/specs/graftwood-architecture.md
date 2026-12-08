@@ -254,7 +254,8 @@ each builds on the one before.
    musl `.tar.gz`) and macOS on Apple silicon (`.dmg` and `.tar.gz`), attached to each release, with Windows served by the Linux
    packages under WSL, specified in
    [`graftwood-packaging.md`](graftwood-packaging.md).
-10. **Network tiers** (a draft, specified in
+10. **Network tiers** (delivered by the
+    [network tiers plan](../plans/graftwood-network-tiers.md), specified in
     [`graftwood-network-tiers.md`](graftwood-network-tiers.md)). The
     inter-machine transport, the regional cache, load shedding, and the upstream
     concurrency bounds.

@@ -22,7 +22,7 @@ version="$(cargo metadata --format-version 1 --no-deps \
   | jq -r '.packages[] | select(.name == "graftwood") | .version')"
 name="graftwood-${version}-${target}"
 epoch="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
-bins=(gw graftwood-daemon graftwood-server)
+bins=(gw graftwood-daemon graftwood-server graftwood-cache)
 
 tar_cmd=tar
 if [[ "$(tar --version 2>/dev/null)" != *'GNU tar'* ]]; then
@@ -34,7 +34,7 @@ fi
 # make the bytes depend on where it is. Map them to fixed ones.
 export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 
-cargo build --release --locked --target "$target" -p graftwood -p graftwood-server -p graftwood-daemon
+cargo build --release --locked --target "$target" -p graftwood -p graftwood-server -p graftwood-daemon -p graftwood-cache
 release="${CARGO_TARGET_DIR:-target}/$target/release"
 
 stage="$out/$name"

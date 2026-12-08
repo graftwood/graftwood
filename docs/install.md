@@ -168,6 +168,13 @@ no option to skip verification. A plain `http://` URL to a host that is not this
 refused unless you pass `--allow-insecure-http`. The server speaks only plain HTTP, so put it
 behind a reverse proxy or load balancer that terminates TLS.
 
+Set the server once instead of passing `--server` every time: `gw remote set --user URL` for
+you, or `gw clone URL DIR`, which records it in the working copy's `.gw/config`. `gw remote`
+prints where `gw` is looking. A URL with a user name or password is refused. For a region, run
+`graftwood-cache --upstream URL` (installed with `graftwood-server`) and give each machine's
+daemon `--cache http://cache:7879`; the cache serves only object reads and listens on loopback
+unless you pass `--allow-remote-clients`.
+
 ## Using it
 
 ```sh

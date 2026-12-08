@@ -43,7 +43,7 @@ if [[ -n "${image:-}" && ! -e /.dockerenv && ! -e /run/.containerenv ]]; then
     # A static program needs nothing: run it in a container that holds nothing else.
     tar -cT /dev/null | "$runtime" import - graftwood-empty >/dev/null
     scratch="$(mktemp -d)"; tar -xzf "$first" -C "$scratch"
-    for bin in gw graftwood-daemon graftwood-server; do
+    for bin in gw graftwood-daemon graftwood-server graftwood-cache; do
       "$runtime" run --rm -v "$scratch":/p:ro --entrypoint "/p/$(ls "$scratch")/bin/$bin" graftwood-empty --version >/dev/null \
         || fail "$bin does not run in a container with nothing in it"
     done
@@ -66,10 +66,11 @@ export DEBIAN_FRONTEND=noninteractive
 expected_deb_rpm='/usr/bin/gw
 /usr/bin/graftwood-daemon
 /usr/bin/graftwood-server
+/usr/bin/graftwood-cache
 /usr/lib/systemd/user/graftwood-daemon.service
 /usr/lib/systemd/system/graftwood-server.service'
 tar_files() { # prefix
-  printf '%s\n' "$1/LICENSE" "$1/README.md" "$1/bin/gw" "$1/bin/graftwood-daemon" "$1/bin/graftwood-server"
+  printf '%s\n' "$1/LICENSE" "$1/README.md" "$1/bin/gw" "$1/bin/graftwood-daemon" "$1/bin/graftwood-server" "$1/bin/graftwood-cache"
 }
 
 # `installed` is what the install put on disk, for the leftover check after removal.
@@ -111,13 +112,13 @@ instead of:
 $want" ;;
 esac
 
-for program in gw graftwood-daemon graftwood-server; do
+for program in gw graftwood-daemon graftwood-server graftwood-cache; do
   reported="$("$bin/$program" --version)" || fail "$program does not run"
   [[ "$reported" == "$program $version" ]] || fail "$program reports '$reported', not '$program $version'"
 done
 
 # Installing started nothing and opened nothing.
-if pgrep -f '^(/[^ ]*/)?graftwood-(server|daemon)( |$)' >/dev/null 2>&1; then fail "a graftwood process is running right after the install"; fi
+if pgrep -f '^(/[^ ]*/)?graftwood-(server|daemon|cache)( |$)' >/dev/null 2>&1; then fail "a graftwood process is running right after the install"; fi
 if (exec 3<>/dev/tcp/127.0.0.1/7878) 2>/dev/null; then fail "something is listening on 7878 right after the install"; fi
 
 # Use it: a server from the package, and a client, with and without the daemon.
@@ -147,6 +148,17 @@ graftwood-daemon --socket "$socket" --upstream "$server" --store "$work/store" >
 for _ in $(seq 50); do [[ -S "$socket" ]] && break; sleep 0.1; done
 [[ -S "$socket" ]] || fail "the daemon did not start"
 exercise throughdaemon --daemon "$socket"
+# A cache between a second daemon and the server: it answers objects, and a clone through it
+# is the same tree.
+cport=$((port + 1))
+graftwood-cache --upstream "$server" --listen "127.0.0.1:$cport" >"$work/cache.log" 2>&1 & pids+=($!)
+for _ in $(seq 50); do (exec 3<>"/dev/tcp/127.0.0.1/$cport") 2>/dev/null && break; sleep 0.1; done
+csocket="$work/cached.sock"
+graftwood-daemon --socket "$csocket" --upstream "$server" --cache "http://127.0.0.1:$cport" --store "$work/cstore" >"$work/cdaemon.log" 2>&1 & pids+=($!)
+for _ in $(seq 50); do [[ -S "$csocket" ]] && break; sleep 0.1; done
+[[ -S "$csocket" ]] || fail "the daemon in front of a cache did not start"
+gw --daemon "$csocket" --server "$server" clone "$work/cached" >/dev/null || fail "gw clone through a cache failed"
+[[ "$(snapshot "$work/cached")" == "$(snapshot "$work/throughdaemon-two")" ]] || fail "the clone through a cache differs from the committed copy"
 for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; pids=(); sleep 0.3
 
 # Removing the package leaves nothing behind.

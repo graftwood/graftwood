@@ -56,9 +56,10 @@ maintainer = "Graftwood <noreply@graftwood.dev>"
 section = "vcs"
 priority = "optional"
 depends = "$auto"
-extended-description = "The Graftwood server, which serves the Graftwood API over HTTP and keeps the repository on disk. A systemd unit is installed but not enabled; the server has no authentication and listens on loopback."
+extended-description = "The Graftwood server and graftwood-cache, the regional object cache. The server serves the Graftwood API over HTTP and keeps the repository on disk. A systemd unit is installed but not enabled; the server has no authentication and listens on loopback."
 assets = [
     ["target/release/graftwood-server", "usr/bin/graftwood-server", "755"],
+    ["target/release/graftwood-cache", "usr/bin/graftwood-cache", "755"],
     ["../../target/packaging/linux/graftwood-server.service", "usr/lib/systemd/system/graftwood-server.service", "644"],
     ["../../LICENSE", "usr/share/doc/graftwood-server/copyright", "644"],
     ["../../target/packaging/THIRD-PARTY-NOTICES", "usr/share/doc/graftwood-server/THIRD-PARTY-NOTICES", "644"],
@@ -72,6 +73,7 @@ license = "GPL-3.0-only"
 url = "https://graftwood.dev"
 assets = [
     { source = "target/release/graftwood-server", dest = "/usr/bin/graftwood-server", mode = "755" },
+    { source = "target/release/graftwood-cache", dest = "/usr/bin/graftwood-cache", mode = "755" },
     { source = "target/packaging/linux/graftwood-server.service", dest = "/usr/lib/systemd/system/graftwood-server.service", mode = "644" },
     { source = "LICENSE", dest = "/usr/share/licenses/graftwood-server/LICENSE", mode = "644", doc = false },
     { source = "target/packaging/THIRD-PARTY-NOTICES", dest = "/usr/share/licenses/graftwood-server/THIRD-PARTY-NOTICES", mode = "644", doc = false },

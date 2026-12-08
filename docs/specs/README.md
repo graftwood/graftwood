@@ -13,8 +13,8 @@
 | [Graftwood agent skill](graftwood-agent-skill.md) | Implemented |
 | [Graftwood packages](graftwood-packaging.md) | Implemented |
 | [Graftwood hosting](graftwood-hosting.md) | Draft |
-| [Graftwood network tiers](graftwood-network-tiers.md) | Draft |
-| [Graftwood network security](graftwood-network-security.md) | Draft |
+| [Graftwood network tiers](graftwood-network-tiers.md) | Implemented |
+| [Graftwood network security](graftwood-network-security.md) | Implemented |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module

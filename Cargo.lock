@@ -454,8 +454,10 @@ version = "0.2.2"
 dependencies = [
  "clap",
  "graftwood",
+ "graftwood-cache",
  "graftwood-core",
  "graftwood-daemon",
+ "graftwood-listen",
  "graftwood-server",
  "graftwood-store",
  "serde_json",

@@ -28,6 +28,9 @@ graftwood-server = { workspace = true }
 # The watched scenarios put a node daemon between `gw` and the server, in this
 # process, the way a machine with one would run.
 graftwood-daemon = { workspace = true }
+# The cached-clone scenario puts a regional cache between a daemon and the server.
+graftwood-cache = { workspace = true }
+graftwood-listen = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]

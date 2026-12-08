@@ -1,6 +1,6 @@
 # Plan: Network tiers
 
-- **Status:** Proposed (phase 10)
+- **Status:** Done (phase 10)
 - **Specifications:** [`../specs/graftwood-network-tiers.md`](../specs/graftwood-network-tiers.md)
   and [`../specs/graftwood-network-security.md`](../specs/graftwood-network-security.md)
 - **Builds on:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md), whose daemon the
@@ -112,11 +112,43 @@ mutation that breaks it must fail a test; the PRs list them.
 
 ## Completion checklist
 
-- [ ] 1. Load shedding, `processed`, direct retry.
-- [ ] 2. TLS in the clients.
-- [ ] 3. Listen guards and Unix sockets.
-- [ ] 4. `graftwood-cache`.
-- [ ] 5. The daemon's `--cache`.
-- [ ] 6. `gw remote`.
-- [ ] 7. The tree-safety rules.
-- [ ] 8. Benchmark, packaging, record.
+- [x] 1. Load shedding, `processed`, direct retry.
+- [x] 2. TLS in the clients.
+- [x] 3. Listen guards and Unix sockets.
+- [x] 4. `graftwood-cache`.
+- [x] 5. The daemon's `--cache`.
+- [x] 6. `gw remote`.
+- [x] 7. The tree-safety rules.
+- [x] 8. Benchmark, packaging, record.
+
+## What changed in the build
+
+The decisions above held except for these:
+
+- **`graftwood-listen` and `graftwood-tier` are two new crates,** not one. Sharing the bind
+  and peer rules (decision 4) needed one; sharing the fetch-once, verify, bound machinery
+  between the daemon and the cache (decision 5) needed the other, extracted from the daemon
+  with its tests. `graftwood-cache` is the third new crate, and it is published to no one.
+- **The cache's store is the daemon's two-generation memory store,** `Generations`, over
+  `MemoryObjectStore`: a bound in bytes with no disk, as decided.
+- **A daemon reads the user's remote, never a working copy's.** One daemon serves many working
+  copies, so `--upstream` falls back to the user's config and then the default; `gw` alone
+  reads `.gw/config`.
+- **`.gw/config` holds only `remote`.** A working copy from before gets one at its first state
+  write. Moving the remote is checked by asking the new server whether the base changeset
+  exists (`WrongRepository` when it does not); that is the only request sent first.
+- **There is no credential to scope to an origin yet,** since `gw` has no authentication until
+  the hosting spec. The origin rule is therefore tested as the part that exists: a foreign
+  `.gw/config` is sent one `GET` of the base changeset and nothing else.
+- **Tree safety was mostly already true.** Symlinks and `.gw` were refused; the build added the
+  refusal of `..`, empty components, and absolute paths in the one function both `clone` and
+  `update` write through, with a test over each hostile path. There is no end-to-end hostile
+  server test: the protocol's path type refuses these before a tree can be built.
+- **The cache adds latency on loopback and wins nothing there.** `cached-clone` (a fresh
+  daemon, a warm cache) takes 109 ms against 89 ms for a clone through a daemon on 2,000 files
+  on one laptop, one run of three: with the server on the same machine there is nothing for a
+  nearer tier to save. The scenario measures what a region's second machine costs; the benefit
+  is the server's bandwidth and a farther link, which this harness cannot show.
+- **Packaging:** `graftwood-cache` is in the tarballs and in the `graftwood-server` `.deb` and
+  `.rpm`, with no service unit. The package check starts it and clones through it. **Not done:**
+  a dry-run release of the changed packages, which needs the workflow.

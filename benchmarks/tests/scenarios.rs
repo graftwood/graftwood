@@ -28,6 +28,7 @@ fn every_scenario_runs_against_git_except_those_that_need_graftwood() {
             Scenario::ConcurrentCommits,
             Scenario::StatusWatched,
             Scenario::CommitOneFileWatched,
+            Scenario::CachedClone,
         ]
         .contains(&scenario)
         {
@@ -300,4 +301,13 @@ fn the_git_export_scenarios_write_the_same_history_into_a_repository() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_clone_through_a_warm_cache_writes_the_whole_tree() {
+    let fixture = Fixture::generate(SHAPE, 3);
+    let dir = workdir("cached-clone-tree");
+    graftwood::run(Scenario::CachedClone, &fixture, &dir).unwrap();
+    assert!(dir.join("clone/dir0000/file0000.txt").exists());
+    assert!(dir.join("warm/dir0000/file0000.txt").exists());
 }

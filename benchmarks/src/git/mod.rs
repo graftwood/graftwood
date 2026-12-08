@@ -67,12 +67,13 @@ pub fn run(scenario: Scenario, fixture: &Fixture, workdir: &Path) -> Result<Dura
         // from several clones is a retry loop each client writes for itself.
         // Nor has it a daemon watching the working copy for it, unless a
         // filesystem monitor is set up, which is not what git does by default.
-        Scenario::ConcurrentCommits | Scenario::StatusWatched | Scenario::CommitOneFileWatched => {
-            Err(Error::Unsupported {
-                backend: "git",
-                scenario: scenario.name(),
-            })
-        }
+        Scenario::ConcurrentCommits
+        | Scenario::StatusWatched
+        | Scenario::CommitOneFileWatched
+        | Scenario::CachedClone => Err(Error::Unsupported {
+            backend: "git",
+            scenario: scenario.name(),
+        }),
         Scenario::SparseClone => {
             let directory = fixture.first_directory().ok_or(Error::NoDirectory)?;
             import(&repo)?;
