@@ -79,3 +79,9 @@ fn listen_takes_a_unix_socket_and_may_be_given_more_than_once() {
     assert!(ServerConfig::try_parse_from(["graftwood-server", "--listen", "unix:"]).is_err());
     assert!(!config.allow_remote_clients);
 }
+
+#[test]
+fn request_bounds_replace_the_defaults() {
+    let config = ServerConfig::default().with_request_bounds(3, 5);
+    assert_eq!((config.max_in_flight, config.max_queued), (3, 5));
+}
