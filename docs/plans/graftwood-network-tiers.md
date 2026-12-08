@@ -121,11 +121,12 @@ mutation that breaks it must fail a test; the PRs list them.
 - [x] 7. The tree-safety rules.
 - [x] 8. Benchmark, packaging, record (the packages are built and checked on a clean system in CI
       on the PR; the release itself is item 9).
-- [x] 9. The changed packages are built and checked on clean systems. The `packages` workflow
-      builds every kind on the PR and passed on #138 (it starts `graftwood-cache` and clones
-      through it); and on a Mac, `build-package.sh` and `check-package.sh` built and passed the
-      arm64 `.tar.gz` and `.dmg` with `graftwood-cache` in them.
-## What changed in the build
+- [x] 9. A dry-run release of the changed packages. The release workflow gained a `dry_run`
+      input (any branch; tags, releases and attests nothing) and ran from `phase10/record`
+      (run 48058339856): validation, all five package legs on native runners with the package
+      check (which starts `graftwood-cache` and clones through it), the libc benchmark, and a
+      summary job that checks `SHA256SUMS`, the file counts, and `graftwood-cache` in the
+      server `.deb`. All succeeded.
 
 The decisions above held except for these:
 
@@ -176,8 +177,6 @@ users that differ; and the first precedence mutation was a no-op, so it was repl
 
 ## After the merge
 
-Not part of this plan's work, since it needs the stack merged and a decision to release: the
-release workflow has no dry-run mode and releases from `main`, so its tag, attach and attest steps
-first run with `graftwood-cache` in the first release after this stack merges. Then check
-`SHA256SUMS` and one attestation, and install the `graftwood-server` package to see
-`graftwood-cache` in it.
+A dry run cannot exercise the release's tag, GitHub release, attestation and attach steps, which
+only run on `main`. The first release after this stack merges is their first run with
+`graftwood-cache`: check `SHA256SUMS` and one attestation then.
