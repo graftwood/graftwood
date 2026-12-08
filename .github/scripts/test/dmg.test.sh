@@ -41,7 +41,7 @@ $image_files
 not:
 $want"
 [[ "$(wc -l <"$mount/INSTALL.txt" | tr -d ' ')" -lt 30 ]] || fail "INSTALL.txt is 30 lines or more"
-for bin in gw graftwood-daemon graftwood-server; do
+for bin in gw graftwood-daemon graftwood-server graftwood-cache; do
   reported="$("$mount/$name/bin/$bin" --version)"
   [[ "$reported" == "$bin $version" ]] || fail "$bin on the image reports '$reported'"
 done
