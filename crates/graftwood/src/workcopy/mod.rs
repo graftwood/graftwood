@@ -388,6 +388,13 @@ fn check_path(root: &Path, path: &str) -> Result<()> {
     if is_reserved(path) {
         return Err(unsafe_path(path, "the working copy's own state directory"));
     }
+    // The protocol's path type refuses these too; a server is not trusted to have used it.
+    if path.starts_with('/') || path.split('/').any(|part| part.is_empty() || part == "..") {
+        return Err(unsafe_path(
+            path,
+            "it is absolute, or has an empty or `..` component, and could leave the working copy",
+        ));
+    }
     let mut dir = root.to_path_buf();
     let mut above = path.split('/').collect::<Vec<_>>();
     above.pop();

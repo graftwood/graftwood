@@ -823,3 +823,31 @@ fn unsafe_paths_name_the_path_and_the_reason() {
         "refusing to write .gw/state: the working copy's own state directory"
     );
 }
+
+#[test]
+fn a_path_that_leaves_the_working_copy_or_names_its_state_is_refused_and_nothing_is_written() {
+    let root = scratch("hostile-paths");
+    let outside = root
+        .parent()
+        .unwrap()
+        .join(format!("outside-{}", std::process::id()));
+    for hostile in [
+        "../outside",
+        "a/../../outside",
+        "/etc/outside",
+        "a//b",
+        ".gw/state",
+        ".GW/config",
+    ] {
+        let error = write_file(&root, hostile, EntryKind::File, b"x").unwrap_err();
+        assert!(
+            matches!(error, Error::UnsafePath { .. }),
+            "{hostile}: {error}"
+        );
+    }
+    assert!(
+        !outside.exists(),
+        "nothing was written beside the working copy"
+    );
+    assert!(!root.join(".gw").exists() && !root.join("a").exists());
+}
