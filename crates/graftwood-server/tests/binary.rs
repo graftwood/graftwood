@@ -107,3 +107,36 @@ fn keeps_serving_when_its_standard_output_is_closed() {
     assert!(killed.success());
     assert!(child.wait().unwrap().success());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_remote_address_is_refused_unless_asked_for_and_then_warns() {
+    let refused = Command::new(BINARY)
+        .args(["--listen", "0.0.0.0:0"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(
+        String::from_utf8(refused.stderr)
+            .unwrap()
+            .contains("--allow-remote-clients")
+    );
+
+    let mut child = Command::new(BINARY)
+        .args(["--listen", "0.0.0.0:0", "--allow-remote-clients"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    let second = lines.next().unwrap().unwrap();
+    let _ = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    let _ = child.wait();
+    assert!(
+        first.starts_with("graftwood-server listening on http://"),
+        "{first}"
+    );
+    assert!(second.contains("nothing identifies callers"), "{second}");
+}

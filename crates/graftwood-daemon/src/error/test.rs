@@ -52,3 +52,46 @@ fn is_a_standard_error() {
     fn assert_error<E: std::error::Error + Send + Sync + 'static>() {}
     assert_error::<Error>();
 }
+
+#[test]
+fn a_listen_error_becomes_the_daemons_own_of_the_same_kind() {
+    use graftwood_listen::Error as Listen;
+    assert!(matches!(
+        Error::from(Listen::InsecureDirectory { path: path() }),
+        Error::InsecureDirectory { .. }
+    ));
+    assert!(matches!(
+        Error::from(Listen::AlreadyRunning { path: path() }),
+        Error::AlreadyRunning { .. }
+    ));
+    assert!(matches!(
+        Error::from(Listen::Bind {
+            path: path(),
+            source: io::Error::other("busy")
+        }),
+        Error::Bind { .. }
+    ));
+    assert!(matches!(
+        Error::from(Listen::Directory {
+            path: path(),
+            source: io::Error::other("denied")
+        }),
+        Error::Directory { .. }
+    ));
+    assert!(matches!(
+        Error::from(Listen::UntrustedDirectory {
+            path: path(),
+            reason: graftwood_listen::Untrusted::OtherOwner
+        }),
+        Error::UntrustedDirectory { .. }
+    ));
+}
+
+#[test]
+fn a_listen_error_with_no_name_here_is_reported_as_a_bind_failure() {
+    let error = Error::unlisted(&graftwood_listen::Error::AlreadyRunning { path: path() });
+    assert!(
+        matches!(&error, Error::Bind { source, .. } if source.to_string().contains("already")),
+        "{error}"
+    );
+}

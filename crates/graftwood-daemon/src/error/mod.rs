@@ -101,10 +101,17 @@ impl From<graftwood_listen::Error> for Error {
             Listen::Bind { path, source } => Self::Bind { path, source },
             // `graftwood_listen::Error` is non-exhaustive; a variant added later is
             // reported as the bind failure it is.
-            other => Self::Bind {
-                path: std::path::PathBuf::new(),
-                source: std::io::Error::other(other.to_string()),
-            },
+            other => Self::unlisted(&other),
+        }
+    }
+}
+
+impl Error {
+    /// The bind failure a listen error this daemon does not know by name is reported as.
+    fn unlisted(error: &graftwood_listen::Error) -> Self {
+        Self::Bind {
+            path: std::path::PathBuf::new(),
+            source: std::io::Error::other(error.to_string()),
         }
     }
 }
