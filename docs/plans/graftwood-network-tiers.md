@@ -125,10 +125,6 @@ mutation that breaks it must fail a test; the PRs list them.
       builds every kind on the PR and passed on #138 (it starts `graftwood-cache` and clones
       through it); and on a Mac, `build-package.sh` and `check-package.sh` built and passed the
       arm64 `.tar.gz` and `.dmg` with `graftwood-cache` in them.
-- [ ] 10. The release workflow's own steps (tag, attach, attest) with the new binary. Not done:
-      the workflow has no dry-run mode and releases from `main`, so this is the first release
-      after the stack merges; check `SHA256SUMS` and one attestation then.
-
 ## What changed in the build
 
 The decisions above held except for these:
@@ -177,3 +173,11 @@ as a failure, since the test never passes).
 Two of the first run's mutations were not caught, and were the checks that were wrong: the peer
 comparison could not be exercised with one user, so it became a function of two ids, tested with
 users that differ; and the first precedence mutation was a no-op, so it was replaced.
+
+## After the merge
+
+Not part of this plan's work, since it needs the stack merged and a decision to release: the
+release workflow has no dry-run mode and releases from `main`, so its tag, attach and attest steps
+first run with `graftwood-cache` in the first release after this stack merges. Then check
+`SHA256SUMS` and one attestation, and install the `graftwood-server` package to see
+`graftwood-cache` in it.
