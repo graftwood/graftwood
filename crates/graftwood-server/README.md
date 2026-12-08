@@ -20,6 +20,11 @@ GRAFTWOOD_DATA_DIR=/var/lib/graftwood cargo run -p graftwood-server
 
 ## Keeping the repository on disk
 
+The server bounds the work it accepts: `--max-in-flight` (256) requests at once, `--max-queued` (64)
+waiting, and past that it answers `503` `Unavailable` with `processed: false` before reading the
+request. `--max-connections` (1024) bounds open connections, and `--header-timeout-ms` (10000)
+closes one that has not sent its request headers. `/healthz` and `/v1/version` are never shed.
+
 `--data-dir PATH` (or `GRAFTWOOD_DATA_DIR`) keeps the repository in a data
 directory (see [`graftwood-store`](../graftwood-store/README.md) for its
 layout and what a crash can leave). The server creates the directory if it is

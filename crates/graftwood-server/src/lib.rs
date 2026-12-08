@@ -64,6 +64,8 @@ mod combiner;
 mod config;
 mod error;
 mod http;
+mod serve;
+mod shed;
 
 pub use api::{ApiError, MAX_BODY_BYTES, SharedRepository};
 pub use config::{DEFAULT_LISTEN, ServerConfig};

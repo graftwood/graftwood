@@ -281,7 +281,7 @@ an error: the root is registered and every `Changes` for it answers
 | `CorruptObject { id }` | stored or received bytes do not hash to their id |
 | `StorageError { operation }` | a store failed to read or write; after a failed write the repository refuses writes until it is restarted |
 | `CorruptStore { reason }` | opening a data directory found the log or the refs inconsistent; a startup failure, never a response |
-| `Unavailable` | a tier is shedding load or its upstream is unreachable; retry with backoff |
+| `Unavailable` | a tier is shedding load or its upstream is unreachable; retry with backoff. The body may carry `processed: false` (protocol 1.4), meaning the tier refused the request before running or forwarding it, so a write may be repeated; absent means unknown, and a write is not repeated blindly |
 | `IncompatibleProtocol { server }` | the client and server protocol versions do not bind |
 
 Phases 1 to 4 implement every error but three. A parent that is not in the log

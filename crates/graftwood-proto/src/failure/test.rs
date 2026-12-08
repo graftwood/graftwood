@@ -43,3 +43,22 @@ fn a_merge_conflict_body_lists_its_paths() {
     );
     assert_eq!(serde_json::from_value::<ErrorBody>(encoded).unwrap(), body);
 }
+
+#[test]
+fn an_unavailable_body_says_when_nothing_was_processed() {
+    let shed = ErrorBody::new("Unavailable", "busy").with_processed(false);
+    assert_eq!(
+        serde_json::to_value(&shed).unwrap(),
+        serde_json::json!({ "code": "Unavailable", "message": "busy", "processed": false })
+    );
+    let unknown = ErrorBody::new("Unavailable", "upstream down");
+    assert_eq!(
+        serde_json::to_value(&unknown).unwrap(),
+        serde_json::json!({ "code": "Unavailable", "message": "upstream down" }),
+        "absent means unknown"
+    );
+    let old: ErrorBody =
+        serde_json::from_value(serde_json::json!({ "code": "Unavailable", "message": "m" }))
+            .unwrap();
+    assert_eq!(old.processed, None);
+}

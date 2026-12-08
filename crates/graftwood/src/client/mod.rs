@@ -66,9 +66,10 @@ impl Backoff {
 pub struct ServerClient {
     base: String,
     agent: ureq::Agent,
-    /// Set when requests go through a daemon, which may be busy: the retry
-    /// policy for `Unavailable`. A direct client does not retry.
-    retry: Option<Backoff>,
+    /// The retry policy for `Unavailable`, from a busy daemon, cache, or server.
+    retry: Backoff,
+    /// Whether requests go through a daemon.
+    daemon: bool,
     /// Working copies with fewer tracked files than this are scanned, not
     /// looked up in the daemon's journal.
     journal_floor: usize,
@@ -98,7 +99,8 @@ impl ServerClient {
         Self {
             base,
             agent,
-            retry: None,
+            retry: Backoff::DEFAULT,
+            daemon: false,
             journal_floor: 0,
         }
     }
@@ -116,7 +118,8 @@ impl ServerClient {
     ) -> Self {
         let mut client = Self::new(base);
         client.agent = crate::link::unix_agent(socket.to_path_buf());
-        client.retry = Some(backoff);
+        client.retry = backoff;
+        client.daemon = true;
         client.journal_floor = journal_floor;
         client
     }
@@ -129,7 +132,7 @@ impl ServerClient {
     /// Whether requests go through a daemon.
     #[must_use]
     pub fn is_through_daemon(&self) -> bool {
-        self.retry.is_some()
+        self.daemon
     }
 
     /// The server's base URL, without a trailing `/`.
@@ -275,7 +278,7 @@ impl ServerClient {
     ///
     /// As for [`ServerClient::upload_blobs`].
     pub fn create_changeset(&self, request: &CreateChangeset) -> Result<ChangesetInfo> {
-        self.post_json("/v1/changesets", request)
+        self.post_write("/v1/changesets", request)
     }
 
     /// Reads a changeset with `GET /v1/changesets/{id}`.
@@ -306,7 +309,7 @@ impl ServerClient {
     /// As for [`ServerClient::upload_blobs`]; a lost swap is
     /// [`Error::Server`] with code `RefConflict`.
     pub fn update_ref(&self, name: &str, update: UpdateRef) -> Result<RefValue> {
-        self.post_json(&format!("/v1/refs/{name}"), &update)
+        self.post_write(&format!("/v1/refs/{name}"), &update)
     }
 
     /// Reads a page of first-parent history with `GET /v1/log`: by range,
@@ -451,7 +454,7 @@ impl ServerClient {
     /// As for [`ServerClient::upload_blobs`]; conflicting changes are
     /// [`Error::MergeConflict`], and nothing was created.
     pub fn rebase(&self, request: &RebaseRequest) -> Result<RebaseResponse> {
-        self.post_json("/v1/rebase", request)
+        self.post_write("/v1/rebase", request)
     }
 
     /// Undoes a changeset on top of another with `POST /v1/revert`.
@@ -460,7 +463,7 @@ impl ServerClient {
     ///
     /// As for [`ServerClient::rebase`].
     pub fn revert(&self, request: &RevertRequest) -> Result<RebaseResponse> {
-        self.post_json("/v1/revert", request)
+        self.post_write("/v1/revert", request)
     }
 
     /// Moves a ref to include a changeset with `POST /v1/land`, which
@@ -472,12 +475,18 @@ impl ServerClient {
     /// [`Error::Server`] with code `RefConflict`, and a missing ref is
     /// [`Error::Server`] with code `NotFound`.
     pub fn land(&self, request: &LandRequest) -> Result<LandResponse> {
-        self.post_json("/v1/land", request)
+        self.post_write("/v1/land", request)
     }
 
     fn post_json<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
         let url = self.url(path);
         self.retrying(|| json(&url, self.agent.post(&url).send_json(body)))
+    }
+
+    /// [`ServerClient::post_json`] for a write.
+    fn post_write<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
+        let url = self.url(path);
+        self.retrying_write(|| json(&url, self.agent.post(&url).send_json(body)))
     }
 
     fn url(&self, path: &str) -> String {
@@ -489,15 +498,30 @@ impl ServerClient {
     /// `Unavailable` that outlasts the attempts is returned as it is; the
     /// request is never sent anywhere else.
     fn retrying<T>(&self, attempt: impl Fn() -> Result<T>) -> Result<T> {
-        let Some(backoff) = self.retry else {
-            return attempt();
-        };
-        let mut delay = backoff.first_delay;
-        let mut left = backoff.attempts.max(1);
+        self.retry_while(attempt, |_| true)
+    }
+
+    /// [`ServerClient::retrying`] for a write: it is asked again only when the
+    /// tier says it refused the request before running or forwarding it
+    /// (`processed: false`). Any other `Unavailable` may have followed a write
+    /// that ran, so it is returned, never repeated blindly.
+    fn retrying_write<T>(&self, attempt: impl Fn() -> Result<T>) -> Result<T> {
+        self.retry_while(attempt, |processed| processed == Some(false))
+    }
+
+    fn retry_while<T>(
+        &self,
+        attempt: impl Fn() -> Result<T>,
+        repeatable: impl Fn(Option<bool>) -> bool,
+    ) -> Result<T> {
+        let mut delay = self.retry.first_delay;
+        let mut left = self.retry.attempts.max(1);
         loop {
             left -= 1;
             match attempt() {
-                Err(Error::Server { code, .. }) if code == "Unavailable" && left > 0 => {
+                Err(Error::Server {
+                    code, processed, ..
+                }) if code == "Unavailable" && left > 0 && repeatable(processed) => {
                     std::thread::sleep(delay);
                     delay = (delay * 2).min(MAX_DELAY);
                 }
@@ -556,6 +580,7 @@ fn checked(
             status: status.as_u16(),
             code: body.code,
             message: body.message,
+            processed: body.processed,
         }),
         Err(_) => Err(Error::Request {
             url: url.to_owned(),

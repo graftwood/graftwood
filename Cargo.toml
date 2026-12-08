@@ -66,6 +66,11 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 # ancestry, and listing reads take their arguments there), and the tokio
 # listener are used; the default features add form and tracing extractors
 # nothing needs.
+# The server's own accept loop, which axum's `serve` does not let us bound: a limit
+# on open connections and a deadline for a request's headers, so a slow client
+# cannot hold the server's file descriptors and starve the load shedding behind them.
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["server-graceful", "service", "tokio"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 # The daemon's filesystem watcher: inotify on Linux and FSEvents on macOS behind
 # one API that reports queue overflow and rescan requests, which the change

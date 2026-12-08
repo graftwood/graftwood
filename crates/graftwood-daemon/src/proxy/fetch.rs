@@ -94,11 +94,12 @@ pub(super) fn failed(failure: &Failure) -> Response {
     match failure {
         Failure::Upstream(forwarded) => answer(forwarded.clone()),
         Failure::Unreachable(message) => {
-            unavailable(&format!("the server cannot be reached: {message}"))
+            unavailable(&format!("the server cannot be reached: {message}"), None)
         }
-        Failure::Busy | Failure::Abandoned => {
-            unavailable("the daemon is at its limit of requests to the server")
-        }
+        Failure::Busy | Failure::Abandoned => unavailable(
+            "the daemon is at its limit of requests to the server",
+            Some(false),
+        ),
         Failure::Forged(id) => (
             StatusCode::BAD_GATEWAY,
             Json(ErrorBody::new(

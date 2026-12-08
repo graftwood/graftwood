@@ -329,6 +329,7 @@ fn a_refused_fetch_is_split_until_each_part_is_answered() {
                 status: 400,
                 code: "LimitExceeded".to_owned(),
                 message: "limit exceeded: at most 2".to_owned(),
+                processed: None,
             });
         }
         let mut frames = FrameWriter::new();
@@ -353,6 +354,7 @@ fn a_refused_fetch_is_split_until_each_part_is_answered() {
             status: 400,
             code: "LimitExceeded".to_owned(),
             message: String::new(),
+            processed: None,
         })
     };
     assert!(super::fetch_split(&ids[..1], &mut always).is_err());
@@ -405,4 +407,91 @@ fn a_fetch_past_the_servers_byte_limit_still_returns_every_object() {
         assert_eq!((got[0].0, got[1].0), (ids[0], ids[1]));
         assert_eq!(got[1].1, &blobs[1][..]);
     }
+}
+
+/// A server that answers each request with the next `(status, body)` and counts
+/// them.
+fn scripted(
+    answers: Vec<(u16, &'static str)>,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let count = std::sync::Arc::new(AtomicUsize::new(0));
+    let seen = std::sync::Arc::clone(&count);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let mut length = 0;
+            while reader.read_line(&mut line).unwrap() > 2 {
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+                line.clear();
+            }
+            std::io::copy(&mut reader.by_ref().take(length), &mut std::io::sink()).unwrap();
+            let n = seen.fetch_add(1, Ordering::SeqCst);
+            let (status, body) = answers[n.min(answers.len() - 1)];
+            write!(stream, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    (url, count)
+}
+
+const BUSY_UNPROCESSED: &str = r#"{"code":"Unavailable","message":"busy","processed":false}"#;
+const BUSY_UNKNOWN: &str = r#"{"code":"Unavailable","message":"upstream down"}"#;
+const VERSION: &str = r#"{"server_version":"1.0.0","protocol_version":[1,4]}"#;
+
+#[test]
+fn a_direct_client_retries_a_read_that_was_shed_until_the_server_recovers() {
+    let (url, count) = scripted(vec![
+        (503, BUSY_UNKNOWN),
+        (503, BUSY_UNPROCESSED),
+        (200, VERSION),
+    ]);
+    let info = ServerClient::new(url).info().unwrap();
+    assert_eq!(info.server_version, "1.0.0");
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[test]
+fn a_write_is_repeated_only_when_the_tier_said_it_refused_it() {
+    let update =
+        || graftwood_core::UpdateRef::new(None, graftwood_core::ObjectId::from_bytes([1; 32]));
+    let (url, count) = scripted(vec![
+        (503, BUSY_UNPROCESSED),
+        (409, r#"{"code":"RefConflict","message":"x"}"#),
+    ]);
+    let error = ServerClient::new(url)
+        .update_ref("main", update())
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::Server { code, .. } if code == "RefConflict"),
+        "{error}"
+    );
+    assert_eq!(
+        count.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "a refused write is asked again"
+    );
+
+    let (url, count) = scripted(vec![
+        (503, BUSY_UNKNOWN),
+        (409, r#"{"code":"RefConflict","message":"x"}"#),
+    ]);
+    let error = ServerClient::new(url)
+        .update_ref("main", update())
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::Server { code, processed: None, .. } if code == "Unavailable"),
+        "{error}"
+    );
+    assert_eq!(
+        count.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "a write that may have run is not repeated"
+    );
 }

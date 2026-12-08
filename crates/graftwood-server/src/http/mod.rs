@@ -9,12 +9,14 @@ use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 
+use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use axum::{Json, Router};
 use graftwood_core::{PROTOCOL_VERSION, Repository, ServerInfo};
 use tokio::net::TcpListener;
 
-use crate::{Error, Result, ServerConfig, SharedRepository, api};
+use crate::shed::{self, Gate};
+use crate::{Error, Result, ServerConfig, SharedRepository, api, serve};
 
 /// Builds the server's HTTP routes over `repository`.
 ///
@@ -28,11 +30,23 @@ use crate::{Error, Result, ServerConfig, SharedRepository, api};
 /// # let _ = app;
 /// ```
 pub fn router(repository: SharedRepository) -> Router {
+    let defaults = ServerConfig::default();
+    router_with(
+        repository,
+        Gate::new(defaults.max_in_flight, defaults.max_queued),
+    )
+}
+
+/// The routes behind a load-shedding gate. `/healthz` and `/v1/version` sit
+/// outside it, so a busy server still answers a health check.
+fn router_with(repository: SharedRepository, gate: Arc<Gate>) -> Router {
+    let api = api::routes()
+        .with_state(api::App::new(repository))
+        .layer(from_fn_with_state(gate, shed::shed));
     Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/version", get(version))
-        .merge(api::routes())
-        .with_state(api::App::new(repository))
+        .merge(api)
 }
 
 async fn healthz() -> &'static str {
@@ -50,6 +64,8 @@ pub struct Server {
     listener: TcpListener,
     local_addr: SocketAddr,
     repository: SharedRepository,
+    gate: Arc<Gate>,
+    bounds: serve::Bounds,
 }
 
 impl Server {
@@ -82,6 +98,11 @@ impl Server {
             listener,
             local_addr,
             repository: Arc::new(RwLock::new(repository)),
+            gate: Gate::new(config.max_in_flight, config.max_queued),
+            bounds: serve::Bounds {
+                max_connections: config.max_connections,
+                header_timeout: std::time::Duration::from_millis(config.header_timeout_ms),
+            },
         })
     }
 
@@ -98,10 +119,13 @@ impl Server {
     ///
     /// Returns [`Error::Serve`] when the listener fails.
     pub async fn serve(self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<()> {
-        axum::serve(self.listener, router(self.repository))
-            .with_graceful_shutdown(shutdown)
-            .await
-            .map_err(Error::Serve)
+        serve::run(
+            self.listener,
+            router_with(self.repository, self.gate),
+            self.bounds,
+            shutdown,
+        )
+        .await
     }
 }
 

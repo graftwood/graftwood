@@ -45,6 +45,9 @@ pub enum Error {
         code: String,
         /// The server's explanation.
         message: String,
+        /// On `Unavailable`: `Some(false)` when the tier refused the request
+        /// before running or forwarding it, so a write may be repeated.
+        processed: Option<bool>,
     },
     /// A rebase, revert, or land conflicts with what the target changed. The
     /// server created nothing and moved nothing; `paths` lists every
