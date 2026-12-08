@@ -187,9 +187,8 @@ Each task is test-first and its own pull request, stacked. Paths are under
 12. **`graftwood-cache`.** New crate and binary. `--listen`, `--upstream`,
     `--max-bytes`, `--upstream-concurrency`, `--max-queued`, `--ca-file`,
     `--allow-remote-clients`. It serves `POST /v1/objects` and answers every other
-    route 404. The spec also names `HasObjects`, but the server has no route for it
-    today (the routes are in `graftwood-server/src/api/mod.rs`), so the cache
-    serves only what exists; see the first open question. Memory-only, two generations.
+    route 404. The server has no `HasObjects` route (see
+    `graftwood-server/src/api/mod.rs`), so the cache serves only what exists. Memory-only, two generations.
     Verifies every upstream object. Shares one upstream fetch among concurrent
     requests. Tests: a miss fetches once and a hit does not; eight concurrent
     requests for one object cost one upstream request; a forged upstream object is
@@ -243,12 +242,10 @@ Each task is test-first and its own pull request, stacked. Paths are under
 
 ## Risks and open questions
 
-- **`HasObjects` has no route.** The API spec lists it and the network tiers spec
-  sends it to the cache, but the server serves only `POST /v1/objects` for
-  objects, and a client learns what is missing from `PutBlobs`. Either the spec
-  drops `HasObjects` from the cache and daemon routing (the plan's assumption), or
-  the operation is added first as its own change. This is a spec amendment to make
-  before task 12, in the same pull request as this plan's acceptance.
+- **`HasObjects` is not an operation the server has.** The API spec lists it, but
+  the server has no route and the git ingestion spec adds none, so the cache and
+  daemon route only `GetObjects`. The tiers, security and hosting specs now say so;
+  the API spec's table is a separate discrepancy that this phase does not touch.
 - **`ureq` and TLS.** If it cannot take a custom root store, task 10 grows by a
   client of our own (decision 7). The spike is the first commit of that task.
 - **The peer check without `unsafe`.** It needs a safe wrapper around

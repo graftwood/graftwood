@@ -97,8 +97,8 @@ socket is.
 ```
 
 The cache is optional. A daemon has two URLs: `--upstream`, the server, and an
-optional `--cache`. With a cache, the daemon sends the two object reads,
-`GetObjects` and `HasObjects`, to it, and every other call, writes and mutable
+optional `--cache`. With a cache, the daemon sends the one object read,
+`GetObjects`, to it, and every other call, writes and mutable
 queries included, straight to the server. A cache's `--upstream` is the server.
 Each is a URL, so the topology is configuration: a daemon with no `--cache` is
 the phase 5 arrangement, unchanged.
@@ -152,16 +152,13 @@ What changes is TLS in the clients.
 ### The cache
 
 `graftwood-cache` is a new crate and binary, `crates/graftwood-cache`,
-`publish = false`. It serves the two object routes on `--listen`, and asks one
+`publish = false`. It serves the object route on `--listen`, and asks one
 `--upstream`, the server, for what it does not hold.
 
 - **`GetObjects` (`POST /v1/objects`).** Answer what the cache holds, ask the
   upstream for the rest in one request, verify every received object against its
   id, keep it, and return it. Concurrent requests for the same missing object
   share one upstream fetch.
-- **`HasObjects`** is answered from the cache where it can be, and by the
-  upstream otherwise. A cache never says an object is missing unless the
-  upstream did.
 - **Every other route is refused** with a `404`. A daemon never sends one, and a
   cache that forwarded them would become a place credentials and mutable data
   pass through. It holds no refs, no log, and no derived data.
@@ -185,7 +182,7 @@ two tiers cannot disagree about it.
 
 ### Which calls go where
 
-A daemon with a `--cache` sends `GetObjects` and `HasObjects` to it and everything
+A daemon with a `--cache` sends `GetObjects` to it and everything
 else to its `--upstream`. The rest of the contract is the daemon's today.
 
 - `DaemonInfo.upstream` is the server, with or without a cache, so `gw`'s check
@@ -194,7 +191,7 @@ else to its `--upstream`. The rest of the contract is the daemon's today.
 - A cache that answers `Unavailable`, or cannot be reached, is retried with
   backoff. The daemon does not fetch the objects from the server instead, since
   the object reads are what a regional cache exists to absorb.
-- A cache refuses any route but the two above, so a daemon that sent it a write
+- A cache refuses any route but that one, so a daemon that sent it a write
   by mistake would learn at once, and the cache would never hold the request.
 
 ### Load shedding in the server
@@ -386,7 +383,7 @@ acceptance criteria below carry each.
   upstream again.
 - A cache that is handed an object not matching its id by a hostile upstream
   does not store or return it.
-- A daemon with a `--cache` sends `GetObjects` and `HasObjects` to the cache and
+- A daemon with a `--cache` sends `GetObjects` to the cache and
   every other call to the server, shown by a test that records the requests each
   one receives, and the cache refuses every other route with a `404`.
 - `gw` through a daemon with a cache goes through that daemon, which reports the

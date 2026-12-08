@@ -315,8 +315,8 @@ Phase 10 adds a regional cache between daemons and the server (see
 strict tiering would have it, a compromised cache would see every caller's token,
 and a token can write and land. So the cache is kept out of the credential path.
 
-- **Only object reads go through a cache.** A daemon sends `GetObjects` and
-  `HasObjects` to its cache, when it has one, and every other call, writes and
+- **Only object reads go through a cache.** A daemon sends `GetObjects`
+  to its cache, when it has one, and every other call, writes and
   mutable queries included, straight to the server. The cache never receives a
   user token, a `write` token, or a `land:` token. This amends the architecture's
   rule that a tier calls only the one above it: for object reads the daemon's next
