@@ -105,10 +105,10 @@ pub use graftwood_proto;
 pub use graftwood_proto::{
     Change, ChangesRequest, ChangesResponse, Changeset, ChangesetInfo, ChangesetRecord,
     ChangesetSummary, CreateChangeset, DaemonInfo, DiffPage, DiffRequest, EntryKind, ErrorBody,
-    FetchObjects, IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse,
+    FetchObjects, IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse, ListRefs,
     ListTreeRequest, ListedEntry, LogPage, LogRequest, MergeBaseRequest, MergeBaseResponse,
     ObjectId, ObjectKind, PROTOCOL_VERSION, ParseIdError, PathError, ReadFileRequest,
-    RebaseRequest, RebaseResponse, RefValue, RepoPath, Rescan, RevertRequest, ServerInfo,
+    RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, Rescan, RevertRequest, ServerInfo,
     StatEntry, StatRequest, StoredObjects, Token, TreeEntry, TreePage, UpdateRef, WatchRequest,
     WatchResponse, daemon, is_compatible, server, version,
 };

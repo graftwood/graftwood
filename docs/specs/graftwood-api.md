@@ -100,7 +100,7 @@ changeset. That is how work in progress is represented.
 | Operation | Request | Response |
 | --- | --- | --- |
 | `ResolveRef` | `name` | `{ target, version }` or `NotFound` |
-| `ListRefs` | `prefix?` | `refs: [{ name, target, version }]` |
+| `ListRefs` | `prefix?`, `limit?`, `after?` (protocol 1.5) | `refs: [{ name, target, version }]`, `next?` |
 | `UpdateRef` | `name`, `expected: Option<ChangesetId>`, `new: ChangesetId` | `{ version }` or `RefConflict { actual }` |
 
 `expected: None` means the ref must not exist yet. Deleting refs is not part of
