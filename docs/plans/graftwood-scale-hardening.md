@@ -1,6 +1,6 @@
 # Plan: Scale hardening
 
-- **Status:** In progress (phase 11)
+- **Status:** Done (phase 11)
 - **Specification:**
   [`../specs/graftwood-scale-hardening.md`](../specs/graftwood-scale-hardening.md)
 - **Builds on:** [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md),
@@ -215,4 +215,4 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 - [x] 6. Simulation harness and its README
 - [x] 7. Seeded runs, longer run reported
 - [x] 8. `CommitSize` and the report columns
-- [ ] 9. Docs and indexes
+- [x] 9. Docs and indexes
