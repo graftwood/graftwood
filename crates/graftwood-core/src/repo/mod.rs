@@ -845,6 +845,38 @@ impl Repository {
 
     /// A ref's current value.
     ///
+    /// Refs are versioned independently, so two calls can see two different moments:
+    /// nothing here reads `main` and `release` together. A caller that needs two refs to
+    /// agree resolves each once and then asks about the changesets it got, which are
+    /// immutable and so have one answer.
+    ///
+    /// ```
+    /// use graftwood_core::{Change, CreateChangeset, EntryKind, RepoPath, Repository, UpdateRef};
+    ///
+    /// let mut repo = Repository::new();
+    /// let blob = repo.put_blob(b"one")?;
+    /// let change = |blob| Change::Upsert {
+    ///     path: RepoPath::new("a.txt").unwrap(),
+    ///     kind: EntryKind::File,
+    ///     blob,
+    /// };
+    /// let first = repo.create_changeset(CreateChangeset::new(vec![], vec![change(blob)], "t", "one"))?;
+    /// repo.update_ref("main", UpdateRef::new(None, first.id))?;
+    ///
+    /// // The caller resolves `main` once and keeps the changeset it names.
+    /// let seen = repo.get_ref("main")?;
+    ///
+    /// // Another writer moves `main`; a second read now sees a different value ...
+    /// let blob = repo.put_blob(b"two")?;
+    /// let second = repo.create_changeset(CreateChangeset::new(vec![first.id], vec![change(blob)], "t", "two"))?;
+    /// repo.update_ref("main", UpdateRef::new(Some(first.id), second.id))?;
+    /// assert_ne!(repo.get_ref("main")?.target, seen.target);
+    ///
+    /// // ... but the changeset the first read named still answers the same.
+    /// assert_eq!(repo.changeset(seen.target)?.info.root_tree, first.root_tree);
+    /// # Ok::<(), graftwood_core::Error>(())
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns [`Error::InvalidPath`] for an invalid name and

@@ -106,6 +106,24 @@ changeset. That is how work in progress is represented.
 `expected: None` means the ref must not exist yet. Deleting refs is not part of
 the first phases.
 
+**`ListRefs` is paged.** Refs come back in name order. `after` is the last name of
+the previous page and `next` the name to pass as `after` for the following one; `next`
+is absent on the last page. The server has a maximum page (`--max-ref-page`, default
+1,000): a `limit` above it is lowered to it, and a missing `limit` means it. (This
+differs from the other listings below, which refuse a `limit` above the maximum.) A
+`limit` of zero, or an `after` outside the `prefix`, fails with `InvalidArgument`.
+`prefix` matches whole path segments, as a `Diff` path does: `release` lists `release`
+and `release/1`, not `releases`. A page is a view of the names at the moment it was read:
+a ref created between two pages may or may not appear in the later one, and a name is
+never listed twice. A request with no field behaves as it did before paging for any server
+whose refs fit in one page, and a caller that needs every ref follows `next`.
+
+**Refs are independent.** Every ref has its own version, and `UpdateRef` is serialized
+per ref. No operation reads two refs atomically: `ResolveRef` twice, or `ListRefs`
+across pages, may observe different moments. A caller that needs two refs to agree
+names a changeset, not a ref, because a changeset is immutable and every question about
+it has one answer.
+
 ### Reading snapshots
 
 | Operation | Request | Response |
@@ -189,6 +207,9 @@ of zero or above the maximum fails with `LimitExceeded`.
 | `Log` | 1,000 | 10,000 |
 | `ListTree` | 1,000 | 10,000 |
 | `Diff` | 10,000 | 100,000 |
+
+`ListRefs` is the exception: it lowers a `limit` above its maximum instead of failing
+(see [Refs](#refs)).
 
 ### Rebase, revert, and landing
 
@@ -277,6 +298,7 @@ an error: the root is registered and every `Changes` for it answers
 | `MergeConflict { paths }` | a rebase, revert, or land found conflicting paths; the error body lists them |
 | `PermissionDenied { path }` | the caller may not change or read a path |
 | `LimitExceeded { limit }` | a batch, blob, page, or change-count limit was exceeded |
+| `InvalidArgument { reason }` | a request names something that cannot be what it asks for: a `ListRefs` cursor outside its prefix, a `limit` of zero, or an id that does not parse |
 | `NotOnFirstParentLine { until }` | `Log`'s `until` is not on `from`'s first-parent line |
 | `CorruptObject { id }` | stored or received bytes do not hash to their id |
 | `StorageError { operation }` | a store failed to read or write; after a failed write the repository refuses writes until it is restarted |
