@@ -27,7 +27,13 @@ pub(super) async fn objects(
     State(proxy): State<Arc<Proxy>>,
     Json(request): Json<FetchObjects>,
 ) -> Response {
-    graftwood_tier::serve_objects(&proxy.objects, &proxy.bound, &proxy.upstream, request.ids).await
+    graftwood_tier::serve_objects(
+        &proxy.objects,
+        &proxy.bound,
+        &proxy.object_source,
+        request.ids,
+    )
+    .await
 }
 
 /// `POST /v1/blobs`.
