@@ -4,7 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use graftwood_proto::{
-    Change, ChangesetInfo, CreateChangeset, EntryKind, ObjectId, ObjectKind, RepoPath, UpdateRef,
+    Change, ChangesetInfo, CreateChangeset, EntryKind, ListRefs, ObjectId, ObjectKind, RepoPath,
+    UpdateRef,
 };
 
 use super::{MAX_CHANGES, MAX_FETCH_OBJECTS, MAX_TEXT, Repository};
@@ -1271,5 +1272,159 @@ fn a_fetch_is_refused_past_its_object_or_byte_limit() {
     refused(
         repo.fetch_frames(&vec![small; MAX_FETCH_OBJECTS + 1]),
         MAX_FETCH_OBJECTS as u64,
+    );
+}
+
+/// A repository with one changeset and a ref for each of `names`.
+fn repo_with_refs(names: &[&str]) -> Repository {
+    let mut repo = Repository::with_clock(FixedClock(1));
+    let change = upsert(&mut repo, "a.txt", b"a");
+    let info = commit(&mut repo, &[], vec![change]).unwrap();
+    for name in names {
+        repo.update_ref(name, UpdateRef::new(None, info.id))
+            .unwrap();
+    }
+    repo
+}
+
+fn listed(page: &crate::RefPage) -> Vec<&str> {
+    page.refs.iter().map(|value| value.name.as_str()).collect()
+}
+
+fn request(prefix: Option<&str>, limit: Option<u32>, after: Option<&str>) -> ListRefs {
+    let mut request = ListRefs::new();
+    request.prefix = prefix.map(str::to_owned);
+    request.limit = limit;
+    request.after = after.map(str::to_owned);
+    request
+}
+
+#[test]
+fn refs_are_listed_in_name_order() {
+    let repo = repo_with_refs(&["main", "release/2", "alpha", "release/1"]);
+    let page = repo.list_refs(&ListRefs::new(), 100).unwrap();
+    assert_eq!(listed(&page), ["alpha", "main", "release/1", "release/2"]);
+    assert_eq!(page.next, None);
+    assert!(page.refs.iter().all(|value| value.version == 1));
+}
+
+#[test]
+fn a_prefix_matches_whole_segments_only() {
+    let repo = repo_with_refs(&["release", "release-x", "release/1", "release/2", "releases"]);
+    let page = repo
+        .list_refs(&request(Some("release"), None, None), 100)
+        .unwrap();
+    assert_eq!(listed(&page), ["release", "release/1", "release/2"]);
+    let page = repo.list_refs(&request(Some("release/"), None, None), 100);
+    assert!(
+        matches!(page, Err(Error::InvalidPath(_))),
+        "a trailing slash is not a path"
+    );
+    let page = repo.list_refs(&request(Some(""), None, None), 100).unwrap();
+    assert_eq!(page.refs.len(), 5, "an empty prefix lists everything");
+    let page = repo
+        .list_refs(&request(Some("nothing"), None, None), 100)
+        .unwrap();
+    assert!(page.refs.is_empty() && page.next.is_none());
+}
+
+#[test]
+fn a_limit_pages_and_next_resumes_after_the_last_name() {
+    let repo = repo_with_refs(&["a", "b", "c", "d", "e"]);
+    let mut seen = Vec::new();
+    let mut after: Option<String> = None;
+    let mut pages = 0;
+    loop {
+        let page = repo
+            .list_refs(&request(None, Some(2), after.as_deref()), 100)
+            .unwrap();
+        pages += 1;
+        seen.extend(listed(&page).into_iter().map(str::to_owned));
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(seen, ["a", "b", "c", "d", "e"], "every ref once, in order");
+    assert_eq!(pages, 3);
+    // A page that ends exactly at the last ref has no next.
+    let page = repo.list_refs(&request(None, Some(5), None), 100).unwrap();
+    assert_eq!(page.next, None);
+}
+
+#[test]
+fn paging_a_prefix_includes_the_exact_name_once_and_resumes_across_it() {
+    let repo = repo_with_refs(&["release", "release/1", "release/2", "release/3"]);
+    let first = repo
+        .list_refs(&request(Some("release"), Some(2), None), 100)
+        .unwrap();
+    assert_eq!(listed(&first), ["release", "release/1"]);
+    assert_eq!(first.next.as_deref(), Some("release/1"));
+    let second = repo
+        .list_refs(
+            &request(Some("release"), Some(2), first.next.as_deref()),
+            100,
+        )
+        .unwrap();
+    assert_eq!(listed(&second), ["release/2", "release/3"]);
+    // Resuming from the exact name itself skips it and lists the children.
+    let from_exact = repo
+        .list_refs(&request(Some("release"), None, Some("release")), 100)
+        .unwrap();
+    assert_eq!(listed(&from_exact), ["release/1", "release/2", "release/3"]);
+}
+
+#[test]
+fn a_ref_created_between_pages_never_repeats_a_name() {
+    let mut repo = repo_with_refs(&["b", "d", "f"]);
+    let first = repo.list_refs(&request(None, Some(2), None), 100).unwrap();
+    assert_eq!(listed(&first), ["b", "d"]);
+    let target = repo.get_ref("b").unwrap().target;
+    // One before the cursor and one after it.
+    repo.update_ref("a", UpdateRef::new(None, target)).unwrap();
+    repo.update_ref("e", UpdateRef::new(None, target)).unwrap();
+    let second = repo
+        .list_refs(&request(None, Some(10), first.next.as_deref()), 100)
+        .unwrap();
+    assert_eq!(
+        listed(&second),
+        ["e", "f"],
+        "the new ref after the cursor appears, the one before does not"
+    );
+}
+
+#[test]
+fn a_limit_above_the_maximum_is_lowered_and_a_missing_one_means_the_maximum() {
+    let repo = repo_with_refs(&["a", "b", "c", "d"]);
+    let page = repo
+        .list_refs(&request(None, Some(1_000), None), 3)
+        .unwrap();
+    assert_eq!(page.refs.len(), 3);
+    assert_eq!(page.next.as_deref(), Some("c"));
+    let page = repo.list_refs(&ListRefs::new(), 2).unwrap();
+    assert_eq!(page.refs.len(), 2);
+    assert_eq!(page.next.as_deref(), Some("b"));
+}
+
+#[test]
+fn a_cursor_outside_the_prefix_or_a_zero_limit_is_an_invalid_argument() {
+    let repo = repo_with_refs(&["release/1", "releases"]);
+    for after in ["releases", "main", "releas"] {
+        let error = repo
+            .list_refs(&request(Some("release"), None, Some(after)), 100)
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::InvalidArgument { .. }),
+            "{after}: {error}"
+        );
+    }
+    let error = repo
+        .list_refs(&request(None, Some(0), None), 100)
+        .unwrap_err();
+    assert!(matches!(error, Error::InvalidArgument { .. }), "{error}");
+    assert_eq!(error.code(), "InvalidArgument");
+    assert_eq!(
+        error.to_string(),
+        "invalid argument: a limit of zero lists nothing"
     );
 }

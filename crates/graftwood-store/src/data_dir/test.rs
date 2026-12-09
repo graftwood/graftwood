@@ -13,8 +13,8 @@ use graftwood_core::testing::{
     FaultMode, Faults, FaultyMetadataStore, FaultyObjectStore, assert_equivalent, build_history,
 };
 use graftwood_core::{
-    Change, CreateChangeset, EntryKind, Error, FixedClock, LandRequest, MetadataStore, ObjectId,
-    Replayed, RepoPath, Repository, UpdateRef, land,
+    Change, CreateChangeset, EntryKind, Error, FixedClock, LandRequest, ListRefs, MetadataStore,
+    ObjectId, Replayed, RepoPath, Repository, UpdateRef, land,
 };
 
 use super::{DataDir, open_repository};
@@ -504,4 +504,48 @@ fn a_group_whose_work_panics_is_rolled_back_and_the_repository_stays_writable() 
     assert_eq!(reopened.log_len(), ids.len() + 1);
     assert!(!reopened.contains_object(lost_blob).unwrap());
     assert_no_dangling(&reopened, &[info.id]);
+}
+
+#[test]
+fn a_repository_reopened_from_disk_lists_its_refs_in_order_and_pages_them() {
+    let scratch = Scratch::new("list-refs");
+    let root = scratch.path().join("data");
+    let mut written = reopen(&root);
+    let ids = build_history(&mut written, 1);
+    for name in ["tags/b", "alpha", "tags/a", "zeta"] {
+        written
+            .update_ref(name, UpdateRef::new(None, ids[0]))
+            .unwrap();
+    }
+    let before = written.list_refs(&ListRefs::new(), 100).unwrap();
+    drop(written);
+
+    let reopened = reopen(&root);
+    let after = reopened.list_refs(&ListRefs::new(), 100).unwrap();
+    assert_eq!(
+        after, before,
+        "the same refs, versions and order after a restart"
+    );
+    let names: Vec<&str> = after.refs.iter().map(|value| value.name.as_str()).collect();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(names, sorted, "in name order");
+    let mut request = ListRefs::new();
+    request.limit = Some(2);
+    let first = reopened.list_refs(&request, 100).unwrap();
+    assert_eq!(first.refs.len(), 2);
+    request.after = first.next.clone();
+    let mut paged = first.refs.clone();
+    loop {
+        let page = reopened.list_refs(&request, 100).unwrap();
+        paged.extend(page.refs);
+        match page.next {
+            Some(next) => request.after = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(
+        paged, after.refs,
+        "paging two at a time lists every ref once"
+    );
 }
