@@ -259,7 +259,12 @@ each builds on the one before.
     [`graftwood-network-tiers.md`](graftwood-network-tiers.md)). The
     inter-machine transport, the regional cache, load shedding, and the upstream
     concurrency bounds.
-11. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
+11. **Scale hardening** (a draft, specified in
+    [`graftwood-scale-hardening.md`](graftwood-scale-hardening.md) and planned
+    in the [scale hardening plan](../plans/graftwood-scale-hardening.md)).
+    A bounded `ListRefs`, the rule that refs are independent, a seeded
+    simulation of concurrent writers, and a measure of what a commit sends.
+12. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
    checkouts, read access control, and object chunking for very large files.
 
 ## Acceptance criteria

@@ -1,0 +1,176 @@
+# Plan: Scale hardening
+
+- **Status:** Draft (phase 11)
+- **Specification:**
+  [`../specs/graftwood-scale-hardening.md`](../specs/graftwood-scale-hardening.md)
+- **Builds on:** [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md),
+  [`graftwood-network-tiers.md`](graftwood-network-tiers.md)
+
+## Goal
+
+Bound `ListRefs`, state that refs are independent, check the ref and landing
+invariants over seeded concurrent runs, and measure the bytes a commit sends.
+
+## Non-goals
+
+As in the spec: compaction, a multi-ref snapshot, redirecting bulk reads,
+spreading objects over several caches, and a formal model.
+
+## Decisions to confirm in review
+
+1. **`ListRefs` is implemented here, not only bounded.** The spec lists it but no
+   route, engine method, or client call exists today, so there is nothing to
+   bound. Task 1 reads the code first and records what it finds.
+2. **Protocol 1.5, additive.** Three optional fields. The version bump is its own
+   commit so a client's bind rule is tested before anything uses the fields.
+3. **The simulation lives in `graftwood-core`** and uses the engine's in-memory
+   stores and `FixedClock`. A server or HTTP layer would add nothing the engine
+   does not already decide, and would add threads.
+4. **The scheduler is ours, about eighty lines, with a small seeded generator**
+   written for it. No `rand` dependency: the generator must not change between
+   releases, or old seeds stop reproducing.
+5. **`CommitSize` measures request bytes at the client**, not server logs, so the
+   scenario needs no server hook. The git side asks `git pack-objects --stdout`
+   for the pack a push of that commit would send, against the previous commit.
+
+## Design
+
+**Where the code goes.**
+
+- `graftwood-proto/src/refs/`: the three fields.
+- `graftwood-core`: a paginated `list_refs` on the engine, over a new
+  `MetadataStore` method if the existing ones cannot answer in name order.
+- `graftwood-server/src/api/` and `config/`: the route and `--max-ref-page`.
+- `graftwood/src/client/`: a method that follows `next`.
+- `graftwood-core/src/testing/simulation/`: the harness, with `mod.rs`,
+  `types.rs`, `test.rs`, and `README.md` for its design.
+- `graftwood-core/tests/simulation.rs`: the fixed seeds, against the public API.
+- `benchmarks/src/scenario/`: `CommitSize`, and `report/` for the percentiles.
+
+## Tasks
+
+Each task starts with a failing test and ends with the four contract commands
+green.
+
+### 1. Read the ref code
+
+No change. Find where refs are stored and read (`MetadataStore`, the engine's
+`resolve_ref`, the server's `get_ref`), whether the stores can list in name
+order, and what the SQLite store would need (an index on name or a range
+query). Record the finding at the top of this plan, and change tasks 2 to 4 if
+it differs from what they assume.
+
+### 2. Protocol 1.5
+
+- Test first: `crates/graftwood-proto/src/refs/test.rs` pins the serde form of
+  the request with and without `limit` and `after`, and of the response with and
+  without `next`, and that an old-form body still decodes.
+- Add the fields in `refs/types.rs`. Bump `PROTOCOL_VERSION` to `(1, 5)` and
+  extend `version/test.rs`: a 1.4 server still binds a 1.5 client for every
+  operation but a `ListRefs` that needs paging, as the bind rule says.
+- Update the protocol version in `docs/specs/graftwood-api.md`.
+
+### 3. The engine's `list_refs`
+
+- Tests first, in `crates/graftwood-core/src/repo/test.rs`: refs come back in
+  name order; `prefix` matches whole segments (`release` lists `release/1`, not
+  `releases`); a `limit` pages and `next` resumes after the last name; a name is
+  never repeated when a ref is created between pages; an `after` outside the
+  prefix is `InvalidArgument`; a `limit` above the maximum is lowered.
+- Implement it for the in-memory store and for SQLite (`graftwood-store`), with
+  one shared conformance test over both, as the existing store tests do.
+- Add no variant to `Error` unless `InvalidArgument` is missing; if it is, it
+  needs its own test.
+
+### 4. The route and the client
+
+- Tests first: `crates/graftwood-server/tests/` lists refs through HTTP across
+  pages, and refuses a bad `after`; `--max-ref-page` lowers the page; the daemon
+  forwards the route unchanged, with the daemon's existing proxy test showing
+  that it is never cached.
+- Add `GET /v1/refs?prefix&limit&after` in `api/mod.rs`. It does not collide with
+  `/v1/refs/{*name}`; a test names both.
+- Add the client method in `graftwood/src/client/mod.rs`, with a variant that
+  follows `next` to the end for callers that want every ref.
+
+### 5. State that refs are independent
+
+- Edit `docs/specs/graftwood-api.md`: the new `ListRefs` row, the paging rules,
+  and the section from the spec. Move the hosting spec's use of `ListRefs`
+  (`graftwood-hosting.md`, resynchronizing) to say it follows `next`.
+- Add a doc test to the engine's `resolve_ref` showing that a caller that needs
+  agreement names a changeset.
+
+### 6. The simulation harness
+
+- Tests first, `simulation/test.rs`: the generator gives the same sequence for
+  a seed and different sequences for different seeds, and its first outputs for
+  one seed are pinned; a schedule of writers is the same on two runs; a store
+  that is made to move a ref without raising its version is caught by invariant 1
+  with the seed in the message.
+- Implement the generator, the scheduler, and the writers' step functions in
+  `simulation/`. Writers use only the public engine. Faults use the existing
+  `FaultMode` points from `testing/faults.rs`.
+- Implement the six invariants as one `check` function that runs after every
+  step and returns a typed violation, not a string.
+- Write `simulation/README.md`: the design, the public surface, how to rerun a
+  failing seed, and why the generator is our own.
+
+### 7. The seeded runs
+
+- `crates/graftwood-core/tests/simulation.rs` runs a fixed list of seeds, three
+  writers on one ref, three on different refs, and one with injected faults, each
+  for a bounded number of steps. The first numbers are 64 seeds of 200 steps
+  and the run must finish in under ten seconds on the CI runner; if it does not,
+  reduce the seeds and say so here.
+- Add `GRAFTWOOD_SIM_SEEDS` as an environment variable for a longer run, read
+  only by this test, documented in `.env.example`. No network or clock is used
+  and the default run needs no variable.
+- Run the longer count once by hand before opening the pull request, and report
+  the result in it.
+
+### 8. `CommitSize`
+
+- Tests first, `benchmarks/src/scenario/test.rs`: the scenario's sizes are the
+  same on two runs of one fixture; a one-line change reports fewer bytes than a
+  change to a hundred files; percentiles of a known list are computed as the
+  spec says, with the lower middle value for the median as the chart does.
+- Implement the scenario in `benchmarks/src/scenario/` and the recording of
+  request bytes in the Graftwood backend; the git backend runs `git
+  pack-objects --stdout` on the commit's objects and counts the bytes.
+- Add median, 90th and 99th percentile to the `report/` table and the JSON. The
+  chart is unchanged, and `chart/` ignores the new rows, with a test.
+- Update `benchmarks/README.md` and `GIT.md` with what the numbers mean and
+  what they do not: the git number is a pack to one remote with the previous
+  commit as base, not a measure of every git workflow.
+
+### 9. Docs
+
+- Add the phase to the delivery list in
+  `docs/specs/graftwood-architecture.md` (this change moves "Later" to 12).
+- Add the spec and plan to both `README.md` indexes, and the research note to
+  `docs/research/README.md` (done with the spec).
+- Mark the spec Implemented and this plan complete when the tasks land.
+
+## Verification
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo build --all-targets --all-features
+cargo test --all-features
+cargo test -p graftwood-core --test simulation
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
+```
+
+## Completion checklist
+
+- [ ] 1. Ref code read and findings recorded
+- [ ] 2. Protocol 1.5
+- [ ] 3. Engine `list_refs`, both stores
+- [ ] 4. Route, `--max-ref-page`, client
+- [ ] 5. API spec states independent refs
+- [ ] 6. Simulation harness and its README
+- [ ] 7. Seeded runs, longer run reported
+- [ ] 8. `CommitSize` and the report columns
+- [ ] 9. Docs and indexes
