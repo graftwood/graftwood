@@ -170,7 +170,7 @@ fn a_ref_listing_goes_to_the_server_each_time_and_is_never_kept() {
     let empty = ask(&socket, "GET", "/v1/refs?limit=10", b"");
     assert_eq!(empty, direct(&server, "GET", "/v1/refs?limit=10", b""));
     let none: graftwood_core::RefPage = serde_json::from_slice(&empty.body).unwrap();
-    assert!(none.refs.is_empty());
+    assert_eq!(none.refs, []);
 
     let blob = b"listed";
     let id = object_id(ObjectKind::Blob, blob);
