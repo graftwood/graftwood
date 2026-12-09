@@ -151,7 +151,9 @@ pub(super) fn refuse_collisions(
 /// ref or the changes cannot be read.
 pub(crate) fn update(link: &Link, root: &Path) -> Result<Updated> {
     let mut state = workcopy::load(root)?;
-    let client = link.client(&state.server);
+    let remote = crate::remote::working_copy_remote(root).unwrap_or_else(|| state.server.clone());
+    let client = link.client(&remote);
+    crate::remote::confirm_base(&client, &state, &remote)?;
     let tip = client.get_ref(&state.ref_name)?.target;
     if tip == state.base {
         return Ok(Updated {

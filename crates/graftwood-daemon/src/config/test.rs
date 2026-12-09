@@ -6,14 +6,17 @@ use clap::Parser;
 
 use super::{
     Cli, Command, DEFAULT_FENCE_TIMEOUT_MS, DEFAULT_JOURNAL_BOUND, DEFAULT_MAX_BYTES,
-    DEFAULT_UPSTREAM, DEFAULT_UPSTREAM_CONCURRENCY, DEFAULT_UPSTREAM_QUEUE, DaemonConfig,
+    DEFAULT_UPSTREAM_CONCURRENCY, DEFAULT_UPSTREAM_QUEUE, DaemonConfig,
 };
 
 #[test]
 fn the_defaults_forward_to_the_default_server_with_the_default_bounds() {
     let config = DaemonConfig::try_parse_from(["graftwood-daemon"]).unwrap();
     assert_eq!(config.socket, None);
-    assert_eq!(config.upstream, DEFAULT_UPSTREAM);
+    assert_eq!(
+        config.upstream, None,
+        "unset: the user's remote, or the default"
+    );
     assert_eq!(config.upstream_concurrency, DEFAULT_UPSTREAM_CONCURRENCY);
     assert_eq!(config.upstream_queue, DEFAULT_UPSTREAM_QUEUE);
 }
@@ -134,7 +137,7 @@ fn a_snapshot_to_boot_from_can_be_named_by_flag_or_builder() {
 fn the_command_line_serves_unless_a_subcommand_says_otherwise() {
     let serving = Cli::try_parse_from(["graftwood-daemon", "--upstream", "http://s:1"]).unwrap();
     assert_eq!(serving.command, None);
-    assert_eq!(serving.config.upstream, "http://s:1");
+    assert_eq!(serving.config.upstream.as_deref(), Some("http://s:1"));
 
     let snapshot = Cli::try_parse_from([
         "graftwood-daemon",

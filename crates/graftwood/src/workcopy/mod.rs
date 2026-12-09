@@ -133,6 +133,13 @@ pub(crate) fn save(root: &Path, state: &mut State) -> Result<()> {
             source: error,
         });
     }
+    // The first write of a working copy's state also records its remote, so one made
+    // before `.gw/config` existed gains it. An address that cannot be a remote is
+    // left in the state alone.
+    let config = crate::remote::working_copy_config(root);
+    if !config.exists() {
+        let _ = crate::remote::write(&config, &state.server);
+    }
     let legacy = legacy_state_path(root);
     match fs::remove_file(&legacy) {
         Ok(()) => Ok(()),

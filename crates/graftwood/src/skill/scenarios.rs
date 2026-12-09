@@ -406,18 +406,17 @@ pub(super) fn an_unreachable_server_fails_without_touching_the_working_copy() ->
     let copy = world.clone_into("copy", None);
     write(&copy, "new.txt", "new\n");
     let before = tree(&copy);
-    // A working copy remembers the server it came from, so point it at one that
-    // is not there, as a stopped server or a wrong `GRAFTWOOD_SERVER` would.
-    let mut state = crate::workcopy::load(&copy).unwrap();
-    let real = std::mem::replace(&mut state.server, unreachable_server());
-    crate::workcopy::save(&copy, &mut state).unwrap();
+    // A working copy's remote is its `.gw/config`, set by the clone; point it at a server
+    // that is not there, as a stopped server or a wrong remote would.
+    let config = crate::remote::working_copy_config(&copy);
+    let real = crate::remote::working_copy_remote(&copy).unwrap();
+    crate::remote::write(&config, &unreachable_server()).unwrap();
 
     let error = world.update(&copy).unwrap_err();
     assert!(matches!(error, Error::Request { .. }), "{error}");
     assert_eq!(tree(&copy), before, "nothing was touched");
 
-    state.server = real;
-    crate::workcopy::save(&copy, &mut state).unwrap();
+    crate::remote::write(&config, &real).unwrap();
     world.commit(&copy, "add a file").unwrap();
     world.assert_current(&copy);
     world.printed

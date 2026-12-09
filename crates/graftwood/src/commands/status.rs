@@ -49,7 +49,8 @@ pub(crate) struct Status {
 /// and [`crate::Error::Io`] when the tree cannot be read.
 pub(crate) fn status(link: &Link, root: &Path) -> Result<Status> {
     let mut state = workcopy::load(root)?;
-    let client = link.client(&state.server);
+    let client = link
+        .client(&crate::remote::working_copy_remote(root).unwrap_or_else(|| state.server.clone()));
     let observed = observe(&client, root, &mut state)?;
     let clean = observed.changes.is_empty();
     let advanced = !matches!(observed.basis, Basis::Journal { paths: 0, dirs: 0 });

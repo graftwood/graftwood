@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use clap::Parser;
 use graftwood_core::PROTOCOL_VERSION;
 
-use super::{Cli, Command, DEFAULT_AUTHOR, DEFAULT_REF, DEFAULT_SERVER, run};
+use super::{Cli, Command, DEFAULT_AUTHOR, DEFAULT_REF, run};
 use crate::Error;
 use crate::ServerClient;
 use crate::test_support::{history, real_server, scratch, unreachable_server};
@@ -21,14 +21,17 @@ fn output(cli: &Cli) -> String {
 #[test]
 fn the_server_defaults_to_a_local_graftwood_server() {
     let cli = Cli::try_parse_from(["gw", "version"]).unwrap();
-    assert_eq!(cli.server, DEFAULT_SERVER);
+    assert_eq!(
+        cli.server, None,
+        "unset: the working copy's, the user's, or the default"
+    );
     assert_eq!(cli.command, Command::Version);
 }
 
 #[test]
 fn server_is_accepted_after_the_subcommand() {
     let cli = Cli::try_parse_from(["gw", "server-info", "--server", "http://h:1"]).unwrap();
-    assert_eq!(cli.server, "http://h:1");
+    assert_eq!(cli.server.as_deref(), Some("http://h:1"));
     assert_eq!(cli.command, Command::ServerInfo);
 }
 
