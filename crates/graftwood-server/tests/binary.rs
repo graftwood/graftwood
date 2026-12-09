@@ -130,11 +130,15 @@ fn a_remote_address_is_refused_unless_asked_for_and_then_warns() {
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let first = lines.next().unwrap().unwrap();
     let second = lines.next().unwrap().unwrap();
-    // Wait until it is serving, so the signal reaches its handler and the process exits
-    // normally and writes its coverage, rather than being cut off while starting.
+    // Wait until a request is answered, which means the serve loop, and with it the
+    // signal handler, is running: a bound listener alone does not, and a process cut off
+    // before its handler is installed exits without writing its coverage.
     let port = first.rsplit(':').next().unwrap();
-    for _ in 0..100 {
-        if std::net::TcpStream::connect(format!("127.0.0.1:{port}")).is_ok() {
+    for _ in 0..200 {
+        if ureq::get(&format!("http://127.0.0.1:{port}/healthz"))
+            .call()
+            .is_ok()
+        {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));

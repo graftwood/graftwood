@@ -70,10 +70,10 @@ fn a_unix_socket_is_announced_and_a_taken_address_fails() {
         .next()
         .unwrap()
         .unwrap();
-    // Wait until it is serving, so the signal reaches its handler and the process exits
-    // normally rather than being cut off part way through starting.
-    for _ in 0..100 {
-        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+    // Wait until a request is answered, which means the serve loop, and with it the
+    // signal handler, is running, so the process exits normally and writes its coverage.
+    for _ in 0..200 {
+        if answers_health(&socket) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -98,4 +98,17 @@ fn a_unix_socket_is_announced_and_a_taken_address_fails() {
             .unwrap()
             .starts_with("graftwood-cache: ")
     );
+}
+
+/// Whether the cache on `socket` answers `GET /healthz` with `ok`.
+fn answers_health(socket: &std::path::Path) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = std::os::unix::net::UnixStream::connect(socket) else {
+        return false;
+    };
+    let request = "GET /healthz HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n";
+    let mut text = String::new();
+    stream.write_all(request.as_bytes()).is_ok()
+        && stream.read_to_string(&mut text).is_ok()
+        && text.ends_with("ok")
 }
