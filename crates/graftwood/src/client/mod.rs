@@ -65,6 +65,8 @@ impl Backoff {
 #[derive(Debug, Clone)]
 pub struct ServerClient {
     base: String,
+    /// What requests are addressed to: `base`, or a placeholder host for a socket.
+    origin: String,
     agent: ureq::Agent,
     /// The retry policy for `Unavailable`, from a busy daemon, cache, or server.
     retry: Backoff,
@@ -95,12 +97,24 @@ impl ServerClient {
         while base.ends_with('/') {
             base.pop();
         }
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build()
-            .into();
+        // A server on a Unix socket is named `unix:/path`; its requests go over the
+        // socket, and the host they carry is a placeholder.
+        let (agent, origin) = match base.strip_prefix("unix:") {
+            Some(path) => (
+                crate::link::unix_agent(PathBuf::from(path)),
+                "http://localhost".to_owned(),
+            ),
+            None => (
+                ureq::Agent::config_builder()
+                    .http_status_as_error(false)
+                    .build()
+                    .into(),
+                base.clone(),
+            ),
+        };
         Self {
             base,
+            origin,
             agent,
             retry: Backoff::DEFAULT,
             daemon: false,
@@ -514,7 +528,7 @@ impl ServerClient {
     }
 
     fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base)
+        format!("{}{path}", self.origin)
     }
 
     /// Runs `attempt`, and runs it again while a daemon in the path answers

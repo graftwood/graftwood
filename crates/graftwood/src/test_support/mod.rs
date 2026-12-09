@@ -21,6 +21,24 @@ use graftwood_server::{Server, ServerConfig};
 
 use crate::{Link, ServerClient};
 
+/// Starts a real server on the Unix socket `path` and returns the `unix:` address
+/// a client names it by.
+pub(crate) fn socket_server(path: &std::path::Path) -> String {
+    let mut config = ServerConfig::default();
+    config.listen = vec![graftwood_server::Listen::Unix(path.to_path_buf())];
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let server = Server::bind(&config).await.unwrap();
+            sender.send(()).unwrap();
+            server.serve(std::future::pending()).await.unwrap();
+        });
+    });
+    receiver.recv().unwrap();
+    format!("unix:{}", path.display())
+}
+
 /// Starts a real server on a free loopback port and returns its base URL.
 ///
 /// The server runs on its own runtime thread until the test process exits.

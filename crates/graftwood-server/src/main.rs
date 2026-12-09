@@ -22,10 +22,31 @@ async fn main() -> ExitCode {
 
 async fn run(config: ServerConfig) -> Result<()> {
     let server = Server::bind(&config).await?;
-    say(format_args!(
-        "graftwood-server listening on http://{}",
-        server.local_addr()
-    ));
+    let tcp = config
+        .listen
+        .iter()
+        .any(|listen| matches!(listen, graftwood_server::Listen::Tcp(_)));
+    if tcp {
+        say(format_args!(
+            "graftwood-server listening on http://{}",
+            server.local_addr()
+        ));
+    }
+    for socket in server.sockets() {
+        say(format_args!(
+            "graftwood-server listening on unix:{}",
+            socket.display()
+        ));
+    }
+    if config.allow_remote_clients
+        && config.listen.iter().any(|listen| {
+            matches!(listen, graftwood_server::Listen::Tcp(addr) if !addr.ip().is_loopback())
+        })
+    {
+        say(format_args!(
+            "graftwood-server: listening for other machines; nothing identifies callers and the connection is not encrypted"
+        ));
+    }
     // A second line, so the first stays exactly what scripts read the
     // address from.
     match &config.data_dir {

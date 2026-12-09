@@ -20,6 +20,8 @@ path = "src/main.rs"
 # The engine and, through its re-export, the protocol payloads: `DaemonInfo`
 # and `ErrorBody`.
 graftwood-core = { workspace = true }
+# Binding the daemon's socket so only its user can reach it, shared with the server and cache.
+graftwood-listen = { workspace = true }
 # The upstream client. The daemon reaches its server with `ServerClient`, and
 # computes its socket's default path with the same function `gw` uses to look
 # for it.

@@ -3,8 +3,10 @@
 //! Every option has a flag and a `GRAFTWOOD_*` environment variable, so the
 //! same binary runs unchanged from a shell, a container, or a service manager.
 
+use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::str::FromStr;
 
 use clap::Parser;
 
@@ -13,6 +15,39 @@ use clap::Parser;
 /// Loopback only: exposing a server beyond the machine is a deliberate choice
 /// made with `--listen`, never a default.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:7878";
+
+/// Where to listen: a TCP address, or `unix:` and the path of a socket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listen {
+    /// A TCP address. Port 0 picks a free port.
+    Tcp(SocketAddr),
+    /// A Unix socket, created mode `0600` in a directory only its user can enter.
+    Unix(PathBuf),
+}
+
+impl FromStr for Listen {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        match text.strip_prefix("unix:") {
+            Some("") => Err("a unix: address needs a path".to_owned()),
+            Some(path) => Ok(Self::Unix(PathBuf::from(path))),
+            None => text
+                .parse()
+                .map(Self::Tcp)
+                .map_err(|_| format!("{text} is neither a socket address nor unix:PATH")),
+        }
+    }
+}
+
+impl fmt::Display for Listen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tcp(addr) => write!(f, "{addr}"),
+            Self::Unix(path) => write!(f, "unix:{}", path.display()),
+        }
+    }
+}
 
 /// How the server is configured.
 #[derive(Debug, Clone, PartialEq, Eq, Parser)]
@@ -23,9 +58,16 @@ pub const DEFAULT_LISTEN: &str = "127.0.0.1:7878";
 )]
 #[non_exhaustive]
 pub struct ServerConfig {
-    /// Address to listen on. Port 0 picks a free port.
-    #[arg(long, env = "GRAFTWOOD_LISTEN", default_value = DEFAULT_LISTEN)]
-    pub listen: SocketAddr,
+    /// Where to listen: a TCP address (port 0 picks a free port) or `unix:PATH`.
+    /// Give it more than once to listen in several places at once.
+    #[arg(long, env = "GRAFTWOOD_LISTEN", default_value = DEFAULT_LISTEN, value_delimiter = ',')]
+    pub listen: Vec<Listen>,
+
+    /// Listen on a TCP address that is not loopback. Nothing yet identifies callers
+    /// and the connection is not encrypted, so without this flag such an address is
+    /// refused. Put TLS and authentication in front of the server before using it.
+    #[arg(long)]
+    pub allow_remote_clients: bool,
 
     /// Directory to keep the repository in. The server creates it if it is
     /// missing or empty, and refuses a directory it did not create. Without
@@ -60,12 +102,13 @@ impl ServerConfig {
     /// ```
     /// # use graftwood_server::ServerConfig;
     /// let config = ServerConfig::new("127.0.0.1:0".parse().unwrap());
-    /// assert_eq!(config.listen.port(), 0);
+    /// assert_eq!(config.listen, vec![graftwood_server::Listen::Tcp("127.0.0.1:0".parse().unwrap())]);
     /// ```
     #[must_use]
     pub fn new(listen: SocketAddr) -> Self {
         Self {
-            listen,
+            listen: vec![Listen::Tcp(listen)],
+            allow_remote_clients: false,
             data_dir: None,
             max_in_flight: 256,
             max_queued: 64,

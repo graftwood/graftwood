@@ -16,7 +16,7 @@ use graftwood_core::{PROTOCOL_VERSION, Repository, ServerInfo};
 use tokio::net::TcpListener;
 
 use crate::shed::{self, Gate};
-use crate::{Error, Result, ServerConfig, SharedRepository, api, serve};
+use crate::{Error, Listen, Result, ServerConfig, SharedRepository, api, serve};
 
 /// Builds the server's HTTP routes over `repository`.
 ///
@@ -61,8 +61,9 @@ async fn version() -> Json<ServerInfo> {
 /// over the configured data directory.
 #[derive(Debug)]
 pub struct Server {
-    listener: TcpListener,
+    listeners: Vec<serve::Bound>,
     local_addr: SocketAddr,
+    sockets: Vec<std::path::PathBuf>,
     repository: SharedRepository,
     gate: Arc<Gate>,
     bounds: serve::Bounds,
@@ -88,15 +89,34 @@ impl Server {
             }
             None => Repository::new(),
         };
-        let bind_error = |source| Error::Bind {
-            addr: config.listen,
-            source,
-        };
-        let listener = TcpListener::bind(config.listen).await.map_err(bind_error)?;
-        let local_addr = listener.local_addr().map_err(bind_error)?;
+        let mut listeners = Vec::new();
+        let mut local_addr = None;
+        let mut sockets = Vec::new();
+        for listen in &config.listen {
+            match listen {
+                Listen::Tcp(addr) => {
+                    if !addr.ip().is_loopback() && !config.allow_remote_clients {
+                        return Err(Error::RemoteClientsNotAllowed { addr: *addr });
+                    }
+                    let bind_error = |source| Error::Bind {
+                        addr: *addr,
+                        source,
+                    };
+                    let listener = TcpListener::bind(addr).await.map_err(bind_error)?;
+                    local_addr.get_or_insert(listener.local_addr().map_err(bind_error)?);
+                    listeners.push(serve::Bound::Tcp(listener));
+                }
+                Listen::Unix(path) => {
+                    listeners.push(serve::Bound::Unix(graftwood_listen::bind(path)?));
+                    sockets.push(path.clone());
+                }
+            }
+        }
         Ok(Self {
-            listener,
-            local_addr,
+            listeners,
+            // A server listening only on sockets has no TCP address.
+            local_addr: local_addr.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0))),
+            sockets,
             repository: Arc::new(RwLock::new(repository)),
             gate: Gate::new(config.max_in_flight, config.max_queued),
             bounds: serve::Bounds {
@@ -106,10 +126,17 @@ impl Server {
         })
     }
 
-    /// The address the server is bound to, with any port 0 resolved.
+    /// The address of the first TCP listener, with any port 0 resolved; `0.0.0.0:0`
+    /// for a server that listens only on Unix sockets.
     #[must_use]
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// The Unix sockets the server listens on.
+    #[must_use]
+    pub fn sockets(&self) -> &[std::path::PathBuf] {
+        &self.sockets
     }
 
     /// Serves [`router`] until `shutdown` resolves, then finishes in-flight
@@ -120,7 +147,7 @@ impl Server {
     /// Returns [`Error::Serve`] when the listener fails.
     pub async fn serve(self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<()> {
         serve::run(
-            self.listener,
+            self.listeners,
             router_with(self.repository, self.gate),
             self.bounds,
             shutdown,

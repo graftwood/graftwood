@@ -48,7 +48,6 @@ mod error;
 mod git;
 mod link;
 mod skill;
-mod socket;
 #[cfg(test)]
 mod test_support;
 mod workcopy;
@@ -56,5 +55,5 @@ mod workcopy;
 pub use cli::{Cli, Command, DEFAULT_AUTHOR, DEFAULT_REF, DEFAULT_SERVER, run};
 pub use client::{Forwarded, ServerClient, Tls};
 pub use error::{Error, Result};
+pub use graftwood_listen::{Untrusted, check_socket_directory, default_socket_path};
 pub use link::Link;
-pub use socket::{Untrusted, check_socket_directory, default_socket_path};

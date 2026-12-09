@@ -68,7 +68,7 @@ mod serve;
 mod shed;
 
 pub use api::{ApiError, MAX_BODY_BYTES, SharedRepository};
-pub use config::{DEFAULT_LISTEN, ServerConfig};
+pub use config::{DEFAULT_LISTEN, Listen, ServerConfig};
 pub use error::{Error, Result};
 pub use graftwood_core::ServerInfo;
 pub use http::{Server, router, shutdown_signal};

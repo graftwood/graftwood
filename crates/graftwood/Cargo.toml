@@ -20,6 +20,8 @@ path = "src/main.rs"
 # The engine and, through its re-export, the protocol payloads the client
 # decodes and the bind rule it applies.
 graftwood-core = { workspace = true }
+# The daemon's socket location and the check of the directory it is in.
+graftwood-listen = { workspace = true }
 clap = { workspace = true }
 thiserror = { workspace = true }
 ureq = { workspace = true }

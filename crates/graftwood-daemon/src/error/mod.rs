@@ -87,3 +87,31 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]
 mod test;
+
+impl From<graftwood_listen::Error> for Error {
+    fn from(error: graftwood_listen::Error) -> Self {
+        use graftwood_listen::Error as Listen;
+        match error {
+            Listen::Directory { path, source } => Self::Directory { path, source },
+            Listen::InsecureDirectory { path } => Self::InsecureDirectory { path },
+            Listen::UntrustedDirectory { path, reason } => {
+                Self::UntrustedDirectory { path, reason }
+            }
+            Listen::AlreadyRunning { path } => Self::AlreadyRunning { path },
+            Listen::Bind { path, source } => Self::Bind { path, source },
+            // `graftwood_listen::Error` is non-exhaustive; a variant added later is
+            // reported as the bind failure it is.
+            other => Self::unlisted(&other),
+        }
+    }
+}
+
+impl Error {
+    /// The bind failure a listen error this daemon does not know by name is reported as.
+    fn unlisted(error: &graftwood_listen::Error) -> Self {
+        Self::Bind {
+            path: std::path::PathBuf::new(),
+            source: std::io::Error::other(error.to_string()),
+        }
+    }
+}
