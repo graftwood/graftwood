@@ -1,6 +1,8 @@
 //! The seeded concurrency runs, against the public API: a fixed set of seeds for each
 //! scenario in the contract run, and `GRAFTWOOD_SIM_SEEDS` for a longer search.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use graftwood_core::testing::FaultMode;
 use graftwood_core::testing::simulation::{Config, WriterKind, WriterSpec, run};
 
