@@ -216,3 +216,19 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 - [x] 7. Seeded runs, longer run reported
 - [x] 8. `CommitSize` and the report columns
 - [x] 9. Docs and indexes
+
+## Mutation checks
+
+Each guard was broken in turn and the named tests run; every one failed a test.
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| `ListRefs` lists whole segments | the children range started at `prefix`, not `prefix/` | `a_prefix_matches_whole_segments_only` |
+| `ListRefs` cursor outside the prefix | the check never fires | `a_cursor_outside_the_prefix_and_a_zero_limit_are_invalid_arguments` |
+| The server's maximum page | a `limit` above it no longer lowered | `a_limit_above_the_maximum_is_lowered_and_a_missing_one_means_the_maximum` |
+| Simulation invariant 1 | the version check removed | `a_store_that_moves_a_ref_without_raising_its_version_is_caught_with_its_seed` |
+| Simulation invariant 5 | the lone-writer check removed | `the_model_refuses_two_winners_of_one_expected_and_a_version_that_skips` |
+
+The first attempt at the whole-segment mutation changed the predicate that only validates the
+cursor, so it was caught by a different test than the one named; the table is for the mutation
+that breaks the listing itself.
