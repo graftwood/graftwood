@@ -195,7 +195,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 - [x] 3. Engine `list_refs`, both stores
 - [x] 4. Route, `--max-ref-page`, client
 - [x] 5. API spec states independent refs
-- [ ] 6. Simulation harness and its README
+- [x] 6. Simulation harness and its README
 - [ ] 7. Seeded runs, longer run reported
 - [ ] 8. `CommitSize` and the report columns
 - [ ] 9. Docs and indexes

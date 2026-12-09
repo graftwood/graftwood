@@ -22,6 +22,7 @@ mod faults;
 mod history;
 mod metadata;
 mod objects;
+pub mod simulation;
 
 pub use faults::{FaultMode, Faults, FaultyMetadataStore, FaultyObjectStore};
 pub use history::{assert_equivalent, build_history};
