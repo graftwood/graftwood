@@ -56,7 +56,7 @@ enum State {
 pub(super) struct Writer {
     spec: WriterSpec,
     index: usize,
-    made: u32,
+    pub(super) made: u32,
     state: State,
 }
 

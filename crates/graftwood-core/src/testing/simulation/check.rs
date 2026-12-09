@@ -15,7 +15,7 @@ type Broken = (Invariant, String);
 #[derive(Debug)]
 pub(super) struct Model {
     /// Each ref's target and version.
-    refs: BTreeMap<String, (ObjectId, u64)>,
+    pub(super) refs: BTreeMap<String, (ObjectId, u64)>,
     /// The `(ref, expected)` pairs a successful update has used: a ref leaves the
     /// `expected` it held, and never holds it again, so each is used at most once.
     winners: HashSet<(String, ObjectId)>,
@@ -23,7 +23,7 @@ pub(super) struct Model {
     /// position. They are immutable, so one check is enough.
     verified: HashMap<ObjectId, u64>,
     trees: HashSet<ObjectId>,
-    log_len: usize,
+    pub(super) log_len: usize,
 }
 
 impl Model {
