@@ -177,6 +177,9 @@ users that differ; and the first precedence mutation was a no-op, so it was repl
 
 ## After the merge
 
-A dry run cannot exercise the release's tag, GitHub release, attestation and attach steps, which
-only run on `main`. The first release after this stack merges is their first run with
-`graftwood-cache`: check `SHA256SUMS` and one attestation then.
+The stack merged, and the first release with `graftwood-cache` is v0.2.3. Its first attempt failed
+the coverage step on a race in a binary test (the signal could arrive before the handler was
+installed, losing the process's coverage); #140 fixed it and the second attempt tagged, released,
+attached, and attested. Checked afterwards: `SHA256SUMS` matches the downloaded files, `gh
+attestation verify` passes on the macOS tarball, and `usr/bin/graftwood-cache` is in the
+`graftwood-server` `.deb`.

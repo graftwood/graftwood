@@ -111,7 +111,7 @@ This page tracks where things stand.
   and a refusal of remote clients unless asked; the daemon's `--cache`; `gw remote` and one
   upstream, recorded by `gw clone`; and the tree-safety rules. **Finding:** with the server
   on the same machine the cache is slower (109 ms against 89 ms for a clone of 2,000
-  files), as it must be; its value is a farther link, which the harness cannot show.
+  files), as it must be; its value is a farther link, which the harness cannot show. Released as v0.2.3.
 
 ## Next
 
