@@ -463,6 +463,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "graftwood-cache"
+version = "0.2.2"
+dependencies = [
+ "axum",
+ "clap",
+ "graftwood",
+ "graftwood-core",
+ "graftwood-listen",
+ "graftwood-server",
+ "graftwood-tier",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "ureq",
+]
+
+[[package]]
 name = "graftwood-core"
 version = "0.2.2"
 dependencies = [
@@ -482,6 +499,7 @@ dependencies = [
  "graftwood-listen",
  "graftwood-server",
  "graftwood-store",
+ "graftwood-tier",
  "notify",
  "serde_json",
  "thiserror",
@@ -530,6 +548,18 @@ dependencies = [
  "blake3",
  "graftwood-core",
  "rusqlite",
+]
+
+[[package]]
+name = "graftwood-tier"
+version = "0.2.2"
+dependencies = [
+ "axum",
+ "graftwood",
+ "graftwood-core",
+ "graftwood-store",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

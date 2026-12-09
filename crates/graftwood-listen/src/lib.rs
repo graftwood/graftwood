@@ -10,8 +10,10 @@
 
 mod bind;
 mod directory;
+mod listen;
 mod peer;
 
 pub use bind::{Error, bind, prepare};
 pub use directory::{Untrusted, check_socket_directory, default_socket_path};
+pub use listen::Listen;
 pub use peer::{current_user, is_same_user};

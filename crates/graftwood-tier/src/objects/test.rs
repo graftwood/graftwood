@@ -106,7 +106,7 @@ fn a_request_for_what_another_is_fetching_waits_for_it() {
     assert!(second.lead.is_none(), "the second request does not fetch");
     assert_eq!(second.follow.len(), 1);
 
-    first
+    let _ = first
         .lead
         .unwrap()
         .fill(Ok(answer(&[(id, payload.clone())])));
@@ -125,7 +125,7 @@ fn followers_hear_a_failure_and_a_later_request_tries_again() {
         content_type: Some("application/json".to_owned()),
         body: b"{\"code\":\"NotFound\"}".to_vec(),
     };
-    leader.lead.unwrap().fill(Ok(refusal.clone()));
+    let _ = leader.lead.unwrap().fill(Ok(refusal.clone()));
     let heard = wait_for(&follower.follow);
     assert_eq!(failure(&heard[&id]), &Failure::Upstream(refusal));
     assert!(node.lookup(&[id]).lead.is_some());
@@ -187,7 +187,7 @@ fn objects_nobody_asked_for_are_not_kept() {
     let node = objects("extra");
     let (wanted, extra) = (blob("wanted"), blob("unasked"));
     let lead = node.lookup(&[wanted.0]).lead.unwrap();
-    lead.fill(Ok(answer(&[wanted.clone(), extra.clone()])));
+    let _ = lead.fill(Ok(answer(&[wanted.clone(), extra.clone()])));
     assert!(node.lookup(&[extra.0]).found.is_empty());
 }
 

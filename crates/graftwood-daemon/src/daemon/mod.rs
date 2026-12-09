@@ -11,11 +11,11 @@ use graftwood::ServerClient;
 use tokio::net::UnixListener;
 
 use crate::generations::Generations;
-use crate::objects::Objects;
 use crate::proxy::{Proxy, routes};
 use crate::watch::{Backend, Notify, Registry};
 use crate::{DaemonConfig, Error, Result, snapshot, socket};
 use graftwood_store::Imported;
+use graftwood_tier::Objects;
 
 /// A bound, not-yet-serving daemon.
 #[derive(Debug)]

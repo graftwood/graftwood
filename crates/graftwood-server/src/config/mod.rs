@@ -3,51 +3,17 @@
 //! Every option has a flag and a `GRAFTWOOD_*` environment variable, so the
 //! same binary runs unchanged from a shell, a container, or a service manager.
 
-use std::fmt;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::str::FromStr;
 
 use clap::Parser;
+pub use graftwood_listen::Listen;
 
 /// The address the server listens on when none is configured.
 ///
 /// Loopback only: exposing a server beyond the machine is a deliberate choice
 /// made with `--listen`, never a default.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:7878";
-
-/// Where to listen: a TCP address, or `unix:` and the path of a socket.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Listen {
-    /// A TCP address. Port 0 picks a free port.
-    Tcp(SocketAddr),
-    /// A Unix socket, created mode `0600` in a directory only its user can enter.
-    Unix(PathBuf),
-}
-
-impl FromStr for Listen {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, String> {
-        match text.strip_prefix("unix:") {
-            Some("") => Err("a unix: address needs a path".to_owned()),
-            Some(path) => Ok(Self::Unix(PathBuf::from(path))),
-            None => text
-                .parse()
-                .map(Self::Tcp)
-                .map_err(|_| format!("{text} is neither a socket address nor unix:PATH")),
-        }
-    }
-}
-
-impl fmt::Display for Listen {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Tcp(addr) => write!(f, "{addr}"),
-            Self::Unix(path) => write!(f, "unix:{}", path.display()),
-        }
-    }
-}
 
 /// How the server is configured.
 #[derive(Debug, Clone, PartialEq, Eq, Parser)]

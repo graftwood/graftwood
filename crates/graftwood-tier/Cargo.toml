@@ -1,0 +1,27 @@
+[package]
+name = "graftwood-tier"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What a Graftwood tier that caches immutable objects shares: fetch once, verify, bound."
+keywords = ["vcs", "source-control", "cache"]
+categories = ["development-tools"]
+publish = false
+
+[dependencies]
+# The engine: object ids, frames, and the object store a tier keeps its copies in.
+graftwood-core = { workspace = true }
+# The upstream client, whose `Forwarded` answer a tier passes back as it came.
+graftwood = { workspace = true }
+axum = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["sync", "rt"] }
+
+[dev-dependencies]
+# The objects tests keep their copies in a real segment store, as the daemon does.
+graftwood-store = { workspace = true }
+
+[lints]
+workspace = true

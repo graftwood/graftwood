@@ -10,9 +10,9 @@
 
 use std::sync::Arc;
 
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Bytes, to_bytes};
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -21,8 +21,8 @@ use graftwood_core::{
     ChangesRequest, ChangesResponse, DaemonInfo, ErrorBody, WatchRequest, WatchResponse,
 };
 
-use crate::bound::Bound;
-use crate::objects::Objects;
+use graftwood_tier::{Bound, Objects, answer, unavailable};
+
 use crate::watch::{Registry, WatchError};
 
 mod fetch;
@@ -177,38 +177,6 @@ async fn pass_on(proxy: &Proxy, request: Request) -> Result<(Forwarded, Bytes), 
         ))),
         Err(_) => Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response())),
     }
-}
-
-/// The upstream's answer, passed back as it came.
-fn answer(forwarded: Forwarded) -> Response {
-    let status = StatusCode::from_u16(forwarded.status).unwrap_or(StatusCode::BAD_GATEWAY);
-    let mut response = Response::new(Body::from(forwarded.body));
-    *response.status_mut() = status;
-    if let Some(content_type) = forwarded
-        .content_type
-        .and_then(|value| HeaderValue::from_str(&value).ok())
-    {
-        response
-            .headers_mut()
-            .insert(header::CONTENT_TYPE, content_type);
-    }
-    response
-}
-
-/// `503` with an `Unavailable` error body: retry the daemon with backoff.
-fn unavailable(message: &str, processed: Option<bool>) -> Response {
-    let mut response = (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json({
-            let body = ErrorBody::new("Unavailable", message);
-            processed.map_or(body.clone(), |p| body.with_processed(p))
-        }),
-    )
-        .into_response();
-    response
-        .headers_mut()
-        .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
-    response
 }
 
 #[cfg(test)]

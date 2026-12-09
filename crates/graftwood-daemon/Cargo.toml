@@ -22,6 +22,9 @@ path = "src/main.rs"
 graftwood-core = { workspace = true }
 # Binding the daemon's socket so only its user can reach it, shared with the server and cache.
 graftwood-listen = { workspace = true }
+# The object route, the single-flight store logic, and the upstream bound it shares with
+# the regional cache.
+graftwood-tier = { workspace = true }
 # The upstream client. The daemon reaches its server with `ServerClient`, and
 # computes its socket's default path with the same function `gw` uses to look
 # for it.

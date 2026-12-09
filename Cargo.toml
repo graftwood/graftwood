@@ -32,6 +32,8 @@ repository = "https://github.com/graftwood/graftwood"
 # Where Graftwood's Unix sockets live and how a tier binds and trusts one, shared by the
 # daemon, the server, the cache, and `gw`. Published with the crates that depend on it.
 graftwood-listen = { path = "crates/graftwood-listen", version = "0.2.2" }
+# What the daemon and the regional cache share: fetch once, verify, bound.
+graftwood-tier = { path = "crates/graftwood-tier" }
 graftwood-proto = { path = "crates/graftwood-proto", version = "0.2.2" }
 # Derive macros for the crate-wide error type in `crates/graftwood-core/src/error/`.
 # Every dependency entry should carry a comment like this one saying why it is
