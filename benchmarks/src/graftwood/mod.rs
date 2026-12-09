@@ -120,6 +120,24 @@ fn run_with(
                 ])
             })
         }
+        Scenario::CachedClone => {
+            import()?;
+            let cache = RunningCache::start(&base)?;
+            // An earlier machine in the region clones once, which warms the cache.
+            let first = RunningDaemon::start(&base, Some(&cache.url), &private_home()?)?;
+            gw(&[
+                "--server",
+                &base,
+                "--daemon",
+                &first.socket()?,
+                "clone",
+                &path_arg(&workdir.join("warm"))?,
+            ])?;
+            // The measured machine is new: its daemon store is empty, the cache's is not.
+            let second = RunningDaemon::start(&base, Some(&cache.url), &private_home()?)?;
+            let socket = second.socket()?;
+            timed(|| gw(&["--server", &base, "--daemon", &socket, "clone", &clone_arg]))
+        }
         Scenario::FullClone => {
             import()?;
             timed(|| gw(&["--server", &base, "clone", &clone_arg]))
@@ -261,28 +279,9 @@ impl Watched {
         let base = server.base();
         let repo = workdir.join("repo");
         let repo_arg = path_arg(&repo)?;
-        // A directory only this user can enter, as the daemon insists, and a
-        // short path: a socket path is limited to about a hundred bytes, which
-        // a work directory deep in a build tree can pass on its own.
-        let home = std::env::temp_dir().join(format!(
-            "gwb-{}-{}",
-            std::process::id(),
-            NEXT_DAEMON.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&home);
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&home)
-                .map_err(|source| Error::Io {
-                    path: home.clone(),
-                    source,
-                })?;
-        }
+        let home = private_home()?;
         let socket = path_arg(&home.join("d.sock"))?;
-        let daemon = RunningDaemon::start(&base, &home)?;
+        let daemon = RunningDaemon::start(&base, None, &home)?;
         gw(&["--server", &base, "--daemon", &socket, "import", &repo_arg])?;
         Ok(Self {
             repo,
@@ -347,6 +346,90 @@ fn timed(operation: impl FnOnce() -> Result<()>) -> Result<Duration> {
     Ok(start.elapsed())
 }
 
+/// A directory only this user can enter, as the daemon insists, at a short path: a
+/// socket path is limited to about a hundred bytes, which a work directory deep in a
+/// build tree can pass on its own.
+fn private_home() -> Result<std::path::PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    let home = std::env::temp_dir().join(format!(
+        "gwb-{}-{}",
+        std::process::id(),
+        NEXT_DAEMON.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&home)
+        .map_err(|source| Error::Io {
+            path: home.clone(),
+            source,
+        })?;
+    Ok(home)
+}
+
+/// A regional cache on a background runtime, stopped on drop.
+struct RunningCache {
+    url: String,
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl RunningCache {
+    fn start(upstream: &str) -> Result<Self> {
+        let (ready, bound) = std::sync::mpsc::channel();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let config = graftwood_cache::CacheConfig::new(
+            graftwood_listen::Listen::Tcp(std::net::SocketAddr::from(([127, 0, 0, 1], 0))),
+            upstream,
+        );
+        let thread = std::thread::spawn(move || {
+            let runtime = match tokio::runtime::Runtime::new() {
+                Ok(runtime) => runtime,
+                Err(error) => {
+                    let _ = ready.send(Err(error.to_string()));
+                    return;
+                }
+            };
+            runtime.block_on(async move {
+                let cache = match graftwood_cache::Cache::bind(&config).await {
+                    Ok(cache) => cache,
+                    Err(error) => {
+                        let _ = ready.send(Err(error.to_string()));
+                        return;
+                    }
+                };
+                let _ = ready.send(Ok(cache.local_addr()));
+                let _ = cache
+                    .serve(async {
+                        let _ = stopped.await;
+                    })
+                    .await;
+            });
+        });
+        let address = bound
+            .recv()
+            .map_err(|error| Error::Server(error.to_string()))?
+            .map_err(Error::Server)?;
+        Ok(Self {
+            url: format!("http://{address}"),
+            stop: Some(stop),
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for RunningCache {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
 /// A node daemon on a background runtime, stopped on drop.
 struct RunningDaemon {
     stop: Option<oneshot::Sender<()>>,
@@ -359,10 +442,11 @@ struct RunningDaemon {
 static NEXT_DAEMON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl RunningDaemon {
-    fn start(upstream: &str, home: &Path) -> Result<Self> {
+    fn start(upstream: &str, cache: Option<&str>, home: &Path) -> Result<Self> {
         let (ready, bound) = std::sync::mpsc::channel();
         let (stop, stopped) = oneshot::channel::<()>();
-        let config = DaemonConfig::new(home.join("d.sock"), upstream);
+        let mut config = DaemonConfig::new(home.join("d.sock"), upstream);
+        config.cache = cache.map(str::to_owned);
         let thread = std::thread::spawn(move || {
             let runtime = match tokio::runtime::Runtime::new() {
                 Ok(runtime) => runtime,
@@ -396,6 +480,13 @@ impl RunningDaemon {
             thread: Some(thread),
             home: home.to_path_buf(),
         })
+    }
+}
+
+impl RunningDaemon {
+    /// The daemon's socket, as an argument.
+    fn socket(&self) -> Result<String> {
+        path_arg(&self.home.join("d.sock"))
     }
 }
 

@@ -1,6 +1,6 @@
 # Plan: Network tiers
 
-- **Status:** Proposed (phase 10)
+- **Status:** Done (phase 10)
 - **Specifications:** [`../specs/graftwood-network-tiers.md`](../specs/graftwood-network-tiers.md)
   and [`../specs/graftwood-network-security.md`](../specs/graftwood-network-security.md)
 - **Builds on:** [`graftwood-client-daemon.md`](graftwood-client-daemon.md), whose daemon the
@@ -112,11 +112,71 @@ mutation that breaks it must fail a test; the PRs list them.
 
 ## Completion checklist
 
-- [ ] 1. Load shedding, `processed`, direct retry.
-- [ ] 2. TLS in the clients.
-- [ ] 3. Listen guards and Unix sockets.
-- [ ] 4. `graftwood-cache`.
-- [ ] 5. The daemon's `--cache`.
-- [ ] 6. `gw remote`.
-- [ ] 7. The tree-safety rules.
-- [ ] 8. Benchmark, packaging, record.
+- [x] 1. Load shedding, `processed`, direct retry.
+- [x] 2. TLS in the clients.
+- [x] 3. Listen guards and Unix sockets.
+- [x] 4. `graftwood-cache`.
+- [x] 5. The daemon's `--cache`.
+- [x] 6. `gw remote`.
+- [x] 7. The tree-safety rules.
+- [x] 8. Benchmark, packaging, record (the packages are built and checked on a clean system in CI
+      on the PR; the release itself is item 9).
+- [x] 9. A dry-run release of the changed packages. The release workflow gained a `dry_run`
+      input (any branch; tags, releases and attests nothing) and ran from `phase10/record`
+      (run 48058339856): validation, all five package legs on native runners with the package
+      check (which starts `graftwood-cache` and clones through it), the libc benchmark, and a
+      summary job that checks `SHA256SUMS`, the file counts, and `graftwood-cache` in the
+      server `.deb`. All succeeded.
+
+The decisions above held except for these:
+
+- **`graftwood-listen` and `graftwood-tier` are two new crates,** not one. Sharing the bind
+  and peer rules (decision 4) needed one; sharing the fetch-once, verify, bound machinery
+  between the daemon and the cache (decision 5) needed the other, extracted from the daemon
+  with its tests. `graftwood-cache` is the third new crate, and it is published to no one.
+- **The cache's store is the daemon's two-generation memory store,** `Generations`, over
+  `MemoryObjectStore`: a bound in bytes with no disk, as decided.
+- **A daemon reads the user's remote, never a working copy's.** One daemon serves many working
+  copies, so `--upstream` falls back to the user's config and then the default; `gw` alone
+  reads `.gw/config`.
+- **`.gw/config` holds only `remote`.** A working copy from before gets one at its first state
+  write. Moving the remote is checked by asking the new server whether the base changeset
+  exists (`WrongRepository` when it does not); that is the only request sent first.
+- **There is no credential to scope to an origin yet,** since `gw` has no authentication until
+  the hosting spec. The origin rule is therefore tested as the part that exists: a foreign
+  `.gw/config` is sent one `GET` of the base changeset and nothing else.
+- **Tree safety was mostly already true.** Symlinks and `.gw` were refused; the build added the
+  refusal of `..`, empty components, and absolute paths in the one function both `clone` and
+  `update` write through, with a test over each hostile path. There is no end-to-end hostile
+  server test: the protocol's path type refuses these before a tree can be built.
+- **The cache adds latency on loopback and wins nothing there.** `cached-clone` (a fresh
+  daemon, a warm cache) takes 109 ms against 89 ms for a clone through a daemon on 2,000 files
+  on one laptop, one run of three: with the server on the same machine there is nothing for a
+  nearer tier to save. The scenario measures what a region's second machine costs; the benefit
+  is the server's bandwidth and a farther link, which this harness cannot show.
+- **Packaging:** `graftwood-cache` is in the tarballs and in the `graftwood-server` `.deb` and
+  `.rpm`, with no service unit. The package check starts it and clones through it. **Not done:**
+  a dry-run release of the changed packages, which needs the workflow.
+
+## Mutation checks
+
+Each guard was broken in turn and the named tests run; every one failed a test (a hang counts
+as a failure, since the test never passes).
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| The upstream bound | the queue limit raised by 1000 | `graftwood-tier` bound tests |
+| The certificate check | a `--ca-file` ignored in favour of the built-in roots | the `graftwood` TLS tests |
+| The peer check | the comparison always true | `only_the_owners_own_user_is_admitted` |
+| The precedence order | the user's remote tried before the working copy's | `graftwood` `remote` tests |
+| The cache's 404 | the fallback route removed | `graftwood-cache` `tests/cache.rs` |
+
+Two of the first run's mutations were not caught, and were the checks that were wrong: the peer
+comparison could not be exercised with one user, so it became a function of two ids, tested with
+users that differ; and the first precedence mutation was a no-op, so it was replaced.
+
+## After the merge
+
+A dry run cannot exercise the release's tag, GitHub release, attestation and attach steps, which
+only run on `main`. The first release after this stack merges is their first run with
+`graftwood-cache`: check `SHA256SUMS` and one attestation then.

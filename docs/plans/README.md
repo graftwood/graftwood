@@ -48,6 +48,4 @@ into the plan.
   attached to each release with checksums and attestations.
 - [`graftwood-network-tiers.md`](graftwood-network-tiers.md) — TLS in the clients,
   the regional `graftwood-cache`, load shedding in the server, Unix-socket
-  listeners, and the single remote (draft).
-- [`graftwood-network-tiers.md`](graftwood-network-tiers.md) — TLS in the clients, a regional
-  `graftwood-cache`, server load shedding, Unix-socket listeners, and `gw remote`.
+  listeners, and the single remote.

@@ -1,6 +1,6 @@
 # Graftwood network tiers
 
-- **Status:** Draft
+- **Status:** Implemented (phase 10)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#uniform-rpcs-and-strict-tiering)

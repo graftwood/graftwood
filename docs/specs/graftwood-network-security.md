@@ -1,6 +1,6 @@
 # Graftwood network security
 
-- **Status:** Draft
+- **Status:** Implemented (phase 10)
 - **Owner:** Maintainers
 - **Parent spec:** [`graftwood-network-tiers.md`](graftwood-network-tiers.md)
 - **Related:** [`graftwood-hosting.md`](graftwood-hosting.md)

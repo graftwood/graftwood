@@ -101,6 +101,18 @@ This page tracks where things stand.
   fifteen files, verified attestations, and installable downloads. The release workflow no
   longer publishes to crates.io; distribution through Homebrew, apt, yum, and paru comes later.
 
+- **Network tiers** ([specs](docs/specs/graftwood-network-tiers.md),
+  [plan](docs/plans/graftwood-network-tiers.md)): `https://` in `gw` and the daemon with
+  certificate checks and no way to turn them off, and a refusal of plain `http://` off the
+  machine; a regional `graftwood-cache`, which answers only object reads, verifies every
+  object, and shares one fetch among concurrent requests (eight daemons behind one cache
+  cost the server one fetch); load shedding in the server with `Unavailable.processed`, so
+  a write is retried only when nothing ran; Unix-socket listeners with a peer-user check,
+  and a refusal of remote clients unless asked; the daemon's `--cache`; `gw remote` and one
+  upstream, recorded by `gw clone`; and the tree-safety rules. **Finding:** with the server
+  on the same machine the cache is slower (109 ms against 89 ms for a clone of 2,000
+  files), as it must be; its value is a farther link, which the harness cannot show.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
@@ -195,7 +207,7 @@ number, and end with the number in `benchmarks/README.md` changed.
 
 ## Later
 
-Network tiers, line-level blame and merge, virtual checkouts,
+Line-level blame and merge, virtual checkouts,
 read access control.
 
 ## Out Of Scope

@@ -12,6 +12,11 @@ on:
           - minor
           - major
           - current
+      dry_run:
+        description: Validate, build, and check everything from this branch, and tag and publish nothing
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: release-${{ github.ref_name }}
@@ -29,7 +34,8 @@ env:
 jobs:
   prepare:
     name: Prepare release
-    if: ${{ github.ref == 'refs/heads/main' }}
+    # A dry run may start from any branch; a real release only from main.
+    if: ${{ github.ref == 'refs/heads/main' || inputs.dry_run }}
     runs-on: ubuntu-latest
     outputs:
       crate_name: ${{ steps.version.outputs.crate_name }}
@@ -168,7 +174,7 @@ jobs:
           fi
 
       - name: Commit version bump and tag
-        if: ${{ inputs.bump != 'current' }}
+        if: ${{ inputs.bump != 'current' && !inputs.dry_run }}
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
@@ -203,7 +209,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          # A dry run has no tag: it builds the commit it was started from.
+          ref: ${{ inputs.dry_run && github.sha || needs.prepare.outputs.tag }}
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -265,7 +272,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          # A dry run has no tag: it builds the commit it was started from.
+          ref: ${{ inputs.dry_run && github.sha || needs.prepare.outputs.tag }}
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -290,6 +298,7 @@ jobs:
 
   github-release:
     name: Create GitHub release
+    if: ${{ !inputs.dry_run }}
     needs: [prepare, packages]
     runs-on: ubuntu-latest
     steps:
@@ -317,6 +326,7 @@ jobs:
   # from an earlier attempt, so resuming a release with `bump: current` is clean.
   attach:
     name: Attach packages to the release
+    if: ${{ !inputs.dry_run }}
     needs: [prepare, packages, libc-benchmark, github-release]
     runs-on: ubuntu-latest
     permissions:
@@ -349,3 +359,37 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$RELEASE_TAG" release-files/* --repo "$REPOSITORY" --clobber
+
+  # What a dry run does in place of the release: gathers what `packages` built, writes
+  # `SHA256SUMS`, checks it, and names every file. Nothing is tagged, released, or attested.
+  dry-run-summary:
+    name: Dry run summary
+    if: ${{ inputs.dry_run }}
+    needs: [packages, libc-benchmark]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: packages-*
+          path: release-files
+          merge-multiple: true
+
+      - name: Check what a release would attach
+        working-directory: release-files
+        run: |
+          set -euo pipefail
+          sha256sum -- * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          ls -l
+          for file in *; do
+            case "$file" in SHA256SUMS|benchmarks-*) continue ;; esac
+            echo "$file"
+          done
+          # Every kind of file a release carries, and the new binary inside the server package.
+          count() { compgen -G "$1" | wc -l | tr -d ' '; }
+          [[ "$(count '*.deb')" == 4 ]] || { echo "expected 4 .deb files" >&2; exit 1; }
+          [[ "$(count '*.rpm')" == 4 ]] || { echo "expected 4 .rpm files" >&2; exit 1; }
+          [[ "$(count '*.dmg')" == 1 ]] || { echo "expected 1 .dmg file" >&2; exit 1; }
+          [[ "$(count '*.tar.gz')" == 5 ]] || { echo "expected 5 .tar.gz files" >&2; exit 1; }
+          contents="$(dpkg-deb -c graftwood-server_*_amd64.deb)"
+          [[ "$contents" == *usr/bin/graftwood-cache* ]] || { echo "graftwood-cache is not in the server .deb" >&2; exit 1; }

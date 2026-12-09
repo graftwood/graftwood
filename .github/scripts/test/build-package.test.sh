@@ -38,6 +38,7 @@ $name/
 $name/LICENSE
 $name/README.md
 $name/bin/
+$name/bin/graftwood-cache
 $name/bin/graftwood-daemon
 $name/bin/graftwood-server
 $name/bin/gw
@@ -66,7 +67,7 @@ done
 
 # The binaries run and report the workspace version.
 "$gnu_tar" -xzf "$first" -C "$scratch"
-for bin in gw graftwood-daemon graftwood-server; do
+for bin in gw graftwood-daemon graftwood-server graftwood-cache; do
   reported="$("$scratch/$name/bin/$bin" --version)"
   [[ "$reported" == "$bin $version" ]] || fail "$bin reports '$reported', not '$bin $version'"
 done

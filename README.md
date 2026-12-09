@@ -101,6 +101,9 @@ crates/
 ├── graftwood-store/   # durable stores for the engine's ports (filesystem, SQLite)
 ├── graftwood-server/  # graftwood-server: the HTTP API over the engine
 ├── graftwood-daemon/  # graftwood-daemon: the per-machine tier in front of the server
+├── graftwood-cache/   # graftwood-cache: the regional, read-only object cache
+├── graftwood-listen/  # listeners shared by the tiers: TCP, Unix sockets, peer checks
+├── graftwood-tier/    # fetch-once, verify, and bound, shared by the daemon and the cache
 └── graftwood/         # gw, the command-line client (crates.io: graftwood)
 benchmarks/            # graftwood-bench: Graftwood vs git on synthetic repos
 apps/web/              # the web GUI (Next.js + shadcn/ui)

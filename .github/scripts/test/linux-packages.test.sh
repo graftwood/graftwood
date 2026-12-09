@@ -30,6 +30,7 @@ expect_graftwood="/usr/bin/gw
 /usr/share/doc/graftwood/copyright
 /usr/share/doc/graftwood/THIRD-PARTY-NOTICES"
 expect_server="/usr/bin/graftwood-server
+/usr/bin/graftwood-cache
 /usr/lib/systemd/system/graftwood-server.service
 /usr/share/doc/graftwood-server/copyright
 /usr/share/doc/graftwood-server/THIRD-PARTY-NOTICES"
