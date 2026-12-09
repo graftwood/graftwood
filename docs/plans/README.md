@@ -49,3 +49,6 @@ into the plan.
 - [`graftwood-network-tiers.md`](graftwood-network-tiers.md) — TLS in the clients,
   the regional `graftwood-cache`, load shedding in the server, Unix-socket
   listeners, and the single remote.
+- [`graftwood-scale-hardening.md`](graftwood-scale-hardening.md) — a bounded
+  `ListRefs`, a statement that refs are independent, a seeded simulation of
+  concurrent writers, and a `CommitSize` benchmark (draft).

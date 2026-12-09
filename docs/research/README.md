@@ -12,3 +12,4 @@ means for Graftwood.
 | [git transfer and scaling](git-transfer-and-scaling.md) | protocol v2, negotiation, shallow and partial clone, Scalar and VFS for Git, Piper, Sapling and Mononoke |
 | [GitHub](github.md) | Spokes replication, fork networks, maintenance, pull requests, merge queue, the git database API |
 | [GitLab](gitlab.md) | Gitaly and Praefect, object pools, merge requests, merge trains, the Commits API |
+| [OpenAI Pando](openai-pando.md) | OpenAI's server for a Git monorepo: per-ref causal consistency, constant-cost pushes, compaction, pack redirection |
