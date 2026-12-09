@@ -130,6 +130,15 @@ fn a_remote_address_is_refused_unless_asked_for_and_then_warns() {
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let first = lines.next().unwrap().unwrap();
     let second = lines.next().unwrap().unwrap();
+    // Wait until it is serving, so the signal reaches its handler and the process exits
+    // normally and writes its coverage, rather than being cut off while starting.
+    let port = first.rsplit(':').next().unwrap();
+    for _ in 0..100 {
+        if std::net::TcpStream::connect(format!("127.0.0.1:{port}")).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     let _ = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();
