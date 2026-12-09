@@ -35,6 +35,18 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub no_daemon: bool,
 
+    /// A PEM file of the certificates to trust for an `https://` server, in place
+    /// of the built-in roots. A private server's certificate then cannot be
+    /// replaced by one from a public authority. There is no way to skip
+    /// verification.
+    #[arg(long, global = true, env = "GRAFTWOOD_CA_FILE")]
+    pub ca_file: Option<PathBuf>,
+
+    /// Allow plain `http://` to a host that is not this machine. Without it a
+    /// request that would cross a network unencrypted is refused.
+    #[arg(long, global = true)]
+    pub allow_insecure_http: bool,
+
     /// Scan working copies of fewer tracked files than this instead of asking
     /// the daemon's journal what changed. The default is 8000 on macOS, where
     /// the journal's freshness check waits about 11 ms for `FSEvents`, and 0
@@ -58,6 +70,10 @@ impl Cli {
     fn link(&self) -> Link {
         Link::find(self.daemon.as_deref(), self.no_daemon)
             .with_journal_floor(self.journal_min_files)
+            .with_tls(crate::client::Tls::new(
+                self.ca_file.clone(),
+                self.allow_insecure_http,
+            ))
     }
 }
 

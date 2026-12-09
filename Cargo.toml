@@ -81,10 +81,10 @@ notify = "8"
 # Command-line parsing for the `graftwood-server`, `graftwood-daemon`, and `gw`
 # binaries.
 clap = { version = "4", features = ["derive", "env"] }
-# The CLI's blocking HTTP client, and the server tests' client. TLS is off
-# until a deployment needs it; plain HTTP to a local or private server is the
-# only supported setup today.
-ureq = { version = "3", default-features = false, features = ["json"] }
+# The CLI's blocking HTTP client, and the server tests' client. `rustls` (with the
+# `ring` provider and Mozilla's root bundle) lets it reach an `https://` server and
+# verify its certificate; docs/adr/0005-tls-with-rustls-and-ring.md records why.
+ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
 
 # Lints apply to every member that opts in with `[lints] workspace = true`, and
 # to every target of that member. CI runs clippy with `-D warnings`, so anything

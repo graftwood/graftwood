@@ -159,6 +159,15 @@ The server keeps its data in `~/Library/Application Support/Graftwood` and logs 
 `/tmp/graftwood-server.log`. Unload it with
 `launchctl bootout gui/$(id -u)/dev.graftwood.server`.
 
+## Using it over a network
+
+`gw` and the daemon reach an `https://` server and verify its certificate against the built-in
+roots, or against a PEM file you name with `--ca-file` (or `GRAFTWOOD_CA_FILE`), which replaces
+the built-in roots so a private server cannot be impersonated by a public authority. There is
+no option to skip verification. A plain `http://` URL to a host that is not this machine is
+refused unless you pass `--allow-insecure-http`. The server speaks only plain HTTP, so put it
+behind a reverse proxy or load balancer that terminates TLS.
+
 ## Using it
 
 ```sh

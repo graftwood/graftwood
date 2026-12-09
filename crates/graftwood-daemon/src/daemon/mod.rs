@@ -78,7 +78,10 @@ impl Daemon {
             Duration::from_millis(config.fence_timeout_ms),
         );
         let proxy = Proxy::new(
-            ServerClient::new(&config.upstream),
+            ServerClient::new(&config.upstream).with_tls(&graftwood::Tls::new(
+                config.ca_file.clone(),
+                config.allow_insecure_http,
+            )),
             instance,
             config.upstream_concurrency,
             config.upstream_queue,
