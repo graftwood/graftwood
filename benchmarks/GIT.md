@@ -122,3 +122,6 @@ rewrites a directory of 1,000 files costs 0.6 ms) and so is the same work on
 either side. Durable and in-memory are again within 5%, which is the point:
 export reads the server and writes only the git repository. The budget in
 `--check` (8 times git) passed with a wide margin.
+
+The bytes a commit sends, against git's pack for the same commit, are reported by the main
+benchmark and explained in [Commit size](README.md#commit-size).

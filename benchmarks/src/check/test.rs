@@ -20,6 +20,7 @@ fn report(measurements: Vec<Measurement>) -> Report {
         fixture: "f".to_owned(),
         files: 1,
         measurements,
+        sizes: Vec::new(),
     }
 }
 

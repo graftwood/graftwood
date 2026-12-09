@@ -311,3 +311,33 @@ fn a_clone_through_a_warm_cache_writes_the_whole_tree() {
     assert!(dir.join("clone/dir0000/file0000.txt").exists());
     assert!(dir.join("warm/dir0000/file0000.txt").exists());
 }
+
+#[test]
+fn commit_sizes_are_the_same_on_two_runs_and_follow_the_size_of_the_change() {
+    let fixture = Fixture::generate(
+        FixtureShape {
+            directories: 4,
+            files_per_directory: 40,
+            file_bytes: 512,
+        },
+        3,
+    );
+    for (backend, sizes) in [
+        (
+            "git",
+            git::commit_sizes as fn(&Fixture, &Path) -> graftwood_benchmarks::Result<Vec<u64>>,
+        ),
+        ("graftwood", graftwood::commit_sizes),
+    ] {
+        let first = sizes(&fixture, &workdir(&format!("{backend}-size-a"))).unwrap();
+        let second = sizes(&fixture, &workdir(&format!("{backend}-size-b"))).unwrap();
+        assert_eq!(first, second, "{backend}: one fixture, one set of sizes");
+        assert_eq!(first.len(), graftwood_benchmarks::size::COMMITS);
+        assert!(first.iter().all(|bytes| *bytes > 0), "{backend}: {first:?}");
+        assert!(
+            first[0] < first[first.len() - 1],
+            "{backend}: a one-file commit sends fewer bytes than a {}-file one: {first:?}",
+            graftwood_benchmarks::size::edits(&fixture, first.len() - 1).len()
+        );
+    }
+}

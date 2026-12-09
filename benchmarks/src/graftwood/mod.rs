@@ -20,6 +20,8 @@
 //! deployment's would be; the difference between the two is what durability
 //! costs.
 
+mod size;
+
 use std::net::SocketAddr;
 use std::path::Path;
 use std::thread::JoinHandle;
@@ -30,6 +32,8 @@ use graftwood::Cli;
 use graftwood_daemon::{Daemon, DaemonConfig};
 use graftwood_server::{Server, ServerConfig};
 use tokio::sync::oneshot;
+
+pub use size::commit_sizes;
 
 use crate::{Error, Fixture, Result, Scenario};
 

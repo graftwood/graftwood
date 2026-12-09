@@ -253,12 +253,70 @@ fn git(dir: &Path, args: &[&str]) -> Result<()> {
     }
 }
 
+/// The size of the pack a push of each of the scenario's commits would send, in commit order,
+/// against the commit before it, on a repository imported from `fixture`.
+///
+/// # Errors
+///
+/// As for [`run`].
+pub fn commit_sizes(fixture: &Fixture, workdir: &Path) -> Result<Vec<u64>> {
+    reset(workdir)?;
+    let repo = workdir.join("repo");
+    fixture.write_to(&repo)?;
+    import(&repo)?;
+    let mut sizes = Vec::with_capacity(crate::size::COMMITS);
+    for index in 0..crate::size::COMMITS {
+        for (path, contents) in crate::size::edits(fixture, index) {
+            let file = repo.join(path);
+            std::fs::write(&file, contents).map_err(|source| Error::Io { path: file, source })?;
+        }
+        git(
+            &repo,
+            &["commit", "-q", "-a", "-m", &format!("commit {index}")],
+        )?;
+        sizes.push(pack_bytes(&repo)?);
+    }
+    Ok(sizes)
+}
+
+/// The bytes of the pack that sends `HEAD` to a remote that has `HEAD~1`.
+fn pack_bytes(repo: &Path) -> Result<u64> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let spawn = |source| Error::Spawn {
+        program: "git".to_owned(),
+        source,
+    };
+    let mut child = command(repo, &["pack-objects", "--revs", "--stdout", "-q"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(spawn)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(b"HEAD\n^HEAD~1\n").map_err(spawn)?;
+    }
+    let output = child.wait_with_output().map_err(spawn)?;
+    if output.status.success() {
+        Ok(output.stdout.len() as u64)
+    } else {
+        Err(Error::CommandFailed {
+            command: "git pack-objects --revs --stdout".to_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        })
+    }
+}
+
 /// A git command in `dir` with the benchmarks' isolated configuration.
 fn command(dir: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command
         .current_dir(dir)
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        // A fixed time, so the same commit is the same bytes on every run and a pack's size
+        // does not vary with the clock.
+        .env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
+        .env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
         .env("GIT_CONFIG_GLOBAL", null_device())
         .args([
             "-c",

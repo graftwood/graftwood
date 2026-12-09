@@ -175,6 +175,17 @@ integration test is behind `required-features = ["testing"]`, so it needs `--fea
   what they do not: the git number is a pack to one remote with the previous
   commit as base, not a measure of every git workflow.
 
+What task 8 changed from the plan: `CommitSize` is a `size` module with its own result type
+(`SizeMeasurement`, bytes), **not a `Scenario` variant**, because every `Scenario` is a timed
+run that returns a `Duration`, and a byte count forced into one would be a lie. The report gains
+a `sizes` field, a second table, and a `commit_sizes` key in the JSON; the chart reads only
+`files` and `measurements`, and a test shows it ignores the new key. Graftwood's bytes are
+counted by a forwarder between `gw` and the server, not by a hook. Two things the work found:
+the working copy's remote (not `--server`) decides where `gw commit` goes, so the scenario
+imports through the forwarder; and git's pack sizes varied by a few bytes between runs until
+its commit times were fixed. The measurement found that Graftwood sends about 1.25 times git's
+bytes on the largest commits, since nothing is compressed (see `benchmarks/README.md`).
+
 ### 9. Docs
 
 - Add the phase to the delivery list in
@@ -203,5 +214,5 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 - [x] 5. API spec states independent refs
 - [x] 6. Simulation harness and its README
 - [x] 7. Seeded runs, longer run reported
-- [ ] 8. `CommitSize` and the report columns
+- [x] 8. `CommitSize` and the report columns
 - [ ] 9. Docs and indexes

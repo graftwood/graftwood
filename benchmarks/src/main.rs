@@ -6,8 +6,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use graftwood_benchmarks::{
-    Error, Fixture, FixtureShape, Measurement, Report, Result, Scenario, chart, check, git,
-    graftwood,
+    Error, Fixture, FixtureShape, Measurement, Report, Result, Scenario, SizeMeasurement, chart,
+    check, git, graftwood,
 };
 
 /// Benchmark Graftwood against git on a synthetic repository.
@@ -113,6 +113,7 @@ fn run(args: &Args) -> Result<(String, Vec<String>)> {
         ),
         files: fixture.files().len(),
         measurements: Vec::new(),
+        sizes: Vec::new(),
     };
     let backends: [(&'static str, Backend); 3] = [
         ("git", git::run),
@@ -137,7 +138,20 @@ fn run(args: &Args) -> Result<(String, Vec<String>)> {
             }
         }
     }
+    // The byte counts are deterministic, so they are taken once, not `runs` times.
+    report.sizes = vec![
+        SizeMeasurement {
+            backend: "git",
+            bytes: git::commit_sizes(&fixture, &args.workdir.join("git-commit-size"))?,
+        },
+        SizeMeasurement {
+            backend: "graftwood",
+            bytes: graftwood::commit_sizes(&fixture, &args.workdir.join("graftwood-commit-size"))?,
+        },
+    ];
     let mut text = report.to_markdown()?;
+    text.push('\n');
+    text.push_str(&report.to_size_markdown());
     if args.spread {
         text.push_str("\nSpread of each cell (fastest – slowest of the runs):\n\n");
         text.push_str(&report.to_spread_markdown()?);
