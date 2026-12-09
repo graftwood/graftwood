@@ -210,6 +210,22 @@ spec's job is only to make it visible.
   instead of duplicated. The network tiers spec addresses a cache by `--cache`
   configuration, so the daemon would take a list. Wait for a deployment with a
   second cache.
+- **Caching immutable metadata.** Pando caches its metadata store as well as its
+  blob store. The network tiers spec keeps the log, refs, and derived data away
+  from the cache, which is right for refs and the log's tail. A changeset and its
+  derived data are immutable by id, so `GetChangesets` could be cacheable like an
+  object. That would let a regional cache absorb history reads. It changes a
+  stated invariant of the network tiers spec ("mutable data is never cached"),
+  which is untouched because these records are not mutable, but "no derived data
+  in a cache" would need to be reworded. Measure the server's share of history
+  reads before deciding.
+- **Push-to-visible latency.** The article's simulation measures the time from a
+  push until an independent reader verifies it. Our refs and log are never cached,
+  so a landed change is visible at once by design, and the question is only
+  whether it stays so under a clone burst. The existing network tiers criterion
+  ("a burst of concurrent clones does not delay a `Land` past a bound") covers the
+  write side. Whether to add a read-after-land measurement to `graftwood-bench`
+  is open.
 - **How large the simulation should be.** The number of seeds and writers in the
   contract run is a trade between time and coverage. A longer run belongs in a
   scheduled job, and the plan picks the first numbers.
