@@ -31,6 +31,9 @@ waiting, and past that it answers `503` `Unavailable` with `processed: false` be
 request. `--max-connections` (1024) bounds open connections, and `--header-timeout-ms` (10000)
 closes one that has not sent its request headers. `/healthz` and `/v1/version` are never shed.
 
+`GET /v1/refs` lists refs in name order a page at a time (`prefix`, `limit`, `after`; `next` in the
+answer). `--max-ref-page` (1000) is the most one page returns, and a larger `limit` is lowered to it.
+
 `--data-dir PATH` (or `GRAFTWOOD_DATA_DIR`) keeps the repository in a data
 directory (see [`graftwood-store`](../graftwood-store/README.md) for its
 layout and what a crash can leave). The server creates the directory if it is

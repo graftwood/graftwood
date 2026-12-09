@@ -34,14 +34,15 @@ pub fn router(repository: SharedRepository) -> Router {
     router_with(
         repository,
         Gate::new(defaults.max_in_flight, defaults.max_queued),
+        defaults.max_ref_page,
     )
 }
 
 /// The routes behind a load-shedding gate. `/healthz` and `/v1/version` sit
 /// outside it, so a busy server still answers a health check.
-fn router_with(repository: SharedRepository, gate: Arc<Gate>) -> Router {
+fn router_with(repository: SharedRepository, gate: Arc<Gate>, max_ref_page: u32) -> Router {
     let api = api::routes()
-        .with_state(api::App::new(repository))
+        .with_state(api::App::new(repository, max_ref_page))
         .layer(from_fn_with_state(gate, shed::shed));
     Router::new()
         .route("/healthz", get(healthz))
@@ -66,6 +67,7 @@ pub struct Server {
     sockets: Vec<std::path::PathBuf>,
     repository: SharedRepository,
     gate: Arc<Gate>,
+    max_ref_page: u32,
     bounds: serve::Bounds,
 }
 
@@ -119,6 +121,7 @@ impl Server {
             sockets,
             repository: Arc::new(RwLock::new(repository)),
             gate: Gate::new(config.max_in_flight, config.max_queued),
+            max_ref_page: config.max_ref_page,
             bounds: serve::Bounds {
                 max_connections: config.max_connections,
                 header_timeout: std::time::Duration::from_millis(config.header_timeout_ms),
@@ -148,7 +151,7 @@ impl Server {
     pub async fn serve(self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<()> {
         serve::run(
             self.listeners,
-            router_with(self.repository, self.gate),
+            router_with(self.repository, self.gate, self.max_ref_page),
             self.bounds,
             shutdown,
         )

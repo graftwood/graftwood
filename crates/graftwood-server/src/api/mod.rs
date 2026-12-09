@@ -16,6 +16,7 @@
 //! | `POST` | `/v1/objects` | `FetchObjects` | object frames, in request order |
 //! | `POST` | `/v1/changesets` | `CreateChangeset` | `ChangesetInfo` |
 //! | `GET` | `/v1/changesets/{id}` | — | `ChangesetRecord` |
+//! | `GET` | `/v1/refs` | `prefix`, `limit`, `after` in the query | `RefPage` |
 //! | `GET` | `/v1/refs/{name}` | — | `RefValue` |
 //! | `POST` | `/v1/refs/{name}` | `UpdateRef` | `RefValue`, or `409` on conflict |
 //! | `GET` | `/v1/log` | `LogRequest` in the query | `LogPage` |
@@ -49,10 +50,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use graftwood_core::{
     ChangesetInfo, ChangesetRecord, CreateChangeset, DiffPage, DiffRequest, FetchObjects,
-    IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse, ListTreeRequest, LogPage,
-    LogRequest, MergeBaseRequest, MergeBaseResponse, ObjectId, RebaseRequest, RebaseResponse,
-    RefValue, RepoPath, Repository, RevertRequest, StatEntry, StoredObjects, TreePage, UpdateRef,
-    decode_frames,
+    IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse, ListRefs, ListTreeRequest,
+    LogPage, LogRequest, MergeBaseRequest, MergeBaseResponse, ObjectId, RebaseRequest,
+    RebaseResponse, RefPage, RefValue, RepoPath, Repository, RevertRequest, StatEntry,
+    StoredObjects, TreePage, UpdateRef, decode_frames,
 };
 use serde::Deserialize;
 
@@ -73,6 +74,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/v1/objects", post(fetch_objects))
         .route("/v1/changesets", post(create_changeset))
         .route("/v1/changesets/{id}", get(get_changeset))
+        .route("/v1/refs", get(list_refs))
         .route("/v1/refs/{*name}", get(get_ref).post(update_ref))
         .route("/v1/log", get(log))
         .route("/v1/ancestry/is-ancestor", get(is_ancestor))
@@ -102,14 +104,17 @@ fn read(repository: &SharedRepository) -> RwLockReadGuard<'_, Repository> {
 pub(crate) struct App {
     repository: SharedRepository,
     combiner: Arc<Combiner>,
+    /// The most refs a `ListRefs` page returns.
+    max_ref_page: u32,
 }
 
 impl App {
-    pub(crate) fn new(repository: SharedRepository) -> Self {
+    pub(crate) fn new(repository: SharedRepository, max_ref_page: u32) -> Self {
         let combiner = Arc::new(Combiner::new(Arc::clone(&repository)));
         Self {
             repository,
             combiner,
+            max_ref_page,
         }
     }
 
@@ -206,6 +211,13 @@ async fn get_changeset(
 ) -> Result<Json<ChangesetRecord>, ApiError> {
     let id: ObjectId = id.parse()?;
     Ok(Json(read(&repository).changeset(id)?))
+}
+
+async fn list_refs(
+    State(app): State<App>,
+    Query(request): Query<ListRefs>,
+) -> Result<Json<RefPage>, ApiError> {
+    Ok(Json(read(&app).list_refs(&request, app.max_ref_page)?))
 }
 
 async fn get_ref(

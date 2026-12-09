@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use graftwood_core::{
-    DiffRequest, EntryKind, ListTreeRequest, LogPage, LogRequest, ObjectId, ObjectKind,
-    PROTOCOL_VERSION, RepoPath, object_id,
+    DiffRequest, EntryKind, ListRefs, ListTreeRequest, LogPage, LogRequest, ObjectId, ObjectKind,
+    PROTOCOL_VERSION, RepoPath, UpdateRef, object_id,
 };
 
 use super::ServerClient;
@@ -516,4 +516,72 @@ fn a_server_on_a_unix_socket_is_reached_by_its_unix_address() {
         matches!(&error, Error::Server { code, .. } if code == "NotFound"),
         "{error}"
     );
+}
+
+#[test]
+fn refs_are_listed_in_pages_from_a_real_server_and_all_refs_returns_every_one() {
+    let client = ServerClient::new(real_server());
+    let h = history(&client);
+    for name in ["zeta", "alpha", "release/1", "releases"] {
+        client
+            .update_ref(name, UpdateRef::new(None, h.root))
+            .unwrap();
+    }
+    let mut request = ListRefs::new();
+    request.limit = Some(2);
+    let first = client.list_refs(&request).unwrap();
+    let names: Vec<_> = first.refs.iter().map(|value| value.name.as_str()).collect();
+    assert_eq!(names, ["alpha", "main", "release/1"][..2], "name order");
+    request.after = first.next.clone();
+    assert!(first.next.is_some());
+    let second = client.list_refs(&request).unwrap();
+    assert_eq!(second.refs[0].name, "release/1", "resumes after the cursor");
+
+    let all: Vec<_> = client
+        .all_refs(None)
+        .unwrap()
+        .into_iter()
+        .map(|value| value.name)
+        .collect();
+    assert_eq!(all, ["alpha", "main", "release/1", "releases", "zeta"]);
+    let under: Vec<_> = client
+        .all_refs(Some("release"))
+        .unwrap()
+        .into_iter()
+        .map(|value| value.name)
+        .collect();
+    assert_eq!(under, ["release/1"], "a prefix matches whole segments");
+
+    request.after = Some("zeta".to_owned());
+    request.prefix = Some("alpha".to_owned());
+    let error = client.list_refs(&request).unwrap_err();
+    assert!(
+        matches!(&error, Error::Server { code, .. } if code == "InvalidArgument"),
+        "{error}"
+    );
+}
+
+#[test]
+fn all_refs_follows_next_across_pages() {
+    let id = ObjectId::from_bytes([1; 32]).to_string();
+    let page = |name: &str, next: Option<&str>| -> &'static str {
+        let next = next.map_or(String::new(), |next| format!(r#","next":"{next}""#));
+        Box::leak(
+            format!(r#"{{"refs":[{{"name":"{name}","target":"{id}","version":1}}]{next}}}"#)
+                .into_boxed_str(),
+        )
+    };
+    let (url, count) = scripted(vec![
+        (200, page("a", Some("a"))),
+        (200, page("b", Some("b"))),
+        (200, page("c", None)),
+    ]);
+    let names: Vec<_> = ServerClient::new(url)
+        .all_refs(None)
+        .unwrap()
+        .into_iter()
+        .map(|value| value.name)
+        .collect();
+    assert_eq!(names, ["a", "b", "c"]);
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 3);
 }

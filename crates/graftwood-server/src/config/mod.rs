@@ -58,7 +58,14 @@ pub struct ServerConfig {
     /// before it is closed.
     #[arg(long, env = "GRAFTWOOD_HEADER_TIMEOUT_MS", default_value_t = 10_000)]
     pub header_timeout_ms: u64,
+
+    /// The most refs one `ListRefs` page returns, whatever the request asks for.
+    #[arg(long, env = "GRAFTWOOD_MAX_REF_PAGE", default_value_t = DEFAULT_MAX_REF_PAGE, value_parser = clap::value_parser!(u32).range(1..))]
+    pub max_ref_page: u32,
 }
+
+/// The default for [`ServerConfig::max_ref_page`].
+pub(crate) const DEFAULT_MAX_REF_PAGE: u32 = 1_000;
 
 impl ServerConfig {
     /// Builds a configuration that listens on `listen`.
@@ -80,6 +87,7 @@ impl ServerConfig {
             max_queued: 64,
             max_connections: 1024,
             header_timeout_ms: 10_000,
+            max_ref_page: DEFAULT_MAX_REF_PAGE,
         }
     }
 
