@@ -47,3 +47,9 @@ fn with_data_dir_sets_the_directory_and_keeps_the_rest() {
     );
     assert_eq!(config.listen, ServerConfig::default().listen);
 }
+
+#[test]
+fn request_bounds_replace_the_defaults() {
+    let config = ServerConfig::default().with_request_bounds(3, 5);
+    assert_eq!((config.max_in_flight, config.max_queued), (3, 5));
+}

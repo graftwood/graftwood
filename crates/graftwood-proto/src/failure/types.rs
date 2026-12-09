@@ -17,6 +17,11 @@ pub struct ErrorBody {
     /// absent from the JSON, for every other error.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<RepoPath>,
+    /// On `Unavailable`: `Some(false)` when the tier refused the request
+    /// before forwarding or running it, so a write may be repeated. Absent
+    /// means unknown, and a client must not repeat a write blindly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processed: Option<bool>,
 }
 
 impl ErrorBody {
@@ -27,7 +32,15 @@ impl ErrorBody {
             code: code.into(),
             message: message.into(),
             paths: Vec::new(),
+            processed: None,
         }
+    }
+
+    /// The same body, saying whether the request was processed.
+    #[must_use]
+    pub fn with_processed(mut self, processed: bool) -> Self {
+        self.processed = Some(processed);
+        self
     }
 
     /// The same body, naming `paths`.

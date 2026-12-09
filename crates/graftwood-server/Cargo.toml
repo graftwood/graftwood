@@ -24,6 +24,8 @@ graftwood-core = { workspace = true }
 # the data directory they define, and without it nothing here is used.
 graftwood-store = { workspace = true }
 axum = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
 clap = { workspace = true }
 # The tree listing's query string, whose changeset and path come from the URL
 # path instead, so no protocol type matches it.

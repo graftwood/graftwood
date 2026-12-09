@@ -32,6 +32,24 @@ pub struct ServerConfig {
     /// it the repository is in memory, and a restart starts empty.
     #[arg(long, env = "GRAFTWOOD_DATA_DIR")]
     pub data_dir: Option<PathBuf>,
+
+    /// The most requests served at once. Past it, requests wait in the queue.
+    #[arg(long, env = "GRAFTWOOD_MAX_IN_FLIGHT", default_value_t = 256)]
+    pub max_in_flight: usize,
+
+    /// The most requests waiting for a slot. A request that cannot be queued is
+    /// answered `Unavailable` and has done nothing.
+    #[arg(long, env = "GRAFTWOOD_MAX_QUEUED", default_value_t = 64)]
+    pub max_queued: usize,
+
+    /// The most open connections. A client that opens more waits to be accepted.
+    #[arg(long, env = "GRAFTWOOD_MAX_CONNECTIONS", default_value_t = 1024)]
+    pub max_connections: usize,
+
+    /// How long, in milliseconds, a connection has to send a request's headers
+    /// before it is closed.
+    #[arg(long, env = "GRAFTWOOD_HEADER_TIMEOUT_MS", default_value_t = 10_000)]
+    pub header_timeout_ms: u64,
 }
 
 impl ServerConfig {
@@ -49,7 +67,20 @@ impl ServerConfig {
         Self {
             listen,
             data_dir: None,
+            max_in_flight: 256,
+            max_queued: 64,
+            max_connections: 1024,
+            header_timeout_ms: 10_000,
         }
+    }
+
+    /// The same configuration, serving at most `in_flight` requests at once and
+    /// queueing at most `queued` more.
+    #[must_use]
+    pub fn with_request_bounds(mut self, in_flight: usize, queued: usize) -> Self {
+        self.max_in_flight = in_flight;
+        self.max_queued = queued;
+        self
     }
 
     /// The same configuration, keeping the repository in `data_dir`.

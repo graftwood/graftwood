@@ -50,7 +50,7 @@ async fn an_impossible_upstream_status_is_a_bad_gateway() {
 
 #[tokio::test]
 async fn unavailable_is_a_503_with_a_typed_body_and_a_retry_hint() {
-    let response = unavailable("busy");
+    let response = unavailable("busy", Some(false));
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(response.headers().get(header::RETRY_AFTER).unwrap(), "1");
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();

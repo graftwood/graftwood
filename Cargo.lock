@@ -416,6 +416,8 @@ dependencies = [
  "clap",
  "graftwood-core",
  "graftwood-store",
+ "hyper",
+ "hyper-util",
  "serde",
  "serde_json",
  "thiserror",

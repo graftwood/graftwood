@@ -4,7 +4,7 @@ use super::{PROTOCOL_VERSION, binds, is_compatible};
 
 #[test]
 fn the_shipped_contract_version_is_pinned() {
-    assert_eq!(PROTOCOL_VERSION, (1, 3));
+    assert_eq!(PROTOCOL_VERSION, (1, 4));
 }
 
 #[test]
@@ -14,7 +14,7 @@ fn the_contract_binds_to_itself() {
 
 #[test]
 fn a_newer_minor_on_the_server_side_binds() {
-    assert!(is_compatible((1, 3)));
+    assert!(is_compatible((1, 4)));
     assert!(is_compatible((1, 97)));
 }
 
@@ -28,6 +28,12 @@ fn a_phase_2_server_cannot_serve_this_client() {
 fn a_phase_4_server_cannot_serve_this_client() {
     // 1.3 adds the daemon operations, which a 1.2 server does not serve.
     assert!(!is_compatible((1, 2)));
+}
+
+#[test]
+fn a_phase_10_client_needs_a_server_that_sheds_with_the_processed_field() {
+    // 1.4 adds `processed` to `Unavailable`, which a retrying client relies on.
+    assert!(!is_compatible((1, 3)));
 }
 
 #[test]

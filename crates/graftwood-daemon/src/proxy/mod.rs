@@ -141,6 +141,8 @@ async fn pass_on(proxy: &Proxy, request: Request) -> Result<(Forwarded, Bytes), 
     let Some(permit) = proxy.bound.admit().await else {
         return Err(Box::new(unavailable(
             "the daemon is at its limit of requests to the server",
+            // Refused before anything was forwarded: a write may be repeated.
+            Some(false),
         )));
     };
     let target = request
@@ -169,9 +171,10 @@ async fn pass_on(proxy: &Proxy, request: Request) -> Result<(Forwarded, Bytes), 
     drop(permit);
     match call {
         Ok(Ok(forwarded)) => Ok((forwarded, body)),
-        Ok(Err(error)) => Err(Box::new(unavailable(&format!(
-            "the server cannot be reached: {error}"
-        )))),
+        Ok(Err(error)) => Err(Box::new(unavailable(
+            &format!("the server cannot be reached: {error}"),
+            None,
+        ))),
         Err(_) => Err(Box::new(StatusCode::INTERNAL_SERVER_ERROR.into_response())),
     }
 }
@@ -193,10 +196,13 @@ fn answer(forwarded: Forwarded) -> Response {
 }
 
 /// `503` with an `Unavailable` error body: retry the daemon with backoff.
-fn unavailable(message: &str) -> Response {
+fn unavailable(message: &str, processed: Option<bool>) -> Response {
     let mut response = (
         StatusCode::SERVICE_UNAVAILABLE,
-        Json(ErrorBody::new("Unavailable", message)),
+        Json({
+            let body = ErrorBody::new("Unavailable", message);
+            processed.map_or(body.clone(), |p| body.with_processed(p))
+        }),
     )
         .into_response();
     response
