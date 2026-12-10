@@ -3,8 +3,13 @@
 Every command exits `0` on success. On any failure it prints `gw: <message>` to
 standard error, exits `1`, and, unless the message says otherwise, has changed
 nothing. Commands that work on a working copy take `--dir DIR` (default: the
-current directory). Every command takes `--server URL`, which defaults to the
-`GRAFTWOOD_SERVER` environment variable, then to `http://127.0.0.1:7878`.
+current directory). Every command takes `--server URL`. Without it, `gw` uses
+the `GRAFTWOOD_SERVER` environment variable, then the remote of the working copy it is in
+(`.gw/config`, see `gw remote`), then the user's remote, then `http://127.0.0.1:7878`. A
+working copy's own remote is what `status`, `commit`, and `update` talk to. For an `https://`
+server `--ca-file FILE` (or `GRAFTWOOD_CA_FILE`) names the certificates to trust, and there is
+no option to skip verification; a plain `http://` URL to another machine is refused unless
+`--allow-insecure-http` is given.
 
 ## Reading
 
@@ -43,15 +48,34 @@ gw diff main main --path docs
 
 ## Starting a working copy
 
-### `gw clone DEST [--ref REF] [--path PATH]`
+### `gw clone [URL] DEST [--ref REF] [--path PATH]`
 
-Fetches a snapshot into `DEST`, which must be absent or empty. With `--path` it
+Fetches a snapshot into `DEST`, which must be absent or empty, from `URL` when given and
+otherwise from the server `gw` would use. The server it came from is recorded as the working
+copy's remote. With `--path` it
 fetches only that directory (or file); `status`, `commit`, and `update` then work
 within it. Prints `cloned <n> files of <id> into <DEST>`.
 
 ```sh
 gw clone ./whole
+gw clone https://graftwood.example ./whole
 gw clone ./api --path services/api --ref main
+```
+
+### `gw remote [set URL [--user] | check]`
+
+A repository has one remote, the server, and it has no name. `gw remote` prints the URL `gw`
+would use here, or says none is set. `gw remote set URL` records it in this working copy's
+`.gw/config`, or in your own config with `--user` (or outside a working copy); it does not
+contact the server, and it refuses a URL with a user name or password in it. `gw remote check`
+asks the server for its version. If a working copy's remote names a server that does not hold
+its history, `commit` and `update` stop with `WrongRepository` before sending any file.
+
+```sh
+gw remote
+gw remote set https://graftwood.example
+gw remote set --user https://graftwood.example
+gw remote check
 ```
 
 ## Changing
