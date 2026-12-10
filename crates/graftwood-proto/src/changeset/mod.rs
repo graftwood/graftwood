@@ -8,7 +8,10 @@
 
 mod types;
 
-pub use types::{Change, Changeset, ChangesetInfo, ChangesetRecord, CreateChangeset};
+pub use types::{
+    ChainCreated, ChainItem, Change, Changeset, ChangesetInfo, ChangesetRecord, CreateChain,
+    CreateChangeset,
+};
 
 #[cfg(test)]
 mod test;

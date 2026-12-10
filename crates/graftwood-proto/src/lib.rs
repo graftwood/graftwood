@@ -77,7 +77,10 @@ pub mod transfer;
 pub mod tree;
 pub mod version;
 
-pub use changeset::{Change, Changeset, ChangesetInfo, ChangesetRecord, CreateChangeset};
+pub use changeset::{
+    ChainCreated, ChainItem, Change, Changeset, ChangesetInfo, ChangesetRecord, CreateChain,
+    CreateChangeset,
+};
 pub use daemon::{
     ChangesRequest, ChangesResponse, DaemonInfo, Rescan, Token, WatchRequest, WatchResponse,
 };

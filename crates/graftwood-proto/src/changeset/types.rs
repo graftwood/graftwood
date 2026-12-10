@@ -148,3 +148,76 @@ impl ChangesetRecord {
         Self { info, changeset }
     }
 }
+
+/// One changeset of a [`CreateChain`]: everything a [`CreateChangeset`] holds except its
+/// parents, which a chain fixes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ChainItem {
+    /// Changes relative to the previous changeset of the chain (the first item's are relative
+    /// to its first parent), in any order.
+    pub changes: Vec<Change>,
+    /// Who wrote it: a human or an agent.
+    pub author: String,
+    /// The description.
+    pub message: String,
+    /// Tool metadata.
+    #[serde(default)]
+    pub metadata: BTreeMap<String, String>,
+}
+
+impl ChainItem {
+    /// Builds an item with no metadata.
+    #[must_use]
+    pub fn new(
+        changes: Vec<Change>,
+        author: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            changes,
+            author: author.into(),
+            message: message.into(),
+            metadata: BTreeMap::new(),
+        }
+    }
+}
+
+/// A request to create a linear run of changesets, each the child of the one before, in one
+/// request and one durable flush (`docs/specs/graftwood-chain-creation.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CreateChain {
+    /// The first changeset's parents, first parent first; empty only for the repository's
+    /// first changeset. Every later changeset has exactly one parent, the one before it.
+    pub parents: Vec<ObjectId>,
+    /// The changesets, in order: at least one and at most 1,000.
+    pub changesets: Vec<ChainItem>,
+}
+
+impl CreateChain {
+    /// Builds a request.
+    #[must_use]
+    pub fn new(parents: Vec<ObjectId>, changesets: Vec<ChainItem>) -> Self {
+        Self {
+            parents,
+            changesets,
+        }
+    }
+}
+
+/// The answer to a [`CreateChain`]: one summary per item, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ChainCreated {
+    /// The changesets created.
+    pub changesets: Vec<ChangesetInfo>,
+}
+
+impl ChainCreated {
+    /// Builds an answer.
+    #[must_use]
+    pub fn new(changesets: Vec<ChangesetInfo>) -> Self {
+        Self { changesets }
+    }
+}
