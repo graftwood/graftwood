@@ -207,6 +207,26 @@ impl Reader {
             .transpose()
     }
 
+    /// The commits that carry a note in `notes_ref`, from one `git notes list`; empty when the
+    /// reference does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::GitFailed`] when `git` cannot run.
+    pub(crate) fn annotated(&self, notes_ref: &str) -> Result<std::collections::HashSet<String>> {
+        if self.ref_value(notes_ref)?.is_none() {
+            return Ok(std::collections::HashSet::new());
+        }
+        let reference = format!("--ref={notes_ref}");
+        let args = ["notes", reference.as_str(), "list"];
+        let listing = self.answer("notes list", &args)?.unwrap_or_default();
+        Ok(String::from_utf8_lossy(&listing)
+            .lines()
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// Runs a `git` command whose exit code 1 means "nothing there": its
     /// output on success, `None` on code 1, and an error on anything else.
     fn answer(&self, name: &str, args: &[&str]) -> Result<Option<Vec<u8>>> {

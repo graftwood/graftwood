@@ -36,6 +36,10 @@ Things to know before importing:
 - If someone landed a native change on the import ref, the import will not guess
   where to continue (`NotAnImportRef`); if the git branch was rewritten it stops
   (`Diverged`). Both write nothing. Import into a new ref to start over.
+- The exception: a ref whose tip you exported with `gw git export`, and whose branch took
+  git commits since. The export's notes name the commit the tip became, so `gw git import`
+  continues after it, with the new commits as changesets on top of the tip. If the ref has moved on
+  since the export, or the branch was never exported from it, it is still `NotAnImportRef`.
 
 ## Export: Graftwood into git
 

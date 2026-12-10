@@ -14,6 +14,7 @@
 use graftwood_core::ObjectId;
 
 use crate::git::commit;
+use crate::git::export::notes::{NOTES_REF, Note};
 use crate::git::plan::COMMIT_KEY;
 use crate::git::{Kind, Reader};
 use crate::{Error, Result, ServerClient};
@@ -57,11 +58,13 @@ pub(crate) fn resume(
         Err(error) => return Err(error),
     };
     let record = client.changeset(tip)?;
-    let Some(recorded) = record.changeset.metadata.get(COMMIT_KEY).cloned() else {
-        return Err(Error::NotAnImportRef {
+    let recorded = match record.changeset.metadata.get(COMMIT_KEY).cloned() {
+        Some(recorded) => recorded,
+        // A native tip that was exported: continue from the commit exported from it.
+        None => exported_as(reader, branch_tip, tip)?.ok_or_else(|| Error::NotAnImportRef {
             ref_name: ref_name.to_owned(),
             tip,
-        });
+        })?,
     };
     let diverged = || Error::Diverged {
         recorded: recorded.clone(),
@@ -91,6 +94,28 @@ pub(crate) fn resume(
         after: Some(recorded),
         pending,
     })
+}
+
+/// The newest commit on the first-parent line of `branch_tip` whose note in `refs/notes/graftwood`
+/// names `changeset`, or `None` when no commit does. Only annotated commits are read, from one
+/// listing of the notes reference.
+fn exported_as(reader: &Reader, branch_tip: &str, changeset: ObjectId) -> Result<Option<String>> {
+    let annotated = reader.annotated(NOTES_REF)?;
+    if annotated.is_empty() {
+        return Ok(None);
+    }
+    for commit in reader.first_parents(branch_tip, None)?.iter().rev() {
+        if !annotated.contains(commit) {
+            continue;
+        }
+        let Some(text) = reader.note(NOTES_REF, commit)? else {
+            continue;
+        };
+        if Note::parse(commit, &text)?.changeset == changeset {
+            return Ok(Some(commit.clone()));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
