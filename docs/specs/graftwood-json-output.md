@@ -27,9 +27,9 @@ appear only inside a message. A program that drives `gw` should not scrape it.
 
 ## Non-goals
 
-- JSON for every command. Only the working loop (`status`, `commit`, `update`, `clone`,
-  `restore`, `log`, `diff`). Any other command with `--json` is refused, so nobody parses text
-  they believed was JSON.
+- JSON for every command. The working loop and the commands below take it; `gw git` and `gw skill`
+  do not (their output is a stream of progress and file text), and are refused, so nobody parses
+  text they believed was JSON.
 - Streaming or newline-delimited output. One document per run.
 - Changing the protocol, which is already JSON.
 
@@ -59,6 +59,24 @@ On failure the command exits 1 and prints one line to standard error:
 - `paths` is present for the errors that carry paths (`UpdateConflict`, `CommitConflict`,
   `MergeConflict`, `PathCollision`) and absent otherwise.
 - A command that does not support `--json` fails with code `JsonUnsupported` and does nothing else.
+
+### Amendment: the remaining commands (phase 14)
+
+`version`, `server-info`, `import`, `remote`, `land`, `rebase`, and `revert` also take `--json`:
+
+| Command | Document |
+| --- | --- |
+| `version` | `{"version":"0.2.4","protocol":[1,5]}` |
+| `server-info` | `{"server":"<url>","server_version":"0.2.4","protocol":[1,5]}` |
+| `import` | `{"changeset":"<id>","files":12,"ref":"main"}` |
+| `remote` | `{"remote":"<url>","source":"working_copy"}`; `remote` is `null` and `source` is `default` when none is set |
+| `remote set` | `{"remote":"<url>","path":"<config file>"}` |
+| `remote check` | as `server-info` |
+| `land` | `{"landed":"<id>","ref":"main","version":3,"moved":true}` |
+| `rebase` | `{"id":"<id>"}` |
+| `revert` | `{"reverted":"<id>","landed":"<id>","ref":"main","moved":true}`; when the ref already undoes the change, `landed` is `null` and `moved` is `false` |
+
+`source` is one of `flag`, `working_copy`, `state`, `user`, `default`, as `gw remote` resolves it.
 - A usage error from the argument parser is still clap's text on standard error, since it
   happens before `gw` knows what to print.
 
@@ -71,7 +89,7 @@ On failure the command exits 1 and prints one line to standard error:
 
 ## Acceptance criteria
 
-- Each supported command's document parses and holds the fields above, and a test pins each shape.
+- Each supported command's document, including the amendment's, parses and holds the fields above, and a test pins each shape.
 - Each failure of the working loop's recoveries (`UpdateConflict`, `CommitConflict`,
   `NothingToCommit`, `NotAWorkingCopy`, `NothingToRestore`) produces an object whose `code` is that
   name and which carries `paths` where the table says.

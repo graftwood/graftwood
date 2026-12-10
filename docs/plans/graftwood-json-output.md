@@ -50,6 +50,16 @@ Each starts with a failing test and ends with the four contract commands green.
 
 - Spec Implemented, plan Done, roadmap, architecture, indexes.
 
+## Amendment: the remaining commands (phase 14)
+
+`version`, `server-info`, `import`, `remote` (print, `set`, `check`), `land`, `rebase`, and `revert`
+take `--json` too, as the spec's amendment says; `git` and `skill` stay refused.
+
+- Tests first: one per command that parses its document and pins its fields; `remote` in each of its
+  three forms and with no remote set; `revert` both when it lands and when the ref already undoes it.
+- `json_unsupported` shrinks to `git` and `skill`; the skill's `commands.md` table gains the rows.
+- Mutation checks as for the first round.
+
 ## Verification
 
 ```sh
