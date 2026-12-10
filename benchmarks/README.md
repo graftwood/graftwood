@@ -267,6 +267,47 @@ Two scenarios measure the git bridge, and have their own page,
   1.6 on the Linux runner), and durability adds nothing because export only reads.
   [Details](GIT.md#exporting-to-git).
 
+## Commit size
+
+`graftwood-bench` also reports **how many bytes a commit sends**, because the first goal is that a
+write costs what the change costs, and a median of times hides the spread and says nothing about
+bytes. It makes a fixed series of twelve commits to one repository, changing 1, 1, 2, 3, 5, 8,
+13, 21, 34, 55, 89, and 144 files (never more than the fixture has), each file rewritten with
+text of its own size, and records for each commit:
+
+- **Graftwood:** the request bytes `gw commit` wrote to the server, counted by a forwarder
+  between `gw` and the in-process server (headers, blob uploads, the changeset, the ref move).
+- **git:** the size of the pack that sends the commit to a remote that has the one before it
+  (`git pack-objects --revs --stdout` of `HEAD ^HEAD~1`).
+
+The table shows the median, 90th, and 99th percentile of the twelve (nearest rank; the median is
+the lower middle value, as the timings' is), and `--json` holds every commit's bytes next to them.
+The byte counts are deterministic, so they are taken once, not `--runs` times, and the same
+fixture gives the same numbers on every run (git's commit times are fixed so a pack does not
+vary with the clock).
+
+On the default fixture (1,000 files of 4 KiB, 4 MB), one run on the Apple silicon laptop:
+
+| Commit size (bytes sent) | median | p90 | p99 |
+| --- | ---: | ---: | ---: |
+| git | 30,341 | 310,455 | 499,053 |
+| graftwood | 35,236 | 384,511 | 621,671 |
+
+Per commit, Graftwood sends 5,050 bytes for the one-file commit (git: 6,337) and 621,671 for the
+144-file one (git: 499,053), so **the cost of a write follows the size of the change in both**:
+a one-file commit sends about 0.1% of what importing the 4 MB tree did. **Graftwood sends more
+than git on the larger commits (about 1.25 times at the 144-file one):** git's pack is
+compressed and `gw` sends blobs as they are, and nothing in the client or the API compresses
+them. The fixture is random printable text, which compresses little (about 20%), so source code
+would widen the gap; compressing uploads is a candidate change that this measures the size of,
+and is not made here.
+
+What the numbers do not say: the git figure is a pack to one remote with the previous commit as
+its base, and not every git workflow (a push of several commits, a thin pack against a nearer
+base, or `git commit` itself, which sends nothing). Graftwood's counts the client's side of one
+connection, so it includes the HTTP headers and the small reads a commit makes. One laptop, one
+fixture shape, one run.
+
 ## Spreads
 
 The tables above are medians. These are the fastest and slowest of the runs behind

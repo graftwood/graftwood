@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use crate::{Error, Result, Scenario};
+use crate::{Error, Result, Scenario, SizeMeasurement};
 
 /// All runs of one scenario on one backend.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +62,8 @@ pub struct Report {
     pub files: usize,
     /// Every measurement, in the order it was taken.
     pub measurements: Vec<Measurement>,
+    /// The bytes each backend sent for the `CommitSize` series, if it was run.
+    pub sizes: Vec<SizeMeasurement>,
 }
 
 impl Report {
@@ -163,6 +165,32 @@ impl Report {
         Ok(out)
     }
 
+    /// The `CommitSize` percentiles as a Markdown table: one row per backend, in bytes, with
+    /// how many times fewer bytes each other backend sent than git at the median, when git
+    /// is one of them. Empty when no sizes were measured.
+    #[must_use]
+    pub fn to_size_markdown(&self) -> String {
+        if self.sizes.is_empty() {
+            return String::new();
+        }
+        let mut out = String::from(
+            "| Commit size (bytes sent) | median | p90 | p99 |\n| --- | ---: | ---: | ---: |\n",
+        );
+        for size in &self.sizes {
+            let cell =
+                |value: Option<u64>| value.map_or("—".to_owned(), |bytes| bytes.to_string());
+            let _ = writeln!(
+                out,
+                "| {} | {} | {} | {} |",
+                size.backend,
+                cell(size.median()),
+                cell(size.p90()),
+                cell(size.p99())
+            );
+        }
+        out
+    }
+
     /// Every run of every measurement as JSON, for `--json`, so a chart can be
     /// drawn from a run without measuring again.
     #[must_use]
@@ -178,10 +206,24 @@ impl Report {
                 })
             })
             .collect();
+        let commit_sizes: Vec<serde_json::Value> = self
+            .sizes
+            .iter()
+            .map(|size| {
+                serde_json::json!({
+                    "backend": size.backend,
+                    "bytes": size.bytes,
+                    "median": size.median(),
+                    "p90": size.p90(),
+                    "p99": size.p99(),
+                })
+            })
+            .collect();
         let document = serde_json::json!({
             "fixture": self.fixture,
             "files": self.files,
             "measurements": measurements,
+            "commit_sizes": commit_sizes,
         });
         // Serializing a `Value` cannot fail.
         serde_json::to_string_pretty(&document).unwrap_or_default()

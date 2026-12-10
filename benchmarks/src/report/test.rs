@@ -50,6 +50,7 @@ fn a_git_only_report_has_one_median_column() {
         fixture: "2 files".to_owned(),
         files: 2,
         measurements: vec![measurement(&[3, 1, 2])],
+        sizes: Vec::new(),
     };
     assert_eq!(
         report.to_markdown().unwrap(),
@@ -67,6 +68,7 @@ fn other_backends_are_compared_with_git() {
             on("graftwood", Scenario::Import, &[2]),
             on("git", Scenario::FullClone, &[5]),
         ],
+        sizes: Vec::new(),
     };
     assert_eq!(
         report.to_markdown().unwrap(),
@@ -84,6 +86,7 @@ fn without_git_there_is_no_comparison_column() {
         fixture: "f".to_owned(),
         files: 0,
         measurements: vec![on("graftwood", Scenario::Import, &[0])],
+        sizes: Vec::new(),
     };
     assert!(
         report
@@ -102,6 +105,7 @@ fn a_zero_median_is_not_divided_by() {
             on("git", Scenario::Import, &[1]),
             on("graftwood", Scenario::Import, &[0]),
         ],
+        sizes: Vec::new(),
     };
     assert!(report.to_markdown().unwrap().ends_with("| 0.0 ms | — |\n"));
 }
@@ -112,6 +116,7 @@ fn rendering_a_measurement_without_runs_fails() {
         fixture: "f".to_owned(),
         files: 0,
         measurements: vec![measurement(&[])],
+        sizes: Vec::new(),
     };
     assert!(matches!(report.to_markdown(), Err(Error::ZeroRuns)));
 }
@@ -135,6 +140,7 @@ fn the_spread_table_shows_each_cells_fastest_and_slowest_run() {
             on("graftwood", Scenario::Import, &[2, 2]),
             on("git", Scenario::FullClone, &[5]),
         ],
+        sizes: Vec::new(),
     };
     assert_eq!(
         report.to_spread_markdown().unwrap(),
@@ -147,6 +153,7 @@ fn the_spread_table_shows_each_cells_fastest_and_slowest_run() {
         fixture: "f".to_owned(),
         files: 1,
         measurements: vec![measurement(&[])],
+        sizes: Vec::new(),
     };
     assert!(matches!(empty.to_spread_markdown(), Err(Error::ZeroRuns)));
 }
@@ -157,6 +164,7 @@ fn json_holds_every_run_so_a_chart_can_be_drawn_without_measuring_again() {
         fixture: "f".to_owned(),
         files: 7,
         measurements: vec![on("git", Scenario::CommitOneFile, &[8, 12])],
+        sizes: Vec::new(),
     };
     let value: serde_json::Value = serde_json::from_str(&report.to_json()).unwrap();
     assert_eq!(value["files"], 7);

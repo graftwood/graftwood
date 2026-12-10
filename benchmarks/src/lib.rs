@@ -36,8 +36,10 @@ pub mod git;
 pub mod graftwood;
 mod report;
 mod scenario;
+pub mod size;
 
 pub use error::{Error, Result};
 pub use fixture::{Fixture, FixtureFile, FixtureShape};
 pub use report::{Measurement, Report};
 pub use scenario::Scenario;
+pub use size::SizeMeasurement;
