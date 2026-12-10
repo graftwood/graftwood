@@ -34,7 +34,8 @@ a working copy; if the directory also has a `.git/`, that is a different system 
 3. **Edit** with ordinary tools. Files are plain files.
 4. **Check** with `gw status` that exactly the files you meant to change are listed.
 5. **Commit.** `gw commit -m "<message>"` records every change in the working copy
-   and lands it on the ref.
+   and lands it on the ref. As an agent, say so: set `GRAFTWOOD_AGENT_MODEL` and
+   `GRAFTWOOD_AGENT_SESSION` (or pass `--meta agent.model=...`); see [commands](references/commands.md).
 6. **Stay current.** `gw update` brings the working copy to the ref's tip and keeps
    your edits that do not collide with what changed.
 

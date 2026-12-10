@@ -1002,3 +1002,119 @@ fn every_error_has_a_code_and_only_conflicts_have_paths() {
         assert_eq!(error.paths().len(), paths, "{code}");
     }
 }
+
+/// A server with one imported file and two working copies of it, `one` and `two`.
+fn two_copies(name: &str) -> (String, std::path::PathBuf, std::path::PathBuf) {
+    let base = real_server();
+    let dir = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+    let source = scratch(&format!("{name}-source"));
+    std::fs::write(source.join("a.txt"), b"a\n").unwrap();
+    gw(&["--server", &base, "import", &dir(&source)]);
+    let one = scratch(&format!("{name}-one")).join("copy");
+    let two = scratch(&format!("{name}-two")).join("copy");
+    for dest in [&one, &two] {
+        gw(&["--server", &base, "clone", &dir(dest)]);
+    }
+    (base, one, two)
+}
+
+#[test]
+fn a_commit_records_the_agent_context_it_was_given_and_show_reads_it_back() {
+    let (base, one, _) = two_copies("meta-show");
+    let dir = one.to_str().unwrap();
+    std::fs::write(one.join("new.txt"), b"x\n").unwrap();
+    gw(&[
+        "commit",
+        "-m",
+        "add new\n\nwith a body",
+        "--dir",
+        dir,
+        "--meta",
+        "agent.model=claude-opus-5-5",
+        "--meta",
+        "agent.task=GW-142",
+    ]);
+    let shown = json(&["--server", &base, "show", "main"]);
+    assert_eq!(shown["message"], "add new\n\nwith a body");
+    assert_eq!(shown["author"], DEFAULT_AUTHOR);
+    assert_eq!(shown["parents"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        shown["metadata"],
+        serde_json::json!({ "agent.model": "claude-opus-5-5", "agent.task": "GW-142" })
+    );
+    // The text form: header lines in order, the metadata, a blank line, then the message.
+    let text = gw(&["--server", &base, "show", "main"]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("changeset "), "{text}");
+    assert_eq!(lines[1], format!("author {DEFAULT_AUTHOR}"));
+    assert!(lines[2].starts_with("created_at "));
+    assert!(lines[3].starts_with("parent "));
+    assert_eq!(lines[4], "meta agent.model: claude-opus-5-5");
+    assert_eq!(lines[5], "meta agent.task: GW-142");
+    assert_eq!(&lines[6..], ["", "add new", "", "with a body"]);
+    // By id too, and an unknown one is NotFound.
+    let id = shown["changeset"].as_str().unwrap();
+    assert_eq!(json(&["--server", &base, "show", id]), shown);
+    let (error, object) = json_error(&["--server", &base, "show", &"0".repeat(64)]);
+    assert_eq!(object["code"], "NotFound", "{error}");
+}
+
+#[test]
+fn a_commit_with_no_context_records_none_and_a_refused_meta_commits_nothing() {
+    let (base, one, _) = two_copies("meta-none");
+    let dir = one.to_str().unwrap();
+    std::fs::write(one.join("plain.txt"), b"p\n").unwrap();
+    // Refused: the key is not the agent family. The working copy and the ref are untouched.
+    let before = json(&["--server", &base, "log"]);
+    let (error, object) = json_error(&[
+        "commit",
+        "-m",
+        "m",
+        "--dir",
+        dir,
+        "--meta",
+        "git.commit=abc",
+    ]);
+    assert!(matches!(error, Error::BadMetadata { .. }), "{error}");
+    assert_eq!(object["code"], "BadMetadata");
+    assert_eq!(
+        gw(&["status", "--dir", dir]),
+        "A plain.txt\n",
+        "still uncommitted"
+    );
+    assert_eq!(json(&["--server", &base, "log"]), before, "nothing landed");
+
+    gw(&["commit", "-m", "plain", "--dir", dir]);
+    let shown = json(&["--server", &base, "show", "main"]);
+    assert_eq!(
+        shown["metadata"],
+        serde_json::json!({}),
+        "opt-in: nothing recorded"
+    );
+}
+
+#[test]
+fn context_survives_a_rebase_onto_another_writers_commit() {
+    let (base, one, two) = two_copies("meta-rebase");
+    let dir = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+    std::fs::write(one.join("one.txt"), b"1\n").unwrap();
+    std::fs::write(two.join("two.txt"), b"2\n").unwrap();
+    gw(&["commit", "-m", "one", "--dir", &dir(&one)]);
+    // The second commit lands rebased onto the first.
+    let landed = json(&[
+        "commit",
+        "-m",
+        "two",
+        "--dir",
+        &dir(&two),
+        "--meta",
+        "agent.session=s-42",
+    ]);
+    assert_ne!(landed["changeset"], landed["landed"], "it was rebased");
+    let shown = json(&["--server", &base, "show", "main"]);
+    assert_eq!(shown["metadata"]["agent.session"], "s-42");
+    assert!(
+        shown["metadata"]["rebased-from"].is_string(),
+        "the server's own key is there too"
+    );
+}

@@ -47,7 +47,9 @@ mod status;
 mod update;
 
 pub(crate) use clone::{clone, unique, verified, walk_trees};
+#[cfg(test)]
 pub(crate) use commit::commit;
+pub(crate) use commit::commit_with;
 pub(crate) use git_export::{
     DEFAULT_EMAIL_DOMAIN, GitExport, Mode, git_export, report as export_report,
 };
