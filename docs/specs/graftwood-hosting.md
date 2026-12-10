@@ -267,8 +267,8 @@ gets prompt delivery without an open stream. Delivery is **at least once and in 
 a product that crashes resumes from the last `seq` it recorded and may see an event
 twice, and `seq` is the key to make handling idempotent. Events are kept for a
 configured time or size, and a reader that asks for `since` older than that gets `Gone`
-and resynchronizes from `ListRefs` and `Log`, as the daemon does when its journal
-overflows.
+and resynchronizes from `ListRefs` (following `next` to the end, since a page is bounded) and
+`Log`, as the daemon does when its journal overflows.
 
 The product turns events into what its users see: webhooks with their retries and
 signatures, CI triggers, notifications, an activity feed. It keeps its own delivery

@@ -123,7 +123,7 @@ it differs from what they assume.
 - Edit `docs/specs/graftwood-api.md`: the new `ListRefs` row, the paging rules,
   and the section from the spec. Move the hosting spec's use of `ListRefs`
   (`graftwood-hosting.md`, resynchronizing) to say it follows `next`.
-- Add a doc test to the engine's `resolve_ref` showing that a caller that needs
+- Add a doc test to the engine's `get_ref` (the engine's name for `ResolveRef`) showing that a caller that needs
   agreement names a changeset.
 
 ### 6. The simulation harness
@@ -194,7 +194,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 - [x] 2. Protocol 1.5
 - [x] 3. Engine `list_refs`, both stores
 - [x] 4. Route, `--max-ref-page`, client
-- [ ] 5. API spec states independent refs
+- [x] 5. API spec states independent refs
 - [ ] 6. Simulation harness and its README
 - [ ] 7. Seeded runs, longer run reported
 - [ ] 8. `CommitSize` and the report columns
