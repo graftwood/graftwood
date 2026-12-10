@@ -32,6 +32,9 @@ the server allocates a good deal. Each release carries `benchmarks-VERSION.txt`,
 measures the two on the same machine; read it before choosing the static server for a
 busy repository, and prefer the glibc build there if the numbers matter to you.
 
+Packagers: [`distribution.md`](distribution.md) renders a Homebrew formula and an Arch
+`PKGBUILD` from a release's checksums and says how to publish them and apt and yum repositories.
+
 ## Check what you downloaded
 
 ```sh

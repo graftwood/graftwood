@@ -50,7 +50,7 @@ jobs:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
     steps:
       - name: Install what the tests use
-        run: apt-get update -qq && apt-get install -y -qq jq git musl-tools rpm dpkg-dev systemd
+        run: apt-get update -qq && apt-get install -y -qq jq git musl-tools rpm dpkg-dev systemd ruby
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -72,6 +72,8 @@ jobs:
         run: .github/scripts/test/notices.test.sh
       - name: The package check
         run: .github/scripts/test/check-package.test.sh
+      - name: The distribution recipes
+        run: .github/scripts/test/distribution.test.sh
       - name: The libc benchmark script
         run: |
           rustup target add "$(uname -m)-unknown-linux-musl"
@@ -101,6 +103,8 @@ jobs:
         run: .github/scripts/test/dmg.test.sh
       - name: Notices
         run: .github/scripts/test/notices.test.sh
+      - name: The distribution recipes
+        run: .github/scripts/test/distribution.test.sh
 
   # Builds the Linux amd64 packages from the branch, glibc and static, and checks each on
   # a clean system of its kind, as a release does; the files are kept with the run.

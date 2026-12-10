@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2154,SC2164  # makepkg reads and sets these
+# Rendered from packaging/distribution/arch/PKGBUILD.in by .github/scripts/render-distribution.sh;
+# every checksum comes from the release's SHA256SUMS.
+# Maintainer: Graftwood <noreply@graftwood.dev>
+pkgname=graftwood-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Revision control for AI workflows: source control for agent-scale monorepos (release binaries)"
+arch=('x86_64' 'aarch64')
+url="https://graftwood.dev"
+license=('GPL-3.0-only')
+optdepends=('git: gw git import and gw git export')
+provides=('graftwood')
+conflicts=('graftwood')
+source_x86_64=("graftwood-$pkgver-x86_64.tar.gz::https://github.com/graftwood/graftwood/releases/download/v$pkgver/graftwood-$pkgver-x86_64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('@SHA_X86_64_UNKNOWN_LINUX_GNU@')
+source_aarch64=("graftwood-$pkgver-aarch64.tar.gz::https://github.com/graftwood/graftwood/releases/download/v$pkgver/graftwood-$pkgver-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums_aarch64=('@SHA_AARCH64_UNKNOWN_LINUX_GNU@')
+
+package() {
+  cd "$srcdir/graftwood-$pkgver-$CARCH-unknown-linux-gnu"
+  for program in gw graftwood-daemon graftwood-server graftwood-cache; do
+    install -Dm755 "bin/$program" "$pkgdir/usr/bin/$program"
+  done
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 share/doc/graftwood/THIRD-PARTY-NOTICES \
+    "$pkgdir/usr/share/doc/$pkgname/THIRD-PARTY-NOTICES"
+  # No service is enabled; the units are installed for the administrator to enable.
+  for unit in share/graftwood/systemd/*.service; do
+    [ -e "$unit" ] || continue
+    install -Dm644 "$unit" "$pkgdir/usr/lib/systemd/system/$(basename "$unit")"
+  done
+}
