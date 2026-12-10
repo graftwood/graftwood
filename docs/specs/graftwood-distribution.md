@@ -1,6 +1,6 @@
 # Graftwood distribution
 
-- **Status:** Draft
+- **Status:** Implemented (phase 17)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)

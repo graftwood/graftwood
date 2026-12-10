@@ -157,11 +157,17 @@ Phases 12 to 15 (restore, JSON output, chain creation) shipped in v0.2.5: its ch
 attestation verifies, `graftwood-cache` is in the server package, and the shipped `gw` reports
 protocol 1.6 and prints `gw --json version`.
 
+- **Distribution recipes** ([spec](docs/specs/graftwood-distribution.md),
+  [plan](docs/plans/graftwood-distribution.md)): `render-distribution.sh` turns a release's
+  `SHA256SUMS` into a Homebrew formula and an Arch `PKGBUILD`, tested against a real release's
+  sums, and [`docs/distribution.md`](docs/distribution.md) says how to publish them and apt and
+  yum repositories. **Nothing is published:** that needs a tap, an AUR account, and a signing key.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
-`security@` mailbox. **Distribution** (Homebrew on macOS; apt, yum, and paru repositories on
-Linux; and crates.io) is deliberately left for later. macOS signing and notarization stay open until the project has
+`security@` mailbox. **Publishing** the distribution recipes (a Homebrew tap, the AUR, signed apt
+and yum repositories) and crates.io need accounts and keys only the maintainers hold. macOS signing and notarization stay open until the project has
 a Developer ID.
 
 Follow-up the agent skill makes plain: `CommitConflict` still ends in a fresh clone, since its ref
