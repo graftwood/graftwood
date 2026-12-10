@@ -389,3 +389,6 @@ impl From<graftwood_core::PathError> for Error {
 
 /// The client's standard result type.
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod test;
