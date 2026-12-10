@@ -232,3 +232,13 @@ Each guard was broken in turn and the named tests run; every one failed a test.
 The first attempt at the whole-segment mutation changed the predicate that only validates the
 cursor, so it was caught by a different test than the one named; the table is for the mutation
 that breaks the listing itself.
+
+## After the merge
+
+The stack and the agent-skill update merged, and phase 11 shipped in v0.2.4: all sixteen files were
+attached, `SHA256SUMS` matches the downloaded tarball and `.deb`, `gh attestation verify` passes on the
+macOS tarball, and `gw --version` reports 0.2.4. Four fixes were needed to get CI green that are
+not in the tasks above: the server and cache binary tests now wait for a real health answer before
+signalling the process, and the server gained a graceful-shutdown test over a Unix socket, because
+a process cut off before its signal handler was installed (or killed outright) writes no coverage and
+the 90% gate on `graftwood-server/src/main.rs` had about 1% of margin.

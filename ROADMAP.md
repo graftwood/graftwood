@@ -122,7 +122,7 @@ This page tracks where things stand.
   name order, so paging needed no store change; a 1.5 client no longer binds a 1.4 server because
   the bind rule is per version, not per operation; and Graftwood sends about 1.25 times git's
   bytes for the largest commits, because nothing is compressed on the wire, while both follow the
-  size of the change.
+  size of the change. Released as v0.2.4.
 
 ## Next
 
