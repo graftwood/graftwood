@@ -79,3 +79,12 @@ fn listen_takes_a_unix_socket_and_may_be_given_more_than_once() {
     assert!(ServerConfig::try_parse_from(["graftwood-server", "--listen", "unix:"]).is_err());
     assert!(!config.allow_remote_clients);
 }
+
+#[test]
+fn the_ref_page_maximum_defaults_to_a_thousand_and_must_be_positive() {
+    assert_eq!(ServerConfig::default().max_ref_page, 1_000);
+    let config =
+        ServerConfig::try_parse_from(["graftwood-server", "--max-ref-page", "25"]).unwrap();
+    assert_eq!(config.max_ref_page, 25);
+    assert!(ServerConfig::try_parse_from(["graftwood-server", "--max-ref-page", "0"]).is_err());
+}

@@ -162,3 +162,55 @@ fn a_daemon_at_its_bound_answers_unavailable_and_recovers() {
     assert_eq!(held.join().unwrap().body, b"slow");
     assert_eq!(ask(&socket, "GET", "/v1/other", b"").status, 200);
 }
+
+#[test]
+fn a_ref_listing_goes_to_the_server_each_time_and_is_never_kept() {
+    let server = real_server();
+    let socket = daemon(&server, 4, 4);
+    let empty = ask(&socket, "GET", "/v1/refs?limit=10", b"");
+    assert_eq!(empty, direct(&server, "GET", "/v1/refs?limit=10", b""));
+    let none: graftwood_core::RefPage = serde_json::from_slice(&empty.body).unwrap();
+    assert_eq!(none.refs, []);
+
+    let blob = b"listed";
+    let id = object_id(ObjectKind::Blob, blob);
+    let mut frames = FrameWriter::new();
+    frames.push(id, blob);
+    assert_eq!(
+        ask(&socket, "POST", "/v1/blobs", &frames.finish()).status,
+        200
+    );
+    let change = Change::Upsert {
+        path: RepoPath::new("a.txt").unwrap(),
+        kind: EntryKind::File,
+        blob: id,
+    };
+    let create = CreateChangeset::new(vec![], vec![change], "t", "m");
+    let created = ask(
+        &socket,
+        "POST",
+        "/v1/changesets",
+        &serde_json::to_vec(&create).unwrap(),
+    );
+    let info: ChangesetInfo = serde_json::from_slice(&created.body).unwrap();
+    let swap = UpdateRef::new(None, info.id);
+    assert_eq!(
+        ask(
+            &socket,
+            "POST",
+            "/v1/refs/main",
+            &serde_json::to_vec(&swap).unwrap()
+        )
+        .status,
+        200
+    );
+
+    // The same request now answers with the ref, so the empty answer was not kept.
+    let after = ask(&socket, "GET", "/v1/refs?limit=10", b"");
+    assert_eq!(after, direct(&server, "GET", "/v1/refs?limit=10", b""));
+    let page: graftwood_core::RefPage = serde_json::from_slice(&after.body).unwrap();
+    assert_eq!(page.refs.len(), 1);
+    let bad = ask(&socket, "GET", "/v1/refs?limit=0", b"");
+    assert_eq!(bad, direct(&server, "GET", "/v1/refs?limit=0", b""));
+    assert_eq!(bad.status, 400);
+}

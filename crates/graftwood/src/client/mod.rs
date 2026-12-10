@@ -18,9 +18,10 @@ use std::time::Duration;
 use graftwood_core::{
     ChangesRequest, ChangesResponse, ChangesetInfo, ChangesetRecord, CreateChangeset, DaemonInfo,
     DiffPage, DiffRequest, ErrorBody, FetchObjects, IsAncestorResponse, LandRequest, LandResponse,
-    ListTreeRequest, LogPage, LogRequest, MAX_FETCH_OBJECTS, MergeBaseResponse, ObjectId,
-    RebaseRequest, RebaseResponse, RefValue, RepoPath, RevertRequest, ServerInfo, StatEntry,
-    StoredObjects, Token, TreePage, UpdateRef, WatchRequest, WatchResponse, is_compatible,
+    ListRefs, ListTreeRequest, LogPage, LogRequest, MAX_FETCH_OBJECTS, MergeBaseResponse, ObjectId,
+    RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, ServerInfo,
+    StatEntry, StoredObjects, Token, TreePage, UpdateRef, WatchRequest, WatchResponse,
+    is_compatible,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -338,6 +339,52 @@ impl ServerClient {
     pub fn get_ref(&self, name: &str) -> Result<RefValue> {
         let url = self.url(&format!("/v1/refs/{name}"));
         self.retrying(|| json(&url, self.agent.get(&url).call()))
+    }
+
+    /// One page of refs in name order with `GET /v1/refs`. A server holding more refs
+    /// than a page answers with a `next` to pass as `after`; [`ServerClient::all_refs`]
+    /// follows it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`ServerClient::upload_blobs`]; a cursor outside the prefix, or a limit
+    /// of zero, is [`Error::Server`] with code `InvalidArgument`.
+    pub fn list_refs(&self, request: &ListRefs) -> Result<RefPage> {
+        let url = self.url("/v1/refs");
+        self.retrying(|| {
+            let mut call = self.agent.get(&url);
+            if let Some(prefix) = &request.prefix {
+                call = call.query("prefix", prefix);
+            }
+            if let Some(limit) = request.limit {
+                call = call.query("limit", limit.to_string());
+            }
+            if let Some(after) = &request.after {
+                call = call.query("after", after);
+            }
+            json(&url, call.call())
+        })
+    }
+
+    /// Every ref under `prefix` (every ref for `None`), following each page's `next` to
+    /// the end. Refs are few by design, but the server bounds each page, so a caller that
+    /// wants all of them must not stop at the first.
+    ///
+    /// # Errors
+    ///
+    /// As for [`ServerClient::list_refs`]; the refs read before a failure are dropped.
+    pub fn all_refs(&self, prefix: Option<&str>) -> Result<Vec<RefValue>> {
+        let mut request = ListRefs::new();
+        request.prefix = prefix.map(str::to_owned);
+        let mut refs = Vec::new();
+        loop {
+            let page = self.list_refs(&request)?;
+            refs.extend(page.refs);
+            match page.next {
+                Some(next) => request.after = Some(next),
+                None => return Ok(refs),
+            }
+        }
     }
 
     /// Moves a ref by compare-and-swap with `POST /v1/refs/{name}`.
