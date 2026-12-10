@@ -185,6 +185,12 @@ pub enum Error {
         /// The path.
         path: String,
     },
+    /// `--json` was given to a command that has no JSON form. Nothing was done.
+    #[error("--json is not supported by `gw {command}`")]
+    JsonUnsupported {
+        /// The command.
+        command: &'static str,
+    },
     /// `gw commit` found no changes.
     #[error("nothing to commit")]
     NothingToCommit,
@@ -304,6 +310,69 @@ pub enum Error {
     },
 }
 
+impl Error {
+    /// The stable name of this error, as the agent skill teaches it and as `gw --json`
+    /// prints it: the variant's name, the server's own code for an error the server
+    /// returned (such as `NotFound`), or the engine's for a local data error.
+    #[must_use]
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Server { code, .. } => code,
+            Self::Engine(error) => error.code(),
+            Self::Request { .. } => "Request",
+            Self::Decode { .. } => "Decode",
+            Self::IncompatibleProtocol { .. } => "IncompatibleProtocol",
+            Self::InsecureUrl { .. } => "InsecureUrl",
+            Self::BadCaFile { .. } => "BadCaFile",
+            Self::BadRemote { .. } => "BadRemote",
+            Self::WrongRepository { .. } => "WrongRepository",
+            Self::MergeConflict { .. } => "MergeConflict",
+            Self::UpdateConflict { .. } => "UpdateConflict",
+            Self::CommitConflict { .. } => "CommitConflict",
+            Self::Io { .. } => "Io",
+            Self::UnsafePath { .. } => "UnsafePath",
+            Self::PathCollision { .. } => "PathCollision",
+            Self::NotAWorkingCopy(_) => "NotAWorkingCopy",
+            Self::NonUtf8Path(_) => "NonUtf8Path",
+            Self::AlreadyExists(_) => "AlreadyExists",
+            Self::BadState { .. } => "BadState",
+            Self::NothingToRestore { .. } => "NothingToRestore",
+            Self::NothingToCommit => "NothingToCommit",
+            Self::Output(_) => "Output",
+            Self::GitFailed { .. } => "GitFailed",
+            Self::BadGitObject { .. } => "BadGitObject",
+            Self::TooManyChanges { .. } => "TooManyChanges",
+            Self::NotAnImportRef { .. } => "NotAnImportRef",
+            Self::Diverged { .. } => "Diverged",
+            Self::RepositoryNotEmpty => "RepositoryNotEmpty",
+            Self::SkipsRefused { .. } => "SkipsRefused",
+            Self::RefRaced { .. } => "RefRaced",
+            Self::ExportRefMissing { .. } => "ExportRefMissing",
+            Self::ExportDiverged { .. } => "ExportDiverged",
+            Self::SkillFileNotFound { .. } => "SkillFileNotFound",
+            Self::SkillExists { .. } => "SkillExists",
+            Self::BadAuthorMap { .. } => "BadAuthorMap",
+            Self::JsonUnsupported { .. } => "JsonUnsupported",
+        }
+    }
+
+    /// The paths a conflict names, for the errors that carry them: an update or a
+    /// commit that conflicts, a rebase, revert, or land that does, and two paths that
+    /// collide. Empty for every other error.
+    #[must_use]
+    pub fn paths(&self) -> Vec<String> {
+        match self {
+            Self::MergeConflict { paths, .. }
+            | Self::UpdateConflict { paths }
+            | Self::CommitConflict { paths, .. } => {
+                paths.iter().map(|path| path.as_str().to_owned()).collect()
+            }
+            Self::PathCollision { first, second } => vec![first.clone(), second.clone()],
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// Words for a list of conflicting paths, as the engine writes them.
 fn conflict_summary(paths: &[RepoPath]) -> String {
     graftwood_core::Error::MergeConflict {
@@ -320,3 +389,6 @@ impl From<graftwood_core::PathError> for Error {
 
 /// The client's standard result type.
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod test;

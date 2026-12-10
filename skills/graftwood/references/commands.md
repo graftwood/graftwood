@@ -11,6 +11,32 @@ server `--ca-file FILE` (or `GRAFTWOOD_CA_FILE`) names the certificates to trust
 no option to skip verification; a plain `http://` URL to another machine is refused unless
 `--allow-insecure-http` is given.
 
+## Machine-readable output
+
+`gw --json COMMAND` prints one line of JSON instead of text, for `status`, `commit`, `update`,
+`clone`, `restore`, `log`, and `diff`; any other command fails with `JsonUnsupported` and does
+nothing. Use it when you need an id, a count, or the conflicting paths without parsing prose.
+
+| Command | Document |
+| --- | --- |
+| `status` | `{"changes":[{"path":"a.txt","change":"modified"}]}`; `change` is `added`, `modified`, or `deleted` |
+| `commit` | `{"changeset":"<id>","landed":"<id>","changes":2,"updated":0}`; `landed` differs from `changeset` when it was rebased |
+| `update` | `{"base":"<id>","changes":3,"up_to_date":false}` |
+| `clone` | `{"changeset":"<id>","files":12,"dest":"./copy","remote":"<url>"}` |
+| `restore` | `{"paths":[{"path":"a.txt","action":"restored"}]}`; `action` is `restored` or `removed` |
+| `log` | `{"changesets":[{"id":"<id>","lsn":7,"author":"a","message":"…","created_at":1}]}`, newest first |
+| `diff` | `{"changes":[{"path":"a.txt","change":"upsert"}]}`; `change` is `upsert` or `delete` |
+
+A failure exits `1`, prints nothing on standard output, and prints one line on standard error:
+`{"error":{"code":"UpdateConflict","message":"…","paths":["README.md"]}}`. `code` is the name
+`recovery.md` teaches, and `paths` is present only for the errors that carry them
+(`UpdateConflict`, `CommitConflict`, `MergeConflict`, `PathCollision`).
+
+```sh
+gw --json status
+gw --json commit -m "Handle empty request bodies"
+```
+
 ## Reading
 
 ### `gw status [--dir DIR] [--verbose]`

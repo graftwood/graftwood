@@ -691,3 +691,258 @@ fn restore_prints_one_line_per_path_changed_and_a_bare_restore_is_refused() {
         "naming paths is the safety"
     );
 }
+
+/// Runs `gw --json ...` and parses its one line of output.
+fn json(args: &[&str]) -> serde_json::Value {
+    let text = gw(&[&["--json"][..], args].concat());
+    assert!(
+        text.ends_with('\n') && text.matches('\n').count() == 1,
+        "one line: {text:?}"
+    );
+    serde_json::from_str(&text).unwrap()
+}
+
+fn json_error(args: &[&str]) -> (Error, serde_json::Value) {
+    let cli = Cli::try_parse_from(
+        std::iter::once("gw")
+            .chain(["--json"])
+            .chain(args.iter().copied()),
+    )
+    .unwrap();
+    let mut out = Vec::new();
+    let error = run(&cli, &mut out).unwrap_err();
+    assert!(
+        out.is_empty(),
+        "a failure prints nothing on standard output"
+    );
+    let object: serde_json::Value = serde_json::from_str(&crate::error_json(&error)).unwrap();
+    (error, object["error"].clone())
+}
+
+#[test]
+fn every_working_loop_command_prints_its_document() {
+    let base = real_server();
+    let dir = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+    let source = scratch("json-source");
+    std::fs::write(source.join("a.txt"), b"a\n").unwrap();
+    std::fs::write(source.join("b.txt"), b"b\n").unwrap();
+    gw(&["--server", &base, "import", &dir(&source)]);
+
+    std::fs::write(source.join("a.txt"), b"changed\n").unwrap();
+    std::fs::remove_file(source.join("b.txt")).unwrap();
+    std::fs::write(source.join("c.txt"), b"c\n").unwrap();
+    let status = json(&["status", "--dir", &dir(&source)]);
+    assert_eq!(
+        status,
+        serde_json::json!({ "changes": [
+            { "path": "a.txt", "change": "modified" },
+            { "path": "b.txt", "change": "deleted" },
+            { "path": "c.txt", "change": "added" },
+        ]})
+    );
+    let verbose = json(&["status", "--verbose", "--no-daemon", "--dir", &dir(&source)]);
+    assert!(
+        verbose["basis"]
+            .as_str()
+            .unwrap()
+            .starts_with("scanned the whole tree")
+    );
+
+    let restored = json(&["restore", "a.txt", "c.txt", "--dir", &dir(&source)]);
+    assert_eq!(
+        restored,
+        serde_json::json!({ "paths": [
+            { "path": "a.txt", "action": "restored" },
+            { "path": "c.txt", "action": "removed" },
+        ]})
+    );
+    assert_eq!(
+        json(&["restore", "a.txt", "--dir", &dir(&source)]),
+        serde_json::json!({ "paths": [] })
+    );
+
+    let committed = json(&["commit", "-m", "drop b", "--dir", &dir(&source)]);
+    assert_eq!(committed["changes"], 1);
+    assert_eq!(committed["updated"], 0);
+    assert_eq!(committed["changeset"], committed["landed"]);
+    assert_eq!(committed["changeset"].as_str().unwrap().len(), 64);
+
+    let copy = scratch("json-clone").join("copy");
+    let cloned = json(&["--server", &base, "clone", &dir(&copy)]);
+    assert_eq!(cloned["files"], 1);
+    assert_eq!(cloned["remote"], base.as_str());
+    assert_eq!(cloned["dest"], dir(&copy));
+    let up_to_date = json(&["update", "--dir", &dir(&copy)]);
+    assert_eq!(up_to_date["up_to_date"], true);
+    assert_eq!(up_to_date["changes"], 0);
+
+    let log = json(&["--server", &base, "log"]);
+    let entries = log["changesets"].as_array().unwrap();
+    assert_eq!(entries.len(), 2, "the import and the commit");
+    assert_eq!(entries[0]["message"], "drop b");
+    assert_eq!(entries[0]["id"], committed["changeset"]);
+    assert!(entries[0]["lsn"].as_u64().unwrap() > entries[1]["lsn"].as_u64().unwrap());
+    let diff = json(&[
+        "--server",
+        &base,
+        "diff",
+        entries[1]["id"].as_str().unwrap(),
+        "main",
+    ]);
+    assert_eq!(
+        diff,
+        serde_json::json!({ "changes": [{ "path": "b.txt", "change": "delete" }] })
+    );
+}
+
+#[test]
+fn a_rebased_commit_and_an_update_say_what_they_took_in() {
+    let base = real_server();
+    let dir = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+    let source = scratch("json-race-source");
+    std::fs::write(source.join("a.txt"), b"a").unwrap();
+    gw(&["--server", &base, "import", &dir(&source)]);
+    let one = scratch("json-race-one").join("copy");
+    let two = scratch("json-race-two").join("copy");
+    for dest in [&one, &two] {
+        gw(&["--server", &base, "clone", &dir(dest)]);
+    }
+    std::fs::write(one.join("one.txt"), b"1").unwrap();
+    std::fs::write(two.join("two.txt"), b"2").unwrap();
+    gw(&["commit", "-m", "one", "--dir", &dir(&one)]);
+    let second = json(&["commit", "-m", "two", "--dir", &dir(&two)]);
+    assert_eq!(second["updated"], 1);
+    assert_ne!(
+        second["changeset"], second["landed"],
+        "rebased onto the other writer's commit"
+    );
+    let taken = json(&["update", "--dir", &dir(&one)]);
+    assert_eq!(
+        (taken["changes"].as_u64(), taken["up_to_date"].as_bool()),
+        (Some(1), Some(false))
+    );
+}
+
+#[test]
+fn a_failure_prints_a_code_a_message_and_the_conflicting_paths() {
+    let base = real_server();
+    let dir = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+    let source = scratch("json-fail-source");
+    std::fs::write(source.join("a.txt"), b"a\n").unwrap();
+    gw(&["--server", &base, "import", &dir(&source)]);
+    let one = scratch("json-fail-one").join("copy");
+    let two = scratch("json-fail-two").join("copy");
+    for dest in [&one, &two] {
+        gw(&["--server", &base, "clone", &dir(dest)]);
+    }
+    std::fs::write(one.join("a.txt"), b"theirs\n").unwrap();
+    gw(&["commit", "-m", "theirs", "--dir", &dir(&one)]);
+    std::fs::write(two.join("a.txt"), b"mine\n").unwrap();
+
+    let (error, object) = json_error(&["update", "--dir", &dir(&two)]);
+    assert!(matches!(error, Error::UpdateConflict { .. }));
+    assert_eq!(object["code"], "UpdateConflict");
+    assert_eq!(object["paths"], serde_json::json!(["a.txt"]));
+    assert!(
+        object["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("cannot update: ")
+    );
+
+    let (_, nothing) = json_error(&["commit", "-m", "none", "--dir", &dir(&one)]);
+    assert_eq!(nothing["code"], "NothingToCommit");
+    assert!(
+        nothing.get("paths").is_none(),
+        "paths only where an error carries them"
+    );
+    let (_, missing) = json_error(&["status", "--dir", &dir(&scratch("json-not-a-copy"))]);
+    assert_eq!(missing["code"], "NotAWorkingCopy");
+    let (_, none) = json_error(&["restore", "nope.txt", "--dir", &dir(&two)]);
+    assert_eq!(none["code"], "NothingToRestore");
+    // A server's own code is passed through.
+    let (_, server) = json_error(&["--server", &base, "log", "no-such-ref"]);
+    assert_eq!(server["code"], "NotFound");
+}
+
+#[test]
+fn a_command_without_a_json_form_refuses_it_and_does_nothing() {
+    let base = real_server();
+    let source = scratch("json-unsupported");
+    std::fs::write(source.join("a.txt"), b"a\n").unwrap();
+    for args in [
+        vec![
+            "--server",
+            base.as_str(),
+            "import",
+            source.to_str().unwrap(),
+        ],
+        vec!["version"],
+        vec!["remote"],
+        vec!["skill", "print"],
+        vec!["land", "x"],
+    ] {
+        let (error, object) = json_error(&args);
+        assert!(
+            matches!(error, Error::JsonUnsupported { .. }),
+            "{args:?}: {error}"
+        );
+        assert_eq!(object["code"], "JsonUnsupported");
+    }
+    assert!(!source.join(".gw").exists(), "the import did not run");
+}
+
+#[test]
+fn every_error_has_a_code_and_only_conflicts_have_paths() {
+    use graftwood_core::RepoPath;
+    let path = |text: &str| RepoPath::new(text).unwrap();
+    let errors = [
+        (Error::NothingToCommit, "NothingToCommit", 0),
+        (
+            Error::NothingToRestore { path: "a".into() },
+            "NothingToRestore",
+            0,
+        ),
+        (
+            Error::UpdateConflict {
+                paths: vec![path("a"), path("b")],
+            },
+            "UpdateConflict",
+            2,
+        ),
+        (
+            Error::PathCollision {
+                first: "A".into(),
+                second: "a".into(),
+            },
+            "PathCollision",
+            2,
+        ),
+        (Error::NotAWorkingCopy("x".into()), "NotAWorkingCopy", 0),
+        (
+            Error::JsonUnsupported { command: "import" },
+            "JsonUnsupported",
+            0,
+        ),
+        (
+            Error::Server {
+                url: "u".into(),
+                status: 409,
+                code: "RefConflict".into(),
+                message: "m".into(),
+                processed: None,
+            },
+            "RefConflict",
+            0,
+        ),
+        (
+            Error::from(graftwood_core::Error::LimitExceeded { limit: 3 }),
+            "LimitExceeded",
+            0,
+        ),
+    ];
+    for (error, code, paths) in errors {
+        assert_eq!(error.code(), code);
+        assert_eq!(error.paths().len(), paths, "{code}");
+    }
+}

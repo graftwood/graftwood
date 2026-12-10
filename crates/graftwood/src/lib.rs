@@ -53,7 +53,7 @@ mod skill;
 mod test_support;
 mod workcopy;
 
-pub use cli::{Cli, Command, DEFAULT_AUTHOR, DEFAULT_REF, DEFAULT_SERVER, run};
+pub use cli::{Cli, Command, DEFAULT_AUTHOR, DEFAULT_REF, DEFAULT_SERVER, error_json, run};
 pub use client::{Forwarded, ServerClient, Tls};
 pub use error::{Error, Result};
 pub use graftwood_listen::{Untrusted, check_socket_directory, default_socket_path};
