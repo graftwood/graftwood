@@ -154,6 +154,12 @@ it differs from what they assume.
 - Run the longer count once by hand before opening the pull request, and report
   the result in it.
 
+What task 7 measured: the contract run is 64 seeds of 200 steps for each of the two
+scenarios and a quarter of that (16 seeds) for each of the eight fault points, 1.3 s on the
+build machine in the debug profile, well under ten seconds. The longer run,
+`GRAFTWOOD_SIM_SEEDS=2000` in the release profile, passed in 3.4 s with no violation. The
+integration test is behind `required-features = ["testing"]`, so it needs `--features testing`.
+
 ### 8. `CommitSize`
 
 - Tests first, `benchmarks/src/scenario/test.rs`: the scenario's sizes are the
@@ -184,7 +190,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo build --all-targets --all-features
 cargo test --all-features
-cargo test -p graftwood-core --test simulation
+cargo test -p graftwood-core --features testing --test simulation
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 ```
 
@@ -196,6 +202,6 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 - [x] 4. Route, `--max-ref-page`, client
 - [x] 5. API spec states independent refs
 - [x] 6. Simulation harness and its README
-- [ ] 7. Seeded runs, longer run reported
+- [x] 7. Seeded runs, longer run reported
 - [ ] 8. `CommitSize` and the report columns
 - [ ] 9. Docs and indexes

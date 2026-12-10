@@ -28,5 +28,10 @@ default = []
 # nothing in a build of the engine needs them.
 testing = []
 
+# The seeded concurrency runs use the simulation, which is behind `testing`.
+[[test]]
+name = "simulation"
+required-features = ["testing"]
+
 [lints]
 workspace = true
