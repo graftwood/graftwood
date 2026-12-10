@@ -1,0 +1,45 @@
+# Rendered from packaging/distribution/homebrew/graftwood.rb.in by
+# .github/scripts/render-distribution.sh; every sha256 comes from the release's SHA256SUMS.
+class Graftwood < Formula
+  desc "Revision control for AI workflows: source control for agent-scale monorepos"
+  homepage "https://graftwood.dev"
+  version "@VERSION@"
+  license "GPL-3.0-only"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/graftwood/graftwood/releases/download/v@VERSION@/graftwood-@VERSION@-aarch64-apple-darwin.tar.gz"
+      sha256 "@SHA_AARCH64_APPLE_DARWIN@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/graftwood/graftwood/releases/download/v@VERSION@/graftwood-@VERSION@-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "@SHA_AARCH64_UNKNOWN_LINUX_GNU@"
+    end
+    on_intel do
+      url "https://github.com/graftwood/graftwood/releases/download/v@VERSION@/graftwood-@VERSION@-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "@SHA_X86_64_UNKNOWN_LINUX_GNU@"
+    end
+  end
+
+  def install
+    bin.install Dir["bin/*"]
+    pkgshare.install Dir["share/graftwood/*"]
+    doc.install Dir["share/doc/graftwood/*"]
+  end
+
+  def caveats
+    <<~EOS
+      Nothing is started for you: the server has no authentication and listens on 127.0.0.1.
+      The service definitions are in #{pkgshare}; see https://graftwood.dev for how to run it.
+    EOS
+  end
+
+  test do
+    %w[gw graftwood-daemon graftwood-server graftwood-cache].each do |program|
+      assert_match version.to_s, shell_output("#{bin}/#{program} --version")
+    end
+  end
+end
