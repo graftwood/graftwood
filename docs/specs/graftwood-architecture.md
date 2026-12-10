@@ -272,7 +272,7 @@ each builds on the one before.
     [`graftwood-json-output.md`](graftwood-json-output.md) and planned in the
     [JSON output plan](../plans/graftwood-json-output.md)). `gw --json`, so an agent need not
     read text.
-14. **Chain creation** (a draft, specified in
+14. **Chain creation** (delivered, specified in
     [`graftwood-chain-creation.md`](graftwood-chain-creation.md) and planned in the
     [chain creation plan](../plans/graftwood-chain-creation.md)). A run of changesets in one request
     and one flush, for the durable git import.

@@ -88,12 +88,18 @@ to the server.
 | --- | --- | --- |
 | `CreateChangeset` | `parents`, `changes`, `author`, `message`, `metadata` | `{ id, lsn, root_tree, created_at }` |
 | `GetChangesets` | `ids: [ChangesetId]` | `changesets: [Changeset]`, `missing` |
+| `CreateChain` | `parents`, `changesets: [{ changes, author, message, metadata? }]` (protocol 1.6) | `changesets: [{ id, lsn, root_tree }]`, one per item; each item is the child of the one before |
 
 `CreateChangeset` validates the request against the rules in the data-model
 spec, assigns `created_at`, appends the changeset to the log, derives its eager
 data, and returns once all of that is durable. It never touches a ref: a
 changeset that no ref points at is still a first-class, fetchable, rebasable
 changeset. That is how work in progress is represented.
+
+`CreateChain` creates a linear run of changesets, each the child of the one before, in one
+request and one durable flush (at most 1,000 items). Each item is validated as `CreateChangeset`
+would; a failure stops the chain, names the item (`changeset 3 of the chain: ...`) with its own
+code, and leaves the items before it created.
 
 ### Refs
 

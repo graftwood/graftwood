@@ -1,6 +1,6 @@
 # Graftwood chain creation
 
-- **Status:** Draft
+- **Status:** Implemented (phase 15)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)

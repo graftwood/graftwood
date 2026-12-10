@@ -1,6 +1,6 @@
 # Plan: Chain creation
 
-- **Status:** In progress (phase 15)
+- **Status:** Done (phase 15)
 - **Specification:** [`../specs/graftwood-chain-creation.md`](../specs/graftwood-chain-creation.md)
 - **Builds on:** [`graftwood-git-ingestion.md`](graftwood-git-ingestion.md), whose import it speeds
   up, and [`graftwood-persistence.md`](graftwood-persistence.md), whose write group it uses.
@@ -65,8 +65,45 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 ## Completion checklist
 
-- [ ] 1. Protocol 1.6
-- [ ] 2. The engine
-- [ ] 3. The route and the client
-- [ ] 4. `gw git import`
-- [ ] 5. Docs and indexes
+- [x] 1. Protocol 1.6
+- [x] 2. The engine
+- [x] 3. The route and the client
+- [x] 4. `gw git import`
+- [x] 5. Docs and indexes
+
+## What changed in the build
+
+- **`Repository::group` became re-entrant.** The server already wraps every write in a group (the
+  combiner), so a `create_chain` that grouped itself began a second transaction inside the first,
+  and the durable SQLite store refused it ("cannot start a transaction within a transaction"). The
+  in-memory tests could not have found this; the durable benchmark scenario did. A group started
+  inside an open one now joins it, and a panic resets the flag so a later group is a real one.
+  `create_chain` therefore groups its own items for a caller using the engine directly, and joins
+  the server's group when the server calls it.
+- **`gw git import`'s window is unchanged;** within a window the root is still created and
+  recorded alone, and the rest are sent as chains of at most 100 (`CHAIN`).
+- **A failed item is `Error::InChain`,** whose code is the item's own, so a client branching on
+  `InvalidChange` still sees it.
+- **Measured** on the Apple silicon laptop (release build, durable, 4 KiB files, 10 directories),
+  against the numbers before this change on the same machine the same day:
+
+  | | before | after |
+  | --- | ---: | ---: |
+  | 1,000 commits, durable | 11,179 ms | 422 ms |
+  | 10,000 commits, durable | 117,615 ms (measured 2026-12-05) | 8,141 ms |
+  | 1,000 commits, in memory | 260 ms | 233 ms |
+
+  That is about 26 times faster at 1,000 commits and 14 at 10,000 where a flush is slow, and about
+  10% in memory, where there was no flush to share. The 10,000-commit "before" is from
+  `benchmarks/GIT.md`, not remeasured today.
+
+## Mutation checks
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| Each changeset is the child of the one before | the next parent not updated | `a_chain_makes_what_the_same_requests_one_at_a_time_would_have` |
+| A failing item is named by position | the index shifted | `a_bad_item_stops_the_chain_keeps_the_ones_before_it_and_names_its_position` |
+| An empty chain is refused | the check dropped | `an_empty_chain_and_one_past_the_limit_are_refused` |
+| A group inside a group joins it | the join removed | `a_group_inside_a_group_joins_it_and_a_panic_does_not_leave_it_open` |
+| A panic does not leave a group open | the reset removed | the same test |
+| The import chains from the last changeset | the parent dropped | `a_history_longer_than_a_chain_is_imported_in_several_requests_and_equals_gits` |
