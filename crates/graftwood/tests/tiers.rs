@@ -283,3 +283,40 @@ fn eight_daemons_in_front_of_one_cache_fetch_each_object_from_the_server_once() 
         "the other seven clones were served from the cache, not the server"
     );
 }
+
+#[test]
+fn a_daemon_whose_cache_is_down_fails_the_read_and_never_asks_the_server_for_objects() {
+    let origin = server();
+    publish(&origin, "cache-down");
+    let (via, seen) = recorder(&origin);
+    // Nothing listens here, as when a regional cache is stopped.
+    let dead = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_url = format!("http://{}", dead.local_addr().unwrap());
+    drop(dead);
+    let socket = daemon("cache-down", &via, Some(&dead_url));
+
+    let dest = scratch("cache-down-clone");
+    let cli = Cli::try_parse_from([
+        "gw",
+        "--server",
+        &via,
+        "--daemon",
+        socket.to_str().unwrap(),
+        "clone",
+        dest.to_str().unwrap(),
+    ])
+    .unwrap();
+    let error = run(&cli, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(&error, graftwood::Error::Server { code, .. } if code == "Unavailable")
+            || matches!(&error, graftwood::Error::Request { .. }),
+        "{error}"
+    );
+    assert_eq!(
+        objects_posts(&seen),
+        0,
+        "a cache that is down is retried, never bypassed: {:?}",
+        seen.lock().unwrap()
+    );
+    assert!(!dest.join("top.txt").exists(), "nothing was written");
+}
