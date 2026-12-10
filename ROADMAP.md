@@ -113,6 +113,17 @@ This page tracks where things stand.
   on the same machine the cache is slower (109 ms against 89 ms for a clone of 2,000
   files), as it must be; its value is a farther link, which the harness cannot show. Released as v0.2.3.
 
+- **Scale hardening** ([spec](docs/specs/graftwood-scale-hardening.md),
+  [plan](docs/plans/graftwood-scale-hardening.md)): `ListRefs` (which did not exist) in pages with
+  `--max-ref-page`, protocol 1.5; the API says refs are independent and a changeset is how to get
+  one answer; a deterministic simulation of concurrent writers with injected failures, checking six
+  invariants over fixed seeds in the contract run (2,000 seeds also pass in the release profile);
+  and `CommitSize`, the bytes a commit sends. **Findings:** the engine already holds every ref in
+  name order, so paging needed no store change; a 1.5 client no longer binds a 1.4 server because
+  the bind rule is per version, not per operation; and Graftwood sends about 1.25 times git's
+  bytes for the largest commits, because nothing is compressed on the wire, while both follow the
+  size of the change.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the

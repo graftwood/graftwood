@@ -51,4 +51,4 @@ into the plan.
   listeners, and the single remote.
 - [`graftwood-scale-hardening.md`](graftwood-scale-hardening.md) — a bounded
   `ListRefs`, a statement that refs are independent, a seeded simulation of
-  concurrent writers, and a `CommitSize` benchmark (draft).
+  concurrent writers, and a `CommitSize` benchmark.

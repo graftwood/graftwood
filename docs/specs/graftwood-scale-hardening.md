@@ -1,6 +1,6 @@
 # Graftwood scale hardening
 
-- **Status:** Draft
+- **Status:** Implemented (phase 11)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#design-principles)
