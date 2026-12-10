@@ -91,7 +91,7 @@ pub use encoding::{
 pub use error::{Error, Result};
 pub use hash::object_id;
 pub use rebase::{RebasePlan, land};
-pub use repo::{MAX_CHANGES, MAX_FETCH_BYTES, MAX_FETCH_OBJECTS, MAX_TEXT, Repository};
+pub use repo::{MAX_CHAIN, MAX_CHANGES, MAX_FETCH_BYTES, MAX_FETCH_OBJECTS, MAX_TEXT, Repository};
 pub use store::{
     LogRecord, MemoryMetadataStore, MemoryObjectStore, MetadataStore, NewObject, ObjectStore,
     Replayed, check_batch,
@@ -103,12 +103,12 @@ pub use store::{
 // these types; nothing here redefines them.
 pub use graftwood_proto;
 pub use graftwood_proto::{
-    Change, ChangesRequest, ChangesResponse, Changeset, ChangesetInfo, ChangesetRecord,
-    ChangesetSummary, CreateChangeset, DaemonInfo, DiffPage, DiffRequest, EntryKind, ErrorBody,
-    FetchObjects, IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse, ListRefs,
-    ListTreeRequest, ListedEntry, LogPage, LogRequest, MergeBaseRequest, MergeBaseResponse,
-    ObjectId, ObjectKind, PROTOCOL_VERSION, ParseIdError, PathError, ReadFileRequest,
-    RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, Rescan, RevertRequest, ServerInfo,
-    StatEntry, StatRequest, StoredObjects, Token, TreeEntry, TreePage, UpdateRef, WatchRequest,
-    WatchResponse, daemon, is_compatible, server, version,
+    ChainCreated, ChainItem, Change, ChangesRequest, ChangesResponse, Changeset, ChangesetInfo,
+    ChangesetRecord, ChangesetSummary, CreateChain, CreateChangeset, DaemonInfo, DiffPage,
+    DiffRequest, EntryKind, ErrorBody, FetchObjects, IsAncestorRequest, IsAncestorResponse,
+    LandRequest, LandResponse, ListRefs, ListTreeRequest, ListedEntry, LogPage, LogRequest,
+    MergeBaseRequest, MergeBaseResponse, ObjectId, ObjectKind, PROTOCOL_VERSION, ParseIdError,
+    PathError, ReadFileRequest, RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, Rescan,
+    RevertRequest, ServerInfo, StatEntry, StatRequest, StoredObjects, Token, TreeEntry, TreePage,
+    UpdateRef, WatchRequest, WatchResponse, daemon, is_compatible, server, version,
 };

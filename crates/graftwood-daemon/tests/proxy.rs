@@ -214,3 +214,60 @@ fn a_ref_listing_goes_to_the_server_each_time_and_is_never_kept() {
     assert_eq!(bad, direct(&server, "GET", "/v1/refs?limit=0", b""));
     assert_eq!(bad.status, 400);
 }
+
+#[test]
+fn a_chain_goes_through_the_daemon_and_the_servers_refusal_comes_back_unchanged() {
+    let server = real_server();
+    let socket = daemon(&server, 4, 4);
+    let blob = b"chained";
+    let id = object_id(ObjectKind::Blob, blob);
+    let mut frames = FrameWriter::new();
+    frames.push(id, blob);
+    assert_eq!(
+        ask(&socket, "POST", "/v1/blobs", &frames.finish()).status,
+        200
+    );
+    let root = CreateChangeset::new(
+        vec![],
+        vec![Change::Upsert {
+            path: RepoPath::new("a.txt").unwrap(),
+            kind: EntryKind::File,
+            blob: id,
+        }],
+        "t",
+        "root",
+    );
+    let created = ask(
+        &socket,
+        "POST",
+        "/v1/changesets",
+        &serde_json::to_vec(&root).unwrap(),
+    );
+    let info: ChangesetInfo = serde_json::from_slice(&created.body).unwrap();
+    let chain = graftwood_core::CreateChain::new(
+        vec![info.id],
+        vec![graftwood_core::ChainItem::new(
+            vec![Change::Upsert {
+                path: RepoPath::new("b.txt").unwrap(),
+                kind: EntryKind::File,
+                blob: id,
+            }],
+            "t",
+            "next",
+        )],
+    );
+    let body = serde_json::to_vec(&chain).unwrap();
+    let through = ask(&socket, "POST", "/v1/changesets/chain", &body);
+    assert_eq!(through.status, 200);
+    let made: graftwood_core::ChainCreated = serde_json::from_slice(&through.body).unwrap();
+    assert_eq!(made.changesets.len(), 1);
+    // An error from the server comes back through the daemon exactly as it would directly.
+    let empty =
+        serde_json::to_vec(&graftwood_core::CreateChain::new(vec![info.id], vec![])).unwrap();
+    let refused = ask(&socket, "POST", "/v1/changesets/chain", &empty);
+    assert_eq!(refused.status, 400);
+    assert_eq!(
+        refused,
+        direct(&server, "POST", "/v1/changesets/chain", &empty)
+    );
+}

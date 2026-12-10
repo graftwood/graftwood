@@ -1428,3 +1428,220 @@ fn a_cursor_outside_the_prefix_or_a_zero_limit_is_an_invalid_argument() {
         "invalid argument: a limit of zero lists nothing"
     );
 }
+
+fn chain_item(name: &str, body: &[u8], repo: &mut Repository) -> graftwood_proto::ChainItem {
+    let blob = repo.put_blob(body).unwrap();
+    graftwood_proto::ChainItem::new(
+        vec![Change::Upsert {
+            path: path(name),
+            kind: EntryKind::File,
+            blob,
+        }],
+        "chain",
+        format!("add {name}"),
+    )
+}
+
+/// A repository with a root changeset, and the root's id.
+fn with_root(clock: u64) -> (Repository, ChangesetInfo) {
+    let mut repo = Repository::with_clock(FixedClock(clock));
+    let change = upsert(&mut repo, "root.txt", b"root");
+    let root = commit(&mut repo, &[], vec![change]).unwrap();
+    (repo, root)
+}
+
+#[test]
+fn a_chain_makes_what_the_same_requests_one_at_a_time_would_have() {
+    let names = ["a.txt", "b.txt", "c/d.txt", "e.txt"];
+    let (mut single, root) = with_root(5);
+    let (mut chained, root_again) = with_root(5);
+    assert_eq!(root, root_again);
+
+    let mut singles = Vec::new();
+    let mut parent = root.id;
+    for name in names {
+        let change = upsert(&mut single, name, name.as_bytes());
+        let info = single
+            .create_changeset(CreateChangeset::new(
+                vec![parent],
+                vec![change],
+                "chain",
+                format!("add {name}"),
+            ))
+            .unwrap();
+        parent = info.id;
+        singles.push(info);
+    }
+
+    let items = names
+        .iter()
+        .map(|name| chain_item(name, name.as_bytes(), &mut chained))
+        .collect();
+    let made = chained
+        .create_chain(graftwood_proto::CreateChain::new(vec![root.id], items))
+        .unwrap();
+    assert_eq!(made, singles, "the same ids, log positions, and root trees");
+    assert_eq!(chained.log_len(), single.log_len());
+    // Each is the child of the one before.
+    let record = chained.changeset(made[2].id).unwrap();
+    assert_eq!(record.changeset.parents, [made[1].id]);
+    assert_eq!(
+        chained.changeset(made[0].id).unwrap().changeset.parents,
+        [root.id]
+    );
+}
+
+#[test]
+fn a_bad_item_stops_the_chain_keeps_the_ones_before_it_and_names_its_position() {
+    let (mut repo, root) = with_root(1);
+    let good = chain_item("a.txt", b"a", &mut repo);
+    // Deleting a path that is not there is a no-op change, which the data model refuses.
+    let bad = graftwood_proto::ChainItem::new(vec![delete("never-there.txt")], "chain", "bad");
+    let after = chain_item("z.txt", b"z", &mut repo);
+    let before = repo.log_len();
+    let error = repo
+        .create_chain(graftwood_proto::CreateChain::new(
+            vec![root.id],
+            vec![good, bad, after],
+        ))
+        .unwrap_err();
+    match &error {
+        Error::InChain { index, source } => {
+            assert_eq!(*index, 1);
+            assert!(matches!(**source, Error::InvalidChange { .. }), "{source}");
+        }
+        other => panic!("{other}"),
+    }
+    assert_eq!(error.code(), "InvalidChange", "the item's own code");
+    assert!(
+        error.to_string().starts_with("changeset 1 of the chain: "),
+        "{error}"
+    );
+    assert_eq!(
+        repo.log_len(),
+        before + 1,
+        "the item before it was created and nothing after"
+    );
+}
+
+#[test]
+fn an_empty_chain_and_one_past_the_limit_are_refused() {
+    let (mut repo, root) = with_root(1);
+    let error = repo
+        .create_chain(graftwood_proto::CreateChain::new(vec![root.id], vec![]))
+        .unwrap_err();
+    assert!(matches!(error, Error::LimitExceeded { limit } if limit == super::MAX_CHAIN as u64));
+    let item = chain_item("a.txt", b"a", &mut repo);
+    let too_many = vec![item; super::MAX_CHAIN + 1];
+    let error = repo
+        .create_chain(graftwood_proto::CreateChain::new(vec![root.id], too_many))
+        .unwrap_err();
+    assert!(matches!(error, Error::LimitExceeded { .. }));
+    assert_eq!(repo.log_len(), 1, "nothing was created");
+}
+
+#[test]
+fn a_chain_ends_one_group_on_each_store_where_singles_end_none() {
+    use crate::MemoryMetadataStore;
+    use crate::MemoryObjectStore;
+    use crate::testing::{Faults, FaultyMetadataStore, FaultyObjectStore};
+
+    let run = |as_chain: bool| {
+        let faults = Faults::never();
+        let mut repo = Repository::open(
+            Box::new(FaultyObjectStore::new(
+                MemoryObjectStore::new(),
+                faults.clone(),
+            )),
+            Box::new(FaultyMetadataStore::new(
+                MemoryMetadataStore::new(),
+                faults.clone(),
+            )),
+            FixedClock(1),
+        )
+        .unwrap();
+        let change = upsert(&mut repo, "root.txt", b"root");
+        let root = commit(&mut repo, &[], vec![change]).unwrap();
+        let before = faults.trace().len();
+        let names = ["a", "b", "c", "d", "e"];
+        if as_chain {
+            let items = names
+                .iter()
+                .map(|n| chain_item(n, n.as_bytes(), &mut repo))
+                .collect();
+            repo.create_chain(graftwood_proto::CreateChain::new(vec![root.id], items))
+                .unwrap();
+        } else {
+            let mut parent = root.id;
+            for n in names {
+                let change = upsert(&mut repo, n, n.as_bytes());
+                parent = commit(
+                    &mut repo,
+                    &[ChangesetInfo::new(parent, 0, parent)],
+                    vec![change],
+                )
+                .unwrap()
+                .id;
+            }
+        }
+        let trace = faults.trace()[before..].to_vec();
+        let count = |name: &str| trace.iter().filter(|op| **op == name).count();
+        (
+            count("end_group"),
+            count("metadata_end_group"),
+            count("append"),
+        )
+    };
+    assert_eq!(run(true), (1, 1, 5), "five records, one group");
+    assert_eq!(run(false).2, 5);
+    assert_eq!(
+        run(false).0,
+        0,
+        "outside a group each write is durable on its own"
+    );
+}
+
+#[test]
+fn a_group_inside_a_group_joins_it_and_a_panic_does_not_leave_it_open() {
+    use crate::MemoryMetadataStore;
+    use crate::MemoryObjectStore;
+    use crate::testing::{Faults, FaultyMetadataStore, FaultyObjectStore};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let faults = Faults::never();
+    let mut repo = Repository::open(
+        Box::new(FaultyObjectStore::new(
+            MemoryObjectStore::new(),
+            faults.clone(),
+        )),
+        Box::new(FaultyMetadataStore::new(
+            MemoryMetadataStore::new(),
+            faults.clone(),
+        )),
+        FixedClock(1),
+    )
+    .unwrap();
+    let ends = |faults: &Faults| {
+        faults
+            .trace()
+            .iter()
+            .filter(|op| op.ends_with("end_group"))
+            .count()
+    };
+    repo.group(|outer| outer.group(|inner| inner.put_blob(b"x").unwrap()).unwrap())
+        .unwrap();
+    assert_eq!(
+        ends(&faults),
+        2,
+        "one end_group on each store, not two each"
+    );
+
+    let crashed = catch_unwind(AssertUnwindSafe(|| {
+        let _ = repo.group(|_| panic!("work panicked"));
+    }));
+    assert!(crashed.is_err());
+    // The next group is a real group again: it begins and ends its own.
+    let before = ends(&faults);
+    repo.group(|inner| inner.put_blob(b"y").unwrap()).unwrap();
+    assert_eq!(ends(&faults), before + 2);
+}

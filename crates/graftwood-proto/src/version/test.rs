@@ -4,7 +4,7 @@ use super::{PROTOCOL_VERSION, binds, is_compatible};
 
 #[test]
 fn the_shipped_contract_version_is_pinned() {
-    assert_eq!(PROTOCOL_VERSION, (1, 5));
+    assert_eq!(PROTOCOL_VERSION, (1, 6));
 }
 
 #[test]
@@ -14,7 +14,7 @@ fn the_contract_binds_to_itself() {
 
 #[test]
 fn a_newer_minor_on_the_server_side_binds() {
-    assert!(is_compatible((1, 5)));
+    assert!(is_compatible((1, 6)));
     assert!(is_compatible((1, 97)));
 }
 
@@ -43,11 +43,17 @@ fn a_phase_11_client_needs_a_server_that_pages_list_refs() {
 }
 
 #[test]
+fn a_phase_15_client_needs_a_server_that_creates_chains() {
+    // 1.6 adds `CreateChain`, which a 1.5 server does not serve.
+    assert!(!is_compatible((1, 5)));
+}
+
+#[test]
 fn an_older_minor_on_the_server_side_is_rejected() {
-    // A client built against 1.5 cannot call a 1.2 server: the operations it names
+    // A client built against 1.6 cannot call a 1.2 server: the operations it names
     // may not be served.
-    assert!(!binds((1, 5), (1, 2)));
-    assert!(binds((1, 5), (1, 5)));
+    assert!(!binds((1, 6), (1, 2)));
+    assert!(binds((1, 6), (1, 6)));
 }
 
 #[test]

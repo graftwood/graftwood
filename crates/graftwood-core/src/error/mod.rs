@@ -75,6 +75,15 @@ pub enum Error {
         /// The largest value the request may ask for.
         limit: u64,
     },
+    /// One changeset of a chain failed; the changesets before it were created. `source` is
+    /// the error it failed with, and this error has its code.
+    #[error("changeset {index} of the chain: {source}")]
+    InChain {
+        /// The failing item's position, counting from 0.
+        index: usize,
+        /// What it failed with.
+        source: Box<Error>,
+    },
     /// A request names something that cannot be what it asks for, such as a
     /// page cursor outside the listing's prefix.
     #[error("invalid argument: {reason}")]
@@ -144,6 +153,7 @@ impl Error {
             Self::Malformed { .. } => "Malformed",
             Self::LimitExceeded { .. } => "LimitExceeded",
             Self::InvalidArgument { .. } => "InvalidArgument",
+            Self::InChain { source, .. } => source.code(),
             Self::NotOnFirstParentLine { .. } => "NotOnFirstParentLine",
             Self::MergeConflict { .. } => "MergeConflict",
             Self::Storage { .. } => "StorageError",

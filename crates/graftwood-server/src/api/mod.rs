@@ -14,6 +14,7 @@
 //! | --- | --- | --- | --- |
 //! | `POST` | `/v1/blobs` | blob frames | `StoredObjects` |
 //! | `POST` | `/v1/objects` | `FetchObjects` | object frames, in request order |
+//! | `POST` | `/v1/changesets/chain` | `CreateChain` | `ChainCreated` |
 //! | `POST` | `/v1/changesets` | `CreateChangeset` | `ChangesetInfo` |
 //! | `GET` | `/v1/changesets/{id}` | — | `ChangesetRecord` |
 //! | `GET` | `/v1/refs` | `prefix`, `limit`, `after` in the query | `RefPage` |
@@ -49,11 +50,11 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use graftwood_core::{
-    ChangesetInfo, ChangesetRecord, CreateChangeset, DiffPage, DiffRequest, FetchObjects,
-    IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse, ListRefs, ListTreeRequest,
-    LogPage, LogRequest, MergeBaseRequest, MergeBaseResponse, ObjectId, RebaseRequest,
-    RebaseResponse, RefPage, RefValue, RepoPath, Repository, RevertRequest, StatEntry,
-    StoredObjects, TreePage, UpdateRef, decode_frames,
+    ChainCreated, ChangesetInfo, ChangesetRecord, CreateChain, CreateChangeset, DiffPage,
+    DiffRequest, FetchObjects, IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse,
+    ListRefs, ListTreeRequest, LogPage, LogRequest, MergeBaseRequest, MergeBaseResponse, ObjectId,
+    RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, Repository, RevertRequest,
+    StatEntry, StoredObjects, TreePage, UpdateRef, decode_frames,
 };
 use serde::Deserialize;
 
@@ -73,6 +74,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/v1/blobs", post(put_blobs))
         .route("/v1/objects", post(fetch_objects))
         .route("/v1/changesets", post(create_changeset))
+        .route("/v1/changesets/chain", post(create_chain))
         .route("/v1/changesets/{id}", get(get_changeset))
         .route("/v1/refs", get(list_refs))
         .route("/v1/refs/{*name}", get(get_ref).post(update_ref))
@@ -203,6 +205,17 @@ async fn create_changeset(
             .write(move |repository| repository.create_changeset(request))
             .await?,
     ))
+}
+
+async fn create_chain(
+    State(repository): State<App>,
+    Json(request): Json<CreateChain>,
+) -> Result<Json<ChainCreated>, ApiError> {
+    Ok(Json(ChainCreated::new(
+        repository
+            .write(move |repository| repository.create_chain(request))
+            .await?,
+    )))
 }
 
 async fn get_changeset(

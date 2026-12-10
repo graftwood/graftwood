@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
-use graftwood_core::{ObjectId, UpdateRef};
+use graftwood_core::{CreateChain, CreateChangeset, ObjectId, UpdateRef};
 
 pub(crate) use types::{Settings, Summary};
 
@@ -42,6 +42,9 @@ const WINDOW_BYTES: usize = 64 << 20;
 const MAX_BLOB: usize = (1 << 30) - (1 << 20);
 /// How many times a lost race for the ref is retried.
 const ATTEMPTS: usize = 10;
+
+/// How many changesets one chain request carries.
+const CHAIN: usize = 100;
 /// How many times, and how far apart, a refused root is checked for a ref
 /// that another import is about to make.
 const ROOT_CHECKS: usize = 8;
@@ -189,30 +192,51 @@ impl Run<'_> {
             return Ok(true);
         }
         commands::upload(self.client, &self.blobs.take())?;
+        let mut items = Vec::with_capacity(staged.len());
         for planned in staged {
-            let parents: Vec<ObjectId> = self.parent.into_iter().collect();
-            let root = parents.is_empty();
-            let Some(request) = planned.request(parents) else {
-                tally.without_changeset += 1;
-                continue;
-            };
+            match planned.into_item() {
+                Some(item) => items.push(item),
+                None => tally.without_changeset += 1,
+            }
+        }
+        let mut items = items.into_iter();
+        // The repository's first changeset is created alone and recorded at once: until it
+        // is, no other import can tell the repository is taken from the repository being
+        // empty, and a second root is the one failure that is not an error.
+        if self.parent.is_none()
+            && let Some(first) = items.next()
+        {
+            let mut request =
+                CreateChangeset::new(Vec::new(), first.changes, first.author, first.message);
+            request.metadata = first.metadata;
             let id = match self.client.create_changeset(&request) {
                 Ok(info) => info.id,
-                // A repository holds one root. If it was another import that
-                // made it, its ref will appear in a moment.
-                Err(Error::Server { code, .. }) if root && code == "InvalidChange" => {
+                // A repository holds one root. If it was another import that made it, its
+                // ref will appear in a moment.
+                Err(Error::Server { code, .. }) if code == "InvalidChange" => {
                     return self.root_taken(tally.created, summary);
                 }
                 Err(error) => return Err(error),
             };
             self.parent = Some(id);
             tally.created += 1;
-            // The root is recorded at once: until it is, no other import can
-            // tell the repository is taken from the repository being empty.
-            if root && !self.record(id)? {
+            if !self.record(id)? {
                 summary.orphaned += tally.created;
                 return Ok(false);
             }
+        }
+        // The rest are chains: each changeset the child of the one before, one request and one
+        // flush for the run, instead of one of each per changeset.
+        loop {
+            let chunk: Vec<_> = items.by_ref().take(CHAIN).collect();
+            if chunk.is_empty() {
+                break;
+            }
+            let made = self
+                .client
+                .create_chain(&CreateChain::new(self.parent.into_iter().collect(), chunk))?;
+            self.parent = made.changesets.last().map(|info| info.id).or(self.parent);
+            tally.created += made.changesets.len();
         }
         let unrecorded = self.parent.filter(|last| self.recorded != Some(*last));
         if let Some(last) = unrecorded

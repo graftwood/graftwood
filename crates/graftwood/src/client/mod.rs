@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use graftwood_core::{
-    ChangesRequest, ChangesResponse, ChangesetInfo, ChangesetRecord, CreateChangeset, DaemonInfo,
-    DiffPage, DiffRequest, ErrorBody, FetchObjects, IsAncestorResponse, LandRequest, LandResponse,
-    ListRefs, ListTreeRequest, LogPage, LogRequest, MAX_FETCH_OBJECTS, MergeBaseResponse, ObjectId,
-    RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, ServerInfo,
-    StatEntry, StoredObjects, Token, TreePage, UpdateRef, WatchRequest, WatchResponse,
-    is_compatible,
+    ChainCreated, ChangesRequest, ChangesResponse, ChangesetInfo, ChangesetRecord, CreateChain,
+    CreateChangeset, DaemonInfo, DiffPage, DiffRequest, ErrorBody, FetchObjects,
+    IsAncestorResponse, LandRequest, LandResponse, ListRefs, ListTreeRequest, LogPage, LogRequest,
+    MAX_FETCH_OBJECTS, MergeBaseResponse, ObjectId, RebaseRequest, RebaseResponse, RefPage,
+    RefValue, RepoPath, RevertRequest, ServerInfo, StatEntry, StoredObjects, Token, TreePage,
+    UpdateRef, WatchRequest, WatchResponse, is_compatible,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -318,6 +318,20 @@ impl ServerClient {
     /// As for [`ServerClient::upload_blobs`].
     pub fn create_changeset(&self, request: &CreateChangeset) -> Result<ChangesetInfo> {
         self.post_write("/v1/changesets", request)
+    }
+
+    /// Creates a linear run of changesets, each the child of the one before, with
+    /// `POST /v1/changesets/chain`: one request and one durable flush. Like
+    /// [`ServerClient::create_changeset`] it is repeated only when a tier says it did not
+    /// process it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`ServerClient::upload_blobs`]; a failing item is [`Error::Server`] with that
+    /// item's own code and a message starting `changeset <n> of the chain`, and the items
+    /// before it were created.
+    pub fn create_chain(&self, request: &CreateChain) -> Result<ChainCreated> {
+        self.post_write("/v1/changesets/chain", request)
     }
 
     /// Reads a changeset with `GET /v1/changesets/{id}`.

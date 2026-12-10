@@ -26,10 +26,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use graftwood_proto::{
-    Change, Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary, CreateChangeset, DiffPage,
-    DiffRequest, EntryKind, ListRefs, ListTreeRequest, LogPage, ObjectId, ObjectKind,
-    RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, StatEntry, TreeEntry, TreePage,
-    UpdateRef,
+    Change, Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary, CreateChain,
+    CreateChangeset, DiffPage, DiffRequest, EntryKind, ListRefs, ListTreeRequest, LogPage,
+    ObjectId, ObjectKind, RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, StatEntry,
+    TreeEntry, TreePage, UpdateRef,
 };
 
 use crate::derived::{DerivedStore, Generation, PathHistory, SkipList};
@@ -44,6 +44,9 @@ use types::LogEntry;
 
 /// The most changes one changeset may carry.
 pub const MAX_CHANGES: usize = 100_000;
+
+/// The most changesets one [`Repository::create_chain`] makes.
+pub const MAX_CHAIN: usize = 1_000;
 
 /// The longest an author, message, or metadata string may be, in bytes.
 pub const MAX_TEXT: usize = 1 << 20;
@@ -85,6 +88,8 @@ pub struct Repository {
     metadata: Box<dyn MetadataStore>,
     /// Why the repository stopped accepting writes, if a durable step failed.
     failed: Option<String>,
+    /// Whether a write group is open, so one started inside it joins it.
+    in_group: bool,
     log: Vec<LogEntry>,
     index: HashMap<ObjectId, usize>,
     refs: BTreeMap<String, RefValue>,
@@ -126,6 +131,7 @@ impl Repository {
             objects,
             metadata,
             failed: None,
+            in_group: false,
             log: Vec::new(),
             index: HashMap::new(),
             refs: BTreeMap::new(),
@@ -229,8 +235,22 @@ impl Repository {
     ///
     /// Returns [`Error::Storage`] when a group cannot be started or its flush
     /// fails, or when an earlier storage failure has made the repository
-    /// read-only. In every case none of `work`'s writes may be acknowledged.
+    /// read-only. In every case none of `work`'s writes may be acknowledged. A group started
+    /// while one is open joins it and returns `work`'s result without a flush of its own.
     pub fn group<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> Result<R> {
+        // A group inside a group joins it: the outer one flushes once for both. This is what
+        // lets an operation that groups its own writes, such as `create_chain`, run inside the
+        // server's write group.
+        if self.in_group {
+            return Ok(work(self));
+        }
+        self.in_group = true;
+        let result = self.run_group(work);
+        self.in_group = false;
+        result
+    }
+
+    fn run_group<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> Result<R> {
         self.check_writable()?;
         let begun = self.objects.begin_group();
         self.guard(begun)?;
@@ -240,6 +260,9 @@ impl Repository {
             Ok(output) => output,
             Err(panic) => {
                 self.abandon_group();
+                // The unwind skips `group`'s own reset, and a group left marked open would
+                // make every later group a no-op.
+                self.in_group = false;
                 resume_unwind(panic)
             }
         };
@@ -408,6 +431,49 @@ impl Repository {
         self.guard(appended)?;
         self.publish(prepared, info);
         Ok(info)
+    }
+
+    /// Creates a linear run of changesets, each the child of the one before, in one write
+    /// group: their trees and their log records are made durable together, once, instead of
+    /// once per changeset. The result is what the same requests made one at a time would have
+    /// made. A failure stops the chain and leaves the changesets before it created, since each
+    /// is valid by itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::LimitExceeded`] for an empty chain or one of more than [`MAX_CHAIN`]
+    /// items, [`Error::InChain`] wrapping an item's own error, and [`Error::Storage`] when the
+    /// group cannot be flushed.
+    pub fn create_chain(&mut self, request: CreateChain) -> Result<Vec<ChangesetInfo>> {
+        self.check_writable()?;
+        if request.changesets.is_empty() || request.changesets.len() > MAX_CHAIN {
+            return Err(Error::LimitExceeded {
+                limit: MAX_CHAIN as u64,
+            });
+        }
+        let mut parents = request.parents;
+        let changesets = request.changesets;
+        self.group(|repo| {
+            let mut created = Vec::with_capacity(changesets.len());
+            for (index, item) in changesets.into_iter().enumerate() {
+                let mut single = CreateChangeset::new(
+                    std::mem::take(&mut parents),
+                    item.changes,
+                    item.author,
+                    item.message,
+                );
+                single.metadata = item.metadata;
+                let info = repo
+                    .create_changeset(single)
+                    .map_err(|source| Error::InChain {
+                        index,
+                        source: Box::new(source),
+                    })?;
+                parents = vec![info.id];
+                created.push(info);
+            }
+            Ok(created)
+        })?
     }
 
     /// Validates a request and derives everything it needs, reading but

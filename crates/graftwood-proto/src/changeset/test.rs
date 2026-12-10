@@ -2,7 +2,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::{Change, Changeset, ChangesetInfo, ChangesetRecord, CreateChangeset};
+use super::{
+    ChainCreated, ChainItem, Change, Changeset, ChangesetInfo, ChangesetRecord, CreateChain,
+    CreateChangeset,
+};
 use crate::{EntryKind, ObjectId, RepoPath};
 
 fn id(byte: u8) -> ObjectId {
@@ -91,4 +94,49 @@ fn records_flatten_the_summary_and_the_changeset() {
     assert_eq!(encoded["author"], "a");
     let decoded: ChangesetRecord = serde_json::from_value(encoded).unwrap();
     assert_eq!(decoded, record);
+}
+
+#[test]
+fn a_chain_request_serializes_to_its_wire_form_and_metadata_may_be_absent() {
+    let change = Change::Delete {
+        path: path("a.txt"),
+    };
+    let mut item = ChainItem::new(vec![change.clone()], "bot", "first");
+    item.metadata
+        .insert("git.commit".to_owned(), "abc".to_owned());
+    let request = CreateChain::new(
+        vec![id(1)],
+        vec![item.clone(), ChainItem::new(vec![change], "bot", "second")],
+    );
+    let encoded = serde_json::to_value(&request).unwrap();
+    assert_eq!(encoded["parents"], serde_json::json!([id(1).to_string()]));
+    assert_eq!(encoded["changesets"][0]["message"], "first");
+    assert_eq!(
+        encoded["changesets"][0]["metadata"],
+        serde_json::json!({ "git.commit": "abc" })
+    );
+    assert_eq!(
+        serde_json::from_value::<CreateChain>(encoded).unwrap(),
+        request
+    );
+    // A body with no `metadata` key decodes to an empty map, as `CreateChangeset` does.
+    let bare: ChainItem = serde_json::from_value(serde_json::json!({
+        "changes": [], "author": "a", "message": "m"
+    }))
+    .unwrap();
+    assert!(bare.metadata.is_empty());
+}
+
+#[test]
+fn a_chain_answer_lists_one_summary_per_item() {
+    let answer = ChainCreated::new(vec![
+        ChangesetInfo::new(id(2), 7, id(3)),
+        ChangesetInfo::new(id(4), 8, id(5)),
+    ]);
+    let encoded = serde_json::to_value(&answer).unwrap();
+    assert_eq!(encoded["changesets"][1]["lsn"], 8);
+    assert_eq!(
+        serde_json::from_value::<ChainCreated>(encoded).unwrap(),
+        answer
+    );
 }
