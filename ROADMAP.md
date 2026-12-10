@@ -135,7 +135,9 @@ This page tracks where things stand.
   [plan](docs/plans/graftwood-json-output.md)): `gw --json` prints one JSON line for `status`,
   `commit`, `update`, `clone`, `restore`, `log`, and `diff`, and on failure one JSON object on
   standard error whose `code` is the name the skill teaches and which lists the conflicting paths.
-  Other commands refuse it with `JsonUnsupported`. The text output is unchanged.
+  A second round added `version`, `server-info`, `import`, `remote`, `land`, `rebase`, and
+  `revert`; only `gw git` and `gw skill` refuse it, with `JsonUnsupported`. The text output is
+  unchanged.
 
 ## Next
 
@@ -144,9 +146,9 @@ This page tracks where things stand.
 Linux; and crates.io) is deliberately left for later. macOS signing and notarization stay open until the project has
 a Developer ID.
 
-Follow-ups the agent skill makes plain: `CommitConflict` still ends in a fresh clone, since its ref
-has moved on without the working copy, and `--json` does not cover `remote`, `import`, `git`,
-`land`, `rebase`, or `revert` yet.
+Follow-up the agent skill makes plain: `CommitConflict` still ends in a fresh clone, since its ref
+has moved on without the working copy. `--json` covers every command except `gw git` and
+`gw skill`.
 
 Follow-ups to the git phases, in no fixed order:
 
