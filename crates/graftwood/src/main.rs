@@ -10,7 +10,11 @@ fn main() -> ExitCode {
     match run(&cli, &mut std::io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("gw: {error}");
+            if cli.json {
+                eprintln!("{}", graftwood::error_json(&error));
+            } else {
+                eprintln!("gw: {error}");
+            }
             ExitCode::FAILURE
         }
     }

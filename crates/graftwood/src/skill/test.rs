@@ -710,6 +710,7 @@ mod truth {
         "BadRemote",
         "WrongRepository",
         "NothingToRestore",
+        "JsonUnsupported",
     ];
 
     /// Which name an error is taught under, or `None` when no command in the
@@ -732,6 +733,7 @@ mod truth {
             Error::BadRemote { .. } => Some("BadRemote"),
             Error::WrongRepository { .. } => Some("WrongRepository"),
             Error::NothingToRestore { .. } => Some("NothingToRestore"),
+            Error::JsonUnsupported { .. } => Some("JsonUnsupported"),
             // Reported as the server's code, in the table by its own name.
             // The server's own code, taught by its name in the table; rebase,
             // revert, and land (`MergeConflict`), which are not in the loop;

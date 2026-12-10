@@ -55,6 +55,12 @@ pub struct Cli {
     #[arg(long, global = true, env = "GRAFTWOOD_JOURNAL_MIN_FILES")]
     pub journal_min_files: Option<usize>,
 
+    /// Print one JSON document to standard output instead of text, and on failure one
+    /// JSON object to standard error. Supported by `status`, `commit`, `update`, `clone`,
+    /// `restore`, `log`, and `diff`; any other command refuses it.
+    #[arg(long, global = true)]
+    pub json: bool,
+
     /// The command to run.
     #[command(subcommand)]
     pub command: Command,
@@ -372,6 +378,11 @@ pub enum Command {
 /// [`Error::Io`] and the working-copy variants for commands that touch the
 /// disk, and [`Error::Output`] when writing to `out` fails.
 pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
+    if cli.json
+        && let Some(command) = json_unsupported(&cli.command)
+    {
+        return Err(Error::JsonUnsupported { command });
+    }
     match &cli.command {
         Command::Version => {
             let (major, minor) = PROTOCOL_VERSION;
@@ -411,26 +422,10 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
             message,
             dir,
             author,
-        } => {
-            let done = commands::commit(&cli.link(), dir, author, message)?;
-            if done.landed == done.changeset {
-                writeln!(
-                    out,
-                    "committed {} changes as {}",
-                    done.changes, done.changeset
-                )
-            } else {
-                writeln!(
-                    out,
-                    "committed {} changes as {}, landed as {} with {} changes from others",
-                    done.changes, done.changeset, done.landed, done.updated
-                )
-            }
-            .map_err(Error::Output)
-        }
-        Command::Status { dir, verbose } => print_status(&cli.link(), dir, *verbose, out),
-        Command::Update { dir } => print_update(&cli.link(), dir, out),
-        Command::Restore { paths, dir } => print_restore(&cli.link(), dir, paths, out),
+        } => print_commit(cli, dir, author, message, out),
+        Command::Status { dir, verbose } => print_status(cli, dir, *verbose, out),
+        Command::Update { dir } => print_update(cli, dir, out),
+        Command::Restore { paths, dir } => print_restore(cli, dir, paths, out),
         Command::Clone {
             args,
             ref_name,
@@ -438,10 +433,17 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
         } => print_clone(cli, args, ref_name, path.as_deref(), out),
         Command::Log { from, until, path } => {
             let client = cli.client(&cli.server());
-            print_log(&client, from, until.as_deref(), path.as_deref(), out)
+            print_log(
+                &client,
+                from,
+                until.as_deref(),
+                path.as_deref(),
+                cli.json,
+                out,
+            )
         }
         Command::Diff { from, to, path } => {
-            print_diff(&cli.client(&cli.server()), from, to, path, out)
+            print_diff(&cli.client(&cli.server()), from, to, path, cli.json, out)
         }
         Command::Rebase { changeset, onto } => {
             let client = cli.client(&cli.server());
@@ -465,10 +467,104 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
     }
 }
 
+/// The command's name when it has no JSON form.
+fn json_unsupported(command: &Command) -> Option<&'static str> {
+    Some(match command {
+        Command::Status { .. }
+        | Command::Commit { .. }
+        | Command::Update { .. }
+        | Command::Clone { .. }
+        | Command::Restore { .. }
+        | Command::Log { .. }
+        | Command::Diff { .. } => return None,
+        Command::Version => "version",
+        Command::ServerInfo => "server-info",
+        Command::Remote { .. } => "remote",
+        Command::Import { .. } => "import",
+        Command::Git { .. } => "git",
+        Command::Skill { .. } => "skill",
+        Command::Rebase { .. } => "rebase",
+        Command::Land { .. } => "land",
+        Command::Revert { .. } => "revert",
+    })
+}
+
+/// Writes `value` as one line of JSON.
+fn emit(out: &mut impl Write, value: &serde_json::Value) -> Result<()> {
+    writeln!(out, "{value}").map_err(Error::Output)
+}
+
+/// The one line of JSON `gw --json` prints to standard error when `error` ends a command:
+/// `{"error":{"code":...,"message":...}}`, with `paths` when the error carries them.
+#[must_use]
+pub fn error_json(error: &Error) -> String {
+    let mut body = serde_json::json!({ "code": error.code(), "message": error.to_string() });
+    let paths = error.paths();
+    if !paths.is_empty() {
+        body["paths"] = serde_json::json!(paths);
+    }
+    serde_json::json!({ "error": body }).to_string()
+}
+
+/// `gw commit`: what was recorded and where it landed.
+fn print_commit(
+    cli: &Cli,
+    dir: &Path,
+    author: &str,
+    message: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let done = commands::commit(&cli.link(), dir, author, message)?;
+    if cli.json {
+        return emit(
+            out,
+            &serde_json::json!({
+                "changeset": done.changeset.to_string(),
+                "landed": done.landed.to_string(),
+                "changes": done.changes,
+                "updated": done.updated,
+            }),
+        );
+    }
+    if done.landed == done.changeset {
+        writeln!(
+            out,
+            "committed {} changes as {}",
+            done.changes, done.changeset
+        )
+    } else {
+        writeln!(
+            out,
+            "committed {} changes as {}, landed as {} with {} changes from others",
+            done.changes, done.changeset, done.landed, done.updated
+        )
+    }
+    .map_err(Error::Output)
+}
+
 /// `gw status`: one `<letter> <path>` line per change, and with `verbose` a
 /// last line, starting `# `, saying how the tree was examined.
-fn print_status(link: &Link, dir: &Path, verbose: bool, out: &mut impl Write) -> Result<()> {
-    let found = commands::status(link, dir)?;
+fn print_status(cli: &Cli, dir: &Path, verbose: bool, out: &mut impl Write) -> Result<()> {
+    let found = commands::status(&cli.link(), dir)?;
+    if cli.json {
+        let changes: Vec<_> = found
+            .marks
+            .iter()
+            .map(|(mark, path)| {
+                let change = match mark {
+                    commands::Mark::Added => "added",
+                    commands::Mark::Modified => "modified",
+                    commands::Mark::Deleted => "deleted",
+                };
+                serde_json::json!({ "path": path, "change": change })
+            })
+            .collect();
+        let mut document = serde_json::json!({ "changes": changes });
+        if verbose {
+            document["basis"] = serde_json::json!(found.basis.to_string());
+        }
+        return emit(out, &document);
+    }
     for (mark, path) in &found.marks {
         writeln!(out, "{} {path}", mark.letter()).map_err(Error::Output)?;
     }
@@ -479,8 +575,18 @@ fn print_status(link: &Link, dir: &Path, verbose: bool, out: &mut impl Write) ->
 }
 
 /// `gw update`: what it took in, or that there was nothing.
-fn print_update(link: &Link, dir: &Path, out: &mut impl Write) -> Result<()> {
-    let done = commands::update(link, dir)?;
+fn print_update(cli: &Cli, dir: &Path, out: &mut impl Write) -> Result<()> {
+    let done = commands::update(&cli.link(), dir)?;
+    if cli.json {
+        return emit(
+            out,
+            &serde_json::json!({
+                "base": done.base.to_string(),
+                "changes": done.changes,
+                "up_to_date": done.changes == 0,
+            }),
+        );
+    }
     if done.changes == 0 {
         writeln!(out, "Already up to date").map_err(Error::Output)
     } else {
@@ -494,6 +600,7 @@ fn print_log(
     from: &str,
     until: Option<&str>,
     path: Option<&str>,
+    json: bool,
     out: &mut impl Write,
 ) -> Result<()> {
     // Check the path before any network call.
@@ -503,10 +610,24 @@ fn print_log(
         .map(|until| commands::resolve(client, until))
         .transpose()?;
     request.path = path;
+    let mut listed = Vec::new();
     commands::log(client, request, |summary| {
+        if json {
+            listed.push(serde_json::json!({
+                "id": summary.id.to_string(),
+                "lsn": summary.lsn,
+                "author": summary.author,
+                "message": summary.message,
+                "created_at": summary.created_at,
+            }));
+            return Ok(());
+        }
         let subject = summary.message.lines().next().unwrap_or_default();
         writeln!(out, "{} {subject}", summary.id).map_err(Error::Output)
     })?;
+    if json {
+        emit(out, &serde_json::json!({ "changesets": listed }))?;
+    }
     Ok(())
 }
 
@@ -516,6 +637,7 @@ fn print_diff(
     from: &str,
     to: &str,
     paths: &[String],
+    json: bool,
     out: &mut impl Write,
 ) -> Result<()> {
     let paths = paths
@@ -525,13 +647,25 @@ fn print_diff(
     let from = commands::resolve(client, from)?;
     let mut request = DiffRequest::new(from, commands::resolve(client, to)?);
     request.paths = paths;
+    let mut listed = Vec::new();
     commands::diff(client, request, |change| {
+        if json {
+            let kind = match change {
+                Change::Delete { .. } => "delete",
+                Change::Upsert { .. } => "upsert",
+            };
+            listed.push(serde_json::json!({ "path": change.path().as_str(), "change": kind }));
+            return Ok(());
+        }
         let mark = match change {
             Change::Delete { .. } => 'D',
             Change::Upsert { .. } => 'U',
         };
         writeln!(out, "{mark} {}", change.path()).map_err(Error::Output)
     })?;
+    if json {
+        emit(out, &serde_json::json!({ "changes": listed }))?;
+    }
     Ok(())
 }
 
@@ -574,8 +708,23 @@ fn print_revert(
 }
 
 /// Runs `gw restore`, printing one line per path it changed.
-fn print_restore(link: &Link, dir: &Path, paths: &[String], out: &mut impl Write) -> Result<()> {
-    for item in commands::restore(link, dir, paths)? {
+fn print_restore(cli: &Cli, dir: &Path, paths: &[String], out: &mut impl Write) -> Result<()> {
+    let restored = commands::restore(&cli.link(), dir, paths)?;
+    if cli.json {
+        let listed: Vec<_> = restored
+            .iter()
+            .map(|item| match item {
+                commands::Restored::File(path) => {
+                    serde_json::json!({ "path": path, "action": "restored" })
+                }
+                commands::Restored::Removed(path) => {
+                    serde_json::json!({ "path": path, "action": "removed" })
+                }
+            })
+            .collect();
+        return emit(out, &serde_json::json!({ "paths": listed }));
+    }
+    for item in restored {
         match item {
             commands::Restored::File(path) => writeln!(out, "restored {path}"),
             commands::Restored::Removed(path) => writeln!(out, "removed {path}"),
@@ -605,6 +754,17 @@ fn print_clone(
     let client = cli.client(&source);
     let (target, files) = commands::clone(&client, ref_name, &dest, sparse.as_ref())?;
     crate::remote::write(&crate::remote::working_copy_config(&dest), &source)?;
+    if cli.json {
+        return emit(
+            out,
+            &serde_json::json!({
+                "changeset": target.to_string(),
+                "files": files,
+                "dest": dest.display().to_string(),
+                "remote": source,
+            }),
+        );
+    }
     writeln!(
         out,
         "cloned {files} files of {target} into {}",

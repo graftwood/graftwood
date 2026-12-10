@@ -57,7 +57,7 @@ pub(crate) use observe::{Basis, observe, remember};
 pub(crate) use query::{diff, log, resolve};
 pub(crate) use rebase::{land, rebase, revert};
 pub(crate) use restore::{Restored, restore};
-pub(crate) use status::status;
+pub(crate) use status::{Mark, status};
 pub(crate) use update::update;
 
 use graftwood_core::{FrameWriter, ObjectId};
