@@ -19,6 +19,7 @@
 | [Graftwood restore](graftwood-restore.md) | Implemented |
 | [Graftwood JSON output](graftwood-json-output.md) | Implemented |
 | [Graftwood chain creation](graftwood-chain-creation.md) | Implemented |
+| [Graftwood distribution](graftwood-distribution.md) | Draft |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module
