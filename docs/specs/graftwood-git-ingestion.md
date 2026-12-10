@@ -153,13 +153,42 @@ from the ref's value when the command started. Consequences:
   changeset with a `git.commit` key, and continues from the git commit after
   that one. Nothing is stored outside the changesets.
 - If the ref's tip is not an imported changeset (somebody landed a native change
-  on it), the import refuses with `NotAnImportRef`. Native work belongs on
-  another ref, and landing it onto the imported one is the user's decision.
+  on it), the import refuses with `NotAnImportRef`, unless the tip was exported
+  and the branch has moved on from it ([Continuing from an
+  export](#continuing-from-an-export)). Native work belongs on another ref, and
+  landing it onto the imported one is the user's decision.
 - If the recorded `git.commit` is not an ancestor of the branch's tip (the
   branch was rewritten), the import refuses with `Diverged`, naming both ids,
   and writes nothing. Re-importing into a fresh ref is always available.
 - If two imports race, the second loses the swap, retries from the new tip, and
   finds nothing to do.
+
+### Continuing from an export
+
+A native history exported with `gw git export` (see
+[`graftwood-git-export.md`](graftwood-git-export.md)) is a git branch whose commits carry notes in
+`refs/notes/graftwood` naming the changeset each came from. A team then pushes the branch, and
+others commit on it. `gw git import` continues from there:
+
+- When the ref's tip has no `git.commit`, import looks for the **newest commit on the branch's
+  first-parent line whose note names the ref's tip**. If it finds one, that commit plays the part
+  `git.commit` plays above: the commits after it are pending, and each becomes a changeset on
+  top of the tip, with its own `git.commit` from then on.
+- If no commit on the line has a note naming the tip, the import refuses with `NotAnImportRef`
+  as before. That is the case where the ref moved on after the export (native work landed that
+  git has not seen), where the branch was never exported from this ref, or where there is no notes
+  ref. Export first, or import into another ref.
+- **Only the tip counts.** A note naming an older changeset on the ref's history does not match,
+  so the import never interleaves git commits with native changesets the branch has not seen. A
+  history that has moved on both sides is the user's to reconcile, not import's.
+- **Grafting is not supported.** An import cannot place a git history under a native root that
+  was not exported from it; the native side must have been exported and the branch must descend
+  from the exported commit. A repository that holds native history and no export still needs a
+  fresh ref.
+- The diff for the first pending commit is taken against the exported commit's tree, which is
+  what the native snapshot was exported as, so a path git cannot hold (see
+  [Skips](#skips-and-what-is-reported)) that the native snapshot has is simply untouched.
+- The lookup reads the notes ref's list of annotated commits once, not one note per commit.
 
 ### Skips, and what is reported
 
@@ -266,6 +295,9 @@ something the draft left open, or differs from it:
   and protocol are unchanged.
 
 ## Open questions
+- **Both sides moved.** A branch exported from a ref that has since taken native changes, while
+  the branch also took git commits, is refused; a merge-like import that applies the git commits
+  as changesets on a *different* parent would need a conflict rule and is not designed.
 - **Client-supplied dates.** Should import be able to set `created_at`? It gives
   correct history dates, and it needs an authenticated, privileged form of
   `CreateChangeset`, which belongs with access control.
