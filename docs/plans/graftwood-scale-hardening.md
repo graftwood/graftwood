@@ -1,6 +1,6 @@
 # Plan: Scale hardening
 
-- **Status:** Draft (phase 11)
+- **Status:** In progress (phase 11)
 - **Specification:**
   [`../specs/graftwood-scale-hardening.md`](../specs/graftwood-scale-hardening.md)
 - **Builds on:** [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md),
@@ -15,6 +15,29 @@ invariants over seeded concurrent runs, and measure the bytes a commit sends.
 
 As in the spec: compaction, a multi-ref snapshot, redirecting bulk reads,
 spreading objects over several caches, and a formal model.
+
+## What task 1 found
+
+Read before the tasks below were changed. Everything that follows was written against it.
+
+- **No `ListRefs` exists** in the engine, the server, the client, or the daemon: only the API spec's
+  row. There is nothing to bound, so this phase builds it (decision 1).
+- **The engine already holds every ref in memory, in name order.** `Repository` keeps
+  `refs: BTreeMap<String, RefValue>` (`repo/mod.rs`), rebuilt by `MetadataStore::replay` when it
+  opens, and `get_ref` reads it. So `list_refs` is a range over that map, and **neither
+  `MetadataStore` nor SQLite needs a new method or an index**: the SQLite `replay` already
+  reads refs `ORDER BY name`. Task 3 therefore changes only the engine, and its store test is
+  that a reopened durable repository lists the refs it had.
+- **`InvalidArgument` is a server code but not an engine error.** The server answers it for a bad
+  id (`ApiError::BadId`), and any unlisted engine code answers 400. Task 3 adds
+  `Error::InvalidArgument { reason }` to the engine, with its own test, so `after` outside the
+  prefix has an error the engine can return.
+- **`LimitExceeded` is what `ListTree` does for a `limit` above its maximum;** this spec says a
+  `limit` above the maximum is lowered, which is gentler and is what `ListRefs` does. The
+  difference is stated in the API spec's paging section (task 5).
+- **Holding every ref in memory bounds nothing about how many there are:** this phase bounds the
+  response, as the spec says, not the engine's memory. The spec's non-goal list already leaves
+  paging the refs from the store for later.
 
 ## Decisions to confirm in review
 
@@ -77,10 +100,10 @@ it differs from what they assume.
   `releases`); a `limit` pages and `next` resumes after the last name; a name is
   never repeated when a ref is created between pages; an `after` outside the
   prefix is `InvalidArgument`; a `limit` above the maximum is lowered.
-- Implement it for the in-memory store and for SQLite (`graftwood-store`), with
-  one shared conformance test over both, as the existing store tests do.
-- Add no variant to `Error` unless `InvalidArgument` is missing; if it is, it
-  needs its own test.
+- Implement it over the repository's ref map (`BTreeMap`), which is in name order. A
+  test in `graftwood-store` shows a reopened SQLite-backed repository lists the refs it had,
+  in order. No store method is added (see "What task 1 found").
+- Add `Error::InvalidArgument { reason }` with its own test, and map it in `code()`.
 
 ### 4. The route and the client
 
@@ -165,7 +188,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 ## Completion checklist
 
-- [ ] 1. Ref code read and findings recorded
+- [x] 1. Ref code read and findings recorded
 - [ ] 2. Protocol 1.5
 - [ ] 3. Engine `list_refs`, both stores
 - [ ] 4. Route, `--max-ref-page`, client

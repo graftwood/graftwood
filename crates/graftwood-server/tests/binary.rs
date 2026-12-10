@@ -130,11 +130,12 @@ fn a_remote_address_is_refused_unless_asked_for_and_then_warns() {
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let first = lines.next().unwrap().unwrap();
     let second = lines.next().unwrap().unwrap();
-    // Wait until it is serving, so the signal reaches its handler and the process exits
-    // normally and writes its coverage, rather than being cut off while starting.
+    // Wait until a request is answered, which means the serve loop, and with it the
+    // signal handler, is running: a bound listener alone does not, and a process cut off
+    // before its handler is installed exits without writing its coverage.
     let port = first.rsplit(':').next().unwrap();
-    for _ in 0..100 {
-        if std::net::TcpStream::connect(format!("127.0.0.1:{port}")).is_ok() {
+    for _ in 0..200 {
+        if answers_health(std::net::TcpStream::connect(format!("127.0.0.1:{port}"))) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -148,4 +149,62 @@ fn a_remote_address_is_refused_unless_asked_for_and_then_warns() {
         "{first}"
     );
     assert!(second.contains("nothing identifies callers"), "{second}");
+}
+
+/// Whether a connection, if it was made, answers `GET /healthz` with `ok` and is then closed,
+/// so no idle connection is left to hold the server's graceful shutdown open.
+fn answers_health<S: std::io::Read + std::io::Write>(stream: std::io::Result<S>) -> bool {
+    let Ok(mut stream) = stream else {
+        return false;
+    };
+    let request = "GET /healthz HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n";
+    let mut text = String::new();
+    stream.write_all(request.as_bytes()).is_ok()
+        && stream.read_to_string(&mut text).is_ok()
+        && text.ends_with("ok")
+}
+
+#[cfg(unix)]
+#[test]
+fn a_unix_socket_is_announced_and_served_until_sigterm() {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::env::temp_dir().join(format!("gwsb-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .unwrap();
+    let socket = dir.join("s.sock");
+    let mut child = Command::new(BINARY)
+        .args(["--listen", &format!("unix:{}", socket.display())])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let first = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        first,
+        format!("graftwood-server listening on unix:{}", socket.display())
+    );
+    let mut answered = false;
+    for _ in 0..200 {
+        if answers_health(std::os::unix::net::UnixStream::connect(&socket)) {
+            answered = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(answered, "the server answers over its socket");
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(child.wait().unwrap().success());
 }
