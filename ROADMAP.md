@@ -146,6 +146,13 @@ This page tracks where things stand.
   the laptop (14 times at 10,000 commits, 117.6 s to 8.1 s), and `Repository::group` had to become
   re-entrant, since the server's own write group already surrounds every write.
 
+- **Importing on from an export** ([ingestion spec](docs/specs/graftwood-git-ingestion.md#continuing-from-an-export),
+  [plan](docs/plans/graftwood-git-continue.md)): a ref whose tip is a native changeset that was
+  exported with `gw git export` can take the git commits made since: `gw git import` finds the
+  newest commit whose note names the tip and continues after it, with the new changesets on top of
+  the tip. A ref that moved on after the export, or a branch never exported from it, is still
+  `NotAnImportRef`; grafting a git history under a native root is not supported.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
@@ -156,17 +163,6 @@ a Developer ID.
 Follow-up the agent skill makes plain: `CommitConflict` still ends in a fresh clone, since its ref
 has moved on without the working copy. `--json` covers every command except `gw git` and
 `gw skill`.
-
-Follow-ups to the git phases, in no fixed order:
-
-1. **Import that recognises exported commits** (an amendment to the
-   [ingestion spec](docs/specs/graftwood-git-ingestion.md)). After an export a
-   team pushes the branch and others commit on it; `gw git import` should
-   consult `refs/notes/graftwood` so that a commit export wrote maps to the
-   changeset it names instead of being imported again. Export now writes the map.
-   Open questions: what to do when that changeset is not on the import ref's
-   first-parent chain, and whether a repository can graft a git history onto a
-   native one (import needs an empty repository today).
 
 The performance TODO below, which came first, is done. The other thing phase 4
 measured is that reopening 10,000 changesets takes about
