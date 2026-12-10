@@ -58,3 +58,5 @@ into the plan.
   commands, and a JSON error object with a machine-readable code.
 - [`graftwood-chain-creation.md`](graftwood-chain-creation.md) — `CreateChain`, a run of changesets
   in one request and one flush, and `gw git import` using it.
+- [`graftwood-git-continue.md`](graftwood-git-continue.md) — `gw git import` continuing from an
+  export, so a team can export, push, take git commits, and import them.

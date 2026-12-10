@@ -268,12 +268,9 @@ The plan has the reasoning; the benchmark is in
 - **The loop through import.** After export, a team pushes the branch, others
   commit on it, and `gw git import` brings those commits back. The commits
   Graftwood exported would be imported again as new changesets, duplicating its
-  own history. The likely rule: import consults `refs/notes/graftwood`, and a
-  commit with a note maps to the changeset it names instead of creating one.
-  Export now writes that map, one note per commit, so the import side is what
-  remains, with a decision for what happens when that changeset is not on the
-  import ref's first-parent chain. It needs an amendment to the ingestion spec
-  first.
+  own history. Settled by the ingestion spec's [Continuing from an
+  export](graftwood-git-ingestion.md#continuing-from-an-export): import continues from the newest
+  commit whose note names the ref's tip, and refuses when none does.
 - **Large histories.** A first export of a very long history runs as windows
   of 500, each of which survives a kill, except when the branch exists and its
   note is lost, which rebuilds in one window.
