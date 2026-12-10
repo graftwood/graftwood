@@ -119,3 +119,16 @@ fn is_a_standard_error() {
 
     assert_error(&Error::NotFound(id(0)));
 }
+
+#[test]
+fn a_chain_failure_has_the_code_of_the_item_that_failed_and_says_which() {
+    let error = Error::InChain {
+        index: 3,
+        source: Box::new(Error::NoSuchRef("main".to_owned())),
+    };
+    assert_eq!(error.code(), "NotFound");
+    assert_eq!(
+        error.to_string(),
+        "changeset 3 of the chain: ref \"main\" not found"
+    );
+}

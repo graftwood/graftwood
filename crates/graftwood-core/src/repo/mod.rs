@@ -26,10 +26,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use graftwood_proto::{
-    Change, Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary, CreateChangeset, DiffPage,
-    DiffRequest, EntryKind, ListRefs, ListTreeRequest, LogPage, ObjectId, ObjectKind,
-    RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, StatEntry, TreeEntry, TreePage,
-    UpdateRef,
+    Change, Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary, CreateChain,
+    CreateChangeset, DiffPage, DiffRequest, EntryKind, ListRefs, ListTreeRequest, LogPage,
+    ObjectId, ObjectKind, RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, StatEntry,
+    TreeEntry, TreePage, UpdateRef,
 };
 
 use crate::derived::{DerivedStore, Generation, PathHistory, SkipList};
@@ -44,6 +44,9 @@ use types::LogEntry;
 
 /// The most changes one changeset may carry.
 pub const MAX_CHANGES: usize = 100_000;
+
+/// The most changesets one [`Repository::create_chain`] makes.
+pub const MAX_CHAIN: usize = 1_000;
 
 /// The longest an author, message, or metadata string may be, in bytes.
 pub const MAX_TEXT: usize = 1 << 20;
@@ -408,6 +411,49 @@ impl Repository {
         self.guard(appended)?;
         self.publish(prepared, info);
         Ok(info)
+    }
+
+    /// Creates a linear run of changesets, each the child of the one before, in one write
+    /// group: their trees and their log records are made durable together, once, instead of
+    /// once per changeset. The result is what the same requests made one at a time would have
+    /// made. A failure stops the chain and leaves the changesets before it created, since each
+    /// is valid by itself.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::LimitExceeded`] for an empty chain or one of more than [`MAX_CHAIN`]
+    /// items, [`Error::InChain`] wrapping an item's own error, and [`Error::Storage`] when the
+    /// group cannot be flushed.
+    pub fn create_chain(&mut self, request: CreateChain) -> Result<Vec<ChangesetInfo>> {
+        self.check_writable()?;
+        if request.changesets.is_empty() || request.changesets.len() > MAX_CHAIN {
+            return Err(Error::LimitExceeded {
+                limit: MAX_CHAIN as u64,
+            });
+        }
+        let mut parents = request.parents;
+        let changesets = request.changesets;
+        self.group(|repo| {
+            let mut created = Vec::with_capacity(changesets.len());
+            for (index, item) in changesets.into_iter().enumerate() {
+                let mut single = CreateChangeset::new(
+                    std::mem::take(&mut parents),
+                    item.changes,
+                    item.author,
+                    item.message,
+                );
+                single.metadata = item.metadata;
+                let info = repo
+                    .create_changeset(single)
+                    .map_err(|source| Error::InChain {
+                        index,
+                        source: Box::new(source),
+                    })?;
+                parents = vec![info.id];
+                created.push(info);
+            }
+            Ok(created)
+        })?
     }
 
     /// Validates a request and derives everything it needs, reading but

@@ -585,3 +585,46 @@ fn all_refs_follows_next_across_pages() {
     assert_eq!(names, ["a", "b", "c"]);
     assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
+
+#[test]
+fn a_chain_is_created_on_a_real_server_and_repeated_only_when_refused() {
+    use graftwood_core::{ChainItem, Change, CreateChain};
+
+    let client = ServerClient::new(real_server());
+    let h = history(&client);
+    let mut frames = graftwood_core::FrameWriter::new();
+    for body in [b"c1".as_slice(), b"c2".as_slice()] {
+        frames.push(object_id(ObjectKind::Blob, body), body);
+    }
+    client.upload_blobs(&frames.finish()).unwrap();
+    let item = |name: &str, body: &[u8]| {
+        ChainItem::new(
+            vec![Change::Upsert {
+                path: RepoPath::new(name).unwrap(),
+                kind: EntryKind::File,
+                blob: object_id(ObjectKind::Blob, body),
+            }],
+            "chain",
+            name,
+        )
+    };
+    let made = client
+        .create_chain(&CreateChain::new(
+            vec![h.merge],
+            vec![item("n1.txt", b"c1"), item("n2.txt", b"c2")],
+        ))
+        .unwrap();
+    assert_eq!(made.changesets.len(), 2);
+    let second = client.changeset(made.changesets[1].id).unwrap();
+    assert_eq!(second.changeset.parents, [made.changesets[0].id]);
+
+    // Refused before it ran: asked again. Unknown whether it ran: not repeated.
+    let created = r#"{"changesets":[]}"#;
+    let (url, count) = scripted(vec![(503, BUSY_UNPROCESSED), (200, created)]);
+    let request = CreateChain::new(vec![h.merge], vec![item("n3.txt", b"c1")]);
+    assert!(ServerClient::new(url).create_chain(&request).is_ok());
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let (url, count) = scripted(vec![(503, BUSY_UNKNOWN), (200, created)]);
+    assert!(ServerClient::new(url).create_chain(&request).is_err());
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
