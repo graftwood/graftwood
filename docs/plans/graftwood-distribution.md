@@ -1,6 +1,6 @@
 # Plan: Distribution
 
-- **Status:** In progress (phase 17)
+- **Status:** Done (phase 17)
 - **Specification:** [`../specs/graftwood-distribution.md`](../specs/graftwood-distribution.md)
 - **Builds on:** [`graftwood-packaging.md`](graftwood-packaging.md), whose release files these
   recipes name.
@@ -45,6 +45,25 @@ The four contract commands, `actionlint` on the workflow, and the new script tes
 
 ## Completion checklist
 
-- [ ] 1. The templates and the script
-- [ ] 2. The document
-- [ ] 3. Records
+- [x] 1. The templates and the script
+- [x] 2. The document
+- [x] 3. Records
+
+## What changed in the build
+
+- **Two recipes, not four.** A Homebrew formula and an Arch `PKGBUILD` are files a script can
+  render honestly from `SHA256SUMS`. The apt and yum repositories are indexes built from the
+  release's `.deb` and `.rpm` with a signing key only the maintainers hold, so `docs/distribution.md`
+  gives the commands and names what each needs instead of a script that could not run.
+- **Not run for real:** the formula parses as Ruby and the `PKGBUILD` as shell, and every checksum is
+  the release's, but neither was installed from by `brew` or `makepkg`: there is no tap or AUR
+  package to install from yet, and `makepkg` is not on the build machine. The first publication is
+  also the first real install test.
+- **An invalid first test:** the test for "a failed run writes nothing" ran after a successful run
+  in the same directory, so it saw the earlier output; it now clears the directory first.
+
+## Mutation check
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| Every checksum is the release's | a zero checksum rendered for each file | `distribution.test.sh` |

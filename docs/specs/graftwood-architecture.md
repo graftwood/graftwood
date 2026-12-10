@@ -276,7 +276,7 @@ each builds on the one before.
     [`graftwood-chain-creation.md`](graftwood-chain-creation.md) and planned in the
     [chain creation plan](../plans/graftwood-chain-creation.md)). A run of changesets in one request
     and one flush, for the durable git import.
-15. **Distribution** (a draft, specified in
+15. **Distribution** (delivered, specified in
     [`graftwood-distribution.md`](graftwood-distribution.md) and planned in the
     [distribution plan](../plans/graftwood-distribution.md)). Homebrew and Arch recipes rendered
     from a release, and how to publish them; nothing is published by the repository.
