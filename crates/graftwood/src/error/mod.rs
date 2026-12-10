@@ -179,6 +179,12 @@ pub enum Error {
         /// Why it could not be read.
         message: String,
     },
+    /// `gw restore` was given a path that names no tracked file and no local file.
+    #[error("nothing to restore at {path}: it is not tracked and not a local file")]
+    NothingToRestore {
+        /// The path.
+        path: String,
+    },
     /// `gw commit` found no changes.
     #[error("nothing to commit")]
     NothingToCommit,

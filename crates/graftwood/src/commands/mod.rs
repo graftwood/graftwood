@@ -42,6 +42,7 @@ mod import;
 mod observe;
 mod query;
 mod rebase;
+mod restore;
 mod status;
 mod update;
 
@@ -55,6 +56,7 @@ pub(crate) use import::import;
 pub(crate) use observe::{Basis, observe, remember};
 pub(crate) use query::{diff, log, resolve};
 pub(crate) use rebase::{land, rebase, revert};
+pub(crate) use restore::{Restored, restore};
 pub(crate) use status::status;
 pub(crate) use update::update;
 

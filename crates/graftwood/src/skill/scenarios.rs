@@ -255,6 +255,52 @@ pub(super) fn an_update_conflict_is_recovered_by_a_fresh_clone() -> Vec<String> 
     world.printed
 }
 
+/// The same refusal, recovered in place: set the edit aside, `gw restore` the conflicting
+/// path, update, and put the edit back on the new content.
+pub(super) fn an_update_conflict_is_recovered_in_place_by_restoring() -> Vec<String> {
+    let mut world = World::with("skill-update-restore", FILES);
+    let theirs = world.clone_into("theirs", None);
+    let mine = world.clone_into("mine", None);
+    write(&theirs, "README.md", "# project\nthe other writer's line\n");
+    world.commit(&theirs, "their readme").unwrap();
+    write(&mine, "README.md", "# project\nmy line\n");
+    write(&mine, "src/lib.rs", "pub fn a() {}\n// my other edit\n");
+    let error = world.update(&mine).unwrap_err();
+    assert!(
+        matches!(&error, Error::UpdateConflict { paths } if paths.len() == 1),
+        "{error}"
+    );
+
+    // 1. Keep the edit outside the working copy.
+    let aside = world.dir("aside");
+    fs::create_dir_all(&aside).unwrap();
+    fs::copy(mine.join("README.md"), aside.join("README.md")).unwrap();
+    // 2. Drop the local change to the conflicting path only.
+    let printed = world
+        .gw(&["restore", "README.md", "--dir", mine.to_str().unwrap()])
+        .unwrap();
+    assert_eq!(printed, "restored README.md\n");
+    // 3. The update now goes through, and the other edit is still there.
+    world.update(&mine).unwrap();
+    assert!(
+        fs::read_to_string(mine.join("src/lib.rs"))
+            .unwrap()
+            .contains("my other edit"),
+        "a path that was not named keeps its change"
+    );
+    // 4. Put the edit back on the new content, by hand.
+    let kept = fs::read_to_string(aside.join("README.md")).unwrap();
+    let mut text = fs::read_to_string(mine.join("README.md")).unwrap();
+    assert!(text.contains("the other writer's line"));
+    text.push_str(kept.lines().last().unwrap());
+    text.push('\n');
+    fs::write(mine.join("README.md"), text).unwrap();
+    assert_eq!(world.status(&mine), "M README.md\nM src/lib.rs\n");
+    world.commit(&mine, "my edits, on the new content").unwrap();
+    world.assert_current(&mine);
+    world.printed
+}
+
 /// `gw commit` refuses when another writer changed the same path.
 pub(super) fn a_commit_conflict_is_recovered_by_a_fresh_clone() -> Vec<String> {
     let mut world = World::with("skill-commit-conflict", FILES);

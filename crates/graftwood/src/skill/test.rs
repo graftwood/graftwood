@@ -604,6 +604,12 @@ mod recoveries {
     }
 
     #[test]
+    fn an_update_conflict_is_recovered_in_place_by_restoring() {
+        let printed = scenarios::an_update_conflict_is_recovered_in_place_by_restoring();
+        assert!(printed.iter().any(|line| line == "restored README.md"));
+    }
+
+    #[test]
     fn a_commit_conflict_is_recovered_by_a_fresh_clone() {
         let printed = scenarios::a_commit_conflict_is_recovered_by_a_fresh_clone();
         assert!(
@@ -703,6 +709,7 @@ mod truth {
         "BadCaFile",
         "BadRemote",
         "WrongRepository",
+        "NothingToRestore",
     ];
 
     /// Which name an error is taught under, or `None` when no command in the
@@ -724,6 +731,7 @@ mod truth {
             Error::BadCaFile { .. } => Some("BadCaFile"),
             Error::BadRemote { .. } => Some("BadRemote"),
             Error::WrongRepository { .. } => Some("WrongRepository"),
+            Error::NothingToRestore { .. } => Some("NothingToRestore"),
             // Reported as the server's code, in the table by its own name.
             // The server's own code, taught by its name in the table; rebase,
             // revert, and land (`MergeConflict`), which are not in the loop;
@@ -903,6 +911,7 @@ mod truth {
         for lines in [
             scenarios::a_commit_that_lost_a_race_needs_nothing(),
             scenarios::an_update_conflict_is_recovered_by_a_fresh_clone(),
+            scenarios::an_update_conflict_is_recovered_in_place_by_restoring(),
             scenarios::a_commit_conflict_is_recovered_by_a_fresh_clone(),
             scenarios::a_path_collision_names_both_paths(),
             scenarios::nothing_to_commit_is_not_an_error_to_work_around(),
