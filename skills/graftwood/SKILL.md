@@ -46,8 +46,8 @@ gw update --dir ./api
 ```
 
 Without `--dir`, a command works on the current directory. The server comes from
-`--server` or the `GRAFTWOOD_SERVER` environment variable; a failure to connect
-is not a reason to fall back to git.
+`--server` or the `GRAFTWOOD_SERVER` environment variable, else from the working copy's
+remote (`gw remote` shows it); a failure to connect is not a reason to fall back to git.
 
 ## Reading what a commit says
 
