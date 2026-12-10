@@ -1,6 +1,6 @@
 # Graftwood restore
 
-- **Status:** Draft
+- **Status:** Implemented (phase 12)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)
