@@ -153,6 +153,10 @@ This page tracks where things stand.
   the tip. A ref that moved on after the export, or a branch never exported from it, is still
   `NotAnImportRef`; grafting a git history under a native root is not supported.
 
+Phases 12 to 15 (restore, JSON output, chain creation) shipped in v0.2.5: its checksums match, an
+attestation verifies, `graftwood-cache` is in the server package, and the shipped `gw` reports
+protocol 1.6 and prints `gw --json version`.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
