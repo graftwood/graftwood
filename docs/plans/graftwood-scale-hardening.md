@@ -89,8 +89,10 @@ it differs from what they assume.
   the request with and without `limit` and `after`, and of the response with and
   without `next`, and that an old-form body still decodes.
 - Add the fields in `refs/types.rs`. Bump `PROTOCOL_VERSION` to `(1, 5)` and
-  extend `version/test.rs`: a 1.4 server still binds a 1.5 client for every
-  operation but a `ListRefs` that needs paging, as the bind rule says.
+  extend `version/test.rs`. The bind rule is the existing one (a client binds a
+  server whose minor is at least its own), so a 1.5 client no longer binds a 1.4 server at
+  all; the plan had assumed a per-operation rule that the protocol does not have, and
+  adding one is out of scope. A 1.4 client still binds a 1.5 server.
 - Update the protocol version in `docs/specs/graftwood-api.md`.
 
 ### 3. The engine's `list_refs`
@@ -189,7 +191,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 ## Completion checklist
 
 - [x] 1. Ref code read and findings recorded
-- [ ] 2. Protocol 1.5
+- [x] 2. Protocol 1.5
 - [ ] 3. Engine `list_refs`, both stores
 - [ ] 4. Route, `--max-ref-page`, client
 - [ ] 5. API spec states independent refs

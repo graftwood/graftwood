@@ -13,7 +13,7 @@
 //! - [`path`] — [`RepoPath`], a validated path relative to the repository root.
 //! - [`tree`] — [`TreeEntry`] and [`EntryKind`], what one directory holds.
 //! - [`changeset`] — [`CreateChangeset`], [`Changeset`], and their summaries.
-//! - [`refs`] — [`RefValue`] and the compare-and-swap [`UpdateRef`].
+//! - [`refs`] — [`RefValue`], the compare-and-swap [`UpdateRef`], and the paged [`ListRefs`].
 //! - [`history`] — [`LogRequest`], [`ChangesetSummary`], and the ancestry requests.
 //! - [`diff`] — [`DiffRequest`] and the [`DiffPage`] it returns.
 //! - [`snapshot`] — [`StatRequest`], [`ListTreeRequest`], and their answers.
@@ -90,7 +90,7 @@ pub use history::{
 pub use object::{ObjectId, ObjectKind, ParseIdError};
 pub use path::{PathError, RepoPath};
 pub use rebase::{LandRequest, LandResponse, RebaseRequest, RebaseResponse, RevertRequest};
-pub use refs::{RefValue, UpdateRef};
+pub use refs::{ListRefs, RefPage, RefValue, UpdateRef};
 pub use server::ServerInfo;
 pub use snapshot::{
     ListTreeRequest, ListedEntry, ReadFileRequest, StatEntry, StatRequest, TreePage,

@@ -8,7 +8,7 @@
 //! release workflow bumps, which tracks the shipped artifact.
 
 /// The wire protocol version this crate defines.
-pub const PROTOCOL_VERSION: (u32, u32) = (1, 4);
+pub const PROTOCOL_VERSION: (u32, u32) = (1, 5);
 
 /// Returns whether a client holding [`PROTOCOL_VERSION`] can bind to a server
 /// reporting `server`.
@@ -22,7 +22,7 @@ pub const PROTOCOL_VERSION: (u32, u32) = (1, 4);
 /// ```
 /// # use graftwood_proto::{is_compatible, PROTOCOL_VERSION};
 /// assert!(is_compatible(PROTOCOL_VERSION));
-/// assert!(is_compatible((1, 4)));
+/// assert!(is_compatible((1, 5)));
 /// assert!(!is_compatible((2, 0)));
 /// ```
 #[must_use]

@@ -7,7 +7,7 @@
 
 mod types;
 
-pub use types::{RefValue, UpdateRef};
+pub use types::{ListRefs, RefPage, RefValue, UpdateRef};
 
 #[cfg(test)]
 mod test;

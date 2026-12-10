@@ -4,7 +4,7 @@ use super::{PROTOCOL_VERSION, binds, is_compatible};
 
 #[test]
 fn the_shipped_contract_version_is_pinned() {
-    assert_eq!(PROTOCOL_VERSION, (1, 4));
+    assert_eq!(PROTOCOL_VERSION, (1, 5));
 }
 
 #[test]
@@ -14,7 +14,7 @@ fn the_contract_binds_to_itself() {
 
 #[test]
 fn a_newer_minor_on_the_server_side_binds() {
-    assert!(is_compatible((1, 4)));
+    assert!(is_compatible((1, 5)));
     assert!(is_compatible((1, 97)));
 }
 
@@ -37,11 +37,17 @@ fn a_phase_10_client_needs_a_server_that_sheds_with_the_processed_field() {
 }
 
 #[test]
+fn a_phase_11_client_needs_a_server_that_pages_list_refs() {
+    // 1.5 adds `ListRefs` and its paging, which a 1.4 server does not serve.
+    assert!(!is_compatible((1, 4)));
+}
+
+#[test]
 fn an_older_minor_on_the_server_side_is_rejected() {
-    // A client built against 1.4 cannot call a 1.2 server: the operations it names
+    // A client built against 1.5 cannot call a 1.2 server: the operations it names
     // may not be served.
-    assert!(!binds((1, 4), (1, 2)));
-    assert!(binds((1, 4), (1, 4)));
+    assert!(!binds((1, 5), (1, 2)));
+    assert!(binds((1, 5), (1, 5)));
 }
 
 #[test]
