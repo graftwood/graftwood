@@ -178,6 +178,8 @@ prints where `gw` is looking. A URL with a user name or password is refused. For
 daemon `--cache http://cache:7879`; the cache serves only object reads and listens on loopback
 unless you pass `--allow-remote-clients`.
 
+See [`tiers.md`](tiers.md) for what to run where: the server behind a TLS proxy, a daemon per machine, and a regional cache.
+
 ## Using it
 
 ```sh
