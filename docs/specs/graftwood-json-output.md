@@ -1,6 +1,6 @@
 # Graftwood JSON output
 
-- **Status:** Draft
+- **Status:** Implemented (phase 13)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)

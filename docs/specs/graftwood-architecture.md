@@ -268,7 +268,7 @@ each builds on the one before.
     [`graftwood-restore.md`](graftwood-restore.md) and planned in the
     [restore plan](../plans/graftwood-restore.md)). `gw restore PATH...`, which drops the
     local change to named paths so the common recoveries need no fresh clone.
-13. **JSON output** (a draft, specified in
+13. **JSON output** (delivered, specified in
     [`graftwood-json-output.md`](graftwood-json-output.md) and planned in the
     [JSON output plan](../plans/graftwood-json-output.md)). `gw --json`, so an agent need not
     read text.
