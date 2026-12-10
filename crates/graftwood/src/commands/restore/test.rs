@@ -19,6 +19,7 @@ fn working_copy(name: &str) -> (ServerClient, PathBuf) {
         ("src/lib.rs", "pub fn f() {}\n"),
         ("src/bin/main.rs", "fn main() {}\n"),
         ("docs/guide.md", "guide\n"),
+        ("src.txt", "a sibling whose name starts like src\n"),
     ] {
         let full = source.join(path);
         fs::create_dir_all(full.parent().unwrap()).unwrap();
@@ -93,6 +94,7 @@ fn a_directory_restores_everything_under_it_and_nothing_outside() {
     fs::write(root.join("src/bin/main.rs"), "changed\n").unwrap();
     fs::write(root.join("src/extra.rs"), "extra\n").unwrap();
     fs::write(root.join("README.md"), "# mine\n").unwrap();
+    fs::write(root.join("src.txt"), "mine\n").unwrap();
     let done = restore(&Link::direct(), &root, &paths(&["src"])).unwrap();
     assert_eq!(
         done,
@@ -104,8 +106,8 @@ fn a_directory_restores_everything_under_it_and_nothing_outside() {
     );
     assert_eq!(
         marks(&root),
-        ["M README.md"],
-        "a path that was not named keeps its change"
+        ["M README.md", "M src.txt"],
+        "a path that was not named keeps its change, even one whose name starts the same"
     );
     assert_eq!(
         fs::read_to_string(root.join("README.md")).unwrap(),
