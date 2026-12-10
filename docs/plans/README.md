@@ -52,3 +52,5 @@ into the plan.
 - [`graftwood-scale-hardening.md`](graftwood-scale-hardening.md) — a bounded
   `ListRefs`, a statement that refs are independent, a seeded simulation of
   concurrent writers, and a `CommitSize` benchmark.
+- [`graftwood-restore.md`](graftwood-restore.md) — `gw restore PATH...`, which drops the local
+  change to named paths, and the shorter `UpdateConflict` recovery it allows.
