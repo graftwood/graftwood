@@ -350,7 +350,10 @@ Three tools, because a table of medians from one laptop is easy to misread.
   two cells **of the same run**: durable Graftwood against git, or eight concurrent
   commits against one. Each cell is its fastest run, and the limits are loose,
   set far from today's numbers so noise does not trip them and close enough that
-  losing an optimization does. They live in `src/check/mod.rs` with a table of
+  losing an optimization does. **A budget over its limit is measured again before it
+  fails:** its two cells get as many extra runs as the first measurement took, and it
+  fails only if the fastest run is still over, since a shared runner can be busy for
+  every run of one cell and a real regression is slow on every run. They live in `src/check/mod.rs` with a table of
   what each guards (the segment store, the reads, the commit path, group commit,
   the change journal) and their measured values. The two journal budgets, a
   watched commit and a watched status at most half an unwatched one, apply to a

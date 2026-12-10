@@ -189,3 +189,101 @@ fn a_git_export_must_stay_within_eight_times_git_fast_import() {
         "a tiny fixture is dominated by fixed costs"
     );
 }
+
+mod confirmation {
+    //! A budget over its limit is measured again, and fails only if it is still over.
+
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::check::confirmed;
+
+    /// Durable import 220 ms against git's 400: a ratio of 0.55, over the 0.5 limit.
+    fn slow() -> Report {
+        big(vec![
+            cell("git", Scenario::Import, &[400, 410]),
+            cell("graftwood-durable", Scenario::Import, &[220, 230]),
+        ])
+    }
+
+    #[test]
+    fn a_budget_that_is_met_is_never_measured_again() {
+        let mut report = big(vec![
+            cell("git", Scenario::Import, &[400]),
+            cell("graftwood-durable", Scenario::Import, &[50]),
+        ]);
+        let calls = Cell::new(0);
+        let over = confirmed(&mut report, &BUDGETS, 3, |_, _| {
+            calls.set(calls.get() + 1);
+            Ok(Duration::from_millis(1))
+        })
+        .unwrap();
+        assert_eq!(over, Vec::<String>::new());
+        assert_eq!(calls.get(), 0);
+    }
+
+    #[test]
+    fn a_noisy_first_measurement_passes_once_the_repeat_is_quick() {
+        let mut report = slow();
+        let over = confirmed(&mut report, &BUDGETS, 3, |scenario, backend| {
+            // Graftwood's repeat is the 50 ms it really is; git's is as before.
+            Ok(Duration::from_millis(match (scenario, backend) {
+                (_, "graftwood-durable") => 50,
+                _ => 400,
+            }))
+        })
+        .unwrap();
+        assert_eq!(over, Vec::<String>::new());
+        let import = report
+            .measurements
+            .iter()
+            .find(|m| m.backend == "graftwood-durable")
+            .unwrap();
+        assert_eq!(
+            import.runs.len(),
+            5,
+            "three more runs were added to the two"
+        );
+    }
+
+    #[test]
+    fn a_real_regression_is_slow_on_every_repeat_and_still_fails() {
+        let mut report = slow();
+        let over = confirmed(&mut report, &BUDGETS, 3, |scenario, backend| {
+            let _ = scenario;
+            Ok(Duration::from_millis(if backend == "git" {
+                400
+            } else {
+                230
+            }))
+        })
+        .unwrap();
+        assert_eq!(over.len(), 1);
+        assert!(
+            over[0].contains("durable import is not slower than half of git"),
+            "{over:?}"
+        );
+    }
+
+    #[test]
+    fn only_the_budgets_that_were_over_are_measured_and_a_failing_measurement_is_an_error() {
+        let mut report = slow();
+        let seen = std::cell::RefCell::new(Vec::new());
+        confirmed(&mut report, &BUDGETS, 1, |scenario, backend| {
+            seen.borrow_mut().push((scenario, backend));
+            Ok(Duration::from_millis(100))
+        })
+        .unwrap();
+        assert_eq!(
+            *seen.borrow(),
+            [
+                (Scenario::Import, "graftwood-durable"),
+                (Scenario::Import, "git"),
+            ],
+            "the two cells of the one budget, and no others"
+        );
+        let mut report = slow();
+        let error = confirmed(&mut report, &BUDGETS, 1, |_, _| Err(Error::ZeroRuns)).unwrap_err();
+        assert!(matches!(error, Error::ZeroRuns));
+    }
+}
