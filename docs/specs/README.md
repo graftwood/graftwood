@@ -17,6 +17,7 @@
 | [Graftwood network security](graftwood-network-security.md) | Implemented |
 | [Graftwood scale hardening](graftwood-scale-hardening.md) | Implemented |
 | [Graftwood restore](graftwood-restore.md) | Implemented |
+| [Graftwood JSON output](graftwood-json-output.md) | Draft |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module
