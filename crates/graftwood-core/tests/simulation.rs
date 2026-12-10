@@ -84,3 +84,25 @@ fn writers_that_lose_a_durable_operation_ask_before_they_retry() {
         }
     }
 }
+
+#[test]
+fn a_landing_that_failed_is_looked_up_in_the_log_before_it_is_tried_again() {
+    // A lander alone on a ref, with a durable operation failing at each point in turn: some of
+    // those points fall inside a `Land`, and the harness must ask the log whether it took effect.
+    let mut asked = 0;
+    for mode in [FaultMode::BeforeWrite, FaultMode::AfterWrite] {
+        for fault_at in 1..=24 {
+            let config =
+                Config::new(vec![spec(WriterKind::Lander, "main")], 40).with_fault(fault_at, mode);
+            for seed in 0..4 {
+                let report = run(seed, &config)
+                    .unwrap_or_else(|violation| panic!("{mode:?} at {fault_at}: {violation}"));
+                asked += report.landing_asks;
+            }
+        }
+    }
+    assert!(
+        asked > 0,
+        "no run reached a failed landing, so invariant 4 was never exercised"
+    );
+}

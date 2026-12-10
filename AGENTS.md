@@ -49,7 +49,10 @@ crates/
 ├── graftwood-store/    # durable stores behind the engine's storage ports
 ├── graftwood-server/   # `graftwood-server`: the HTTP API over the engine
 ├── graftwood-daemon/   # `graftwood-daemon`: the per-machine tier in front of the server
-└── graftwood/          # `gw`, the CLI — published to crates.io as `graftwood`
+├── graftwood-cache/    # `graftwood-cache`: the regional, read-only object cache
+├── graftwood-tier/     # fetch-once, verify, and bound, shared by the daemon and the cache
+├── graftwood-listen/   # TCP and Unix-socket listeners and the peer-user check, shared by the tiers
+└── graftwood/          # `gw`, the CLI (crates.io name: `graftwood`)
 benchmarks/             # `graftwood-bench`: Graftwood vs git on synthetic repos
 apps/web/               # the web GUI: Next.js + shadcn/ui, talks to the server API
 docs/
@@ -59,9 +62,10 @@ docs/
 └── adr/                # immutable architecture decision records
 ```
 
-`graftwood-proto`, `graftwood-core`, and `graftwood` are published to
-crates.io by the release workflow; `graftwood-server`, `graftwood-daemon`, and
-the benchmarks are not (`publish = false`).
+`graftwood-proto`, `graftwood-core`, `graftwood-listen`, and `graftwood` are
+marked publishable, but the release workflow no longer publishes them (see
+Releases); `graftwood-store`, `graftwood-server`, `graftwood-daemon`, `graftwood-cache`,
+`graftwood-tier`, and the benchmarks are not (`publish = false`).
 
 ### The protocol and the engine
 

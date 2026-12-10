@@ -159,6 +159,8 @@ pub struct Report {
     pub conflicts: usize,
     /// Times the repository was reopened after an injected failure.
     pub restarts: usize,
+    /// Failed landings that were looked up in the log before they were tried again.
+    pub landing_asks: usize,
     /// Changesets in the log at the end.
     pub changesets: usize,
 }
