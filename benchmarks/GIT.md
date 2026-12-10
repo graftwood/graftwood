@@ -38,12 +38,19 @@ commit. The numbers say where the time goes:
   names the one before it, so changesets are created one at a time, and each is
   flushed before the server answers (the objects, then the metadata). That is two
   flushes at about 5 ms each here, and it is what a lone durable commit costs too
-  (21 ms in [the results table](README.md#results)). It grows linearly: a 100,000-commit
-  history would take about twenty minutes against a durable server on this
+  (21 ms in [the results table](README.md#results)). It grew linearly: a 100,000-commit
+  history would have taken about twenty minutes against a durable server on this
   laptop, where a flush is expensive. On Linux (below) a flush is cheap and the
-  same import costs about 1 to 2 ms a commit. The way to cut it where flushes
-  are slow is a server operation that creates a run of changesets as one group,
-  which would be a protocol change and is not in this phase.
+  same import costs about 1 to 2 ms a commit.
+
+  **That was the case until chain creation** ([spec](../docs/specs/graftwood-chain-creation.md)),
+  which sends a run of changesets, each the child of the one before, as one request and one
+  flush, and which `gw git import` uses for everything after the root, 100 at a time. Measured
+  on the same laptop (release build, 3 runs at 1,000 commits and 2 at 10,000), the durable
+  import fell from 11,179 ms to 422 ms at 1,000 commits (about 0.4 ms a commit) and from
+  117,615 ms to 8,141 ms at 10,000 (0.8 ms a commit); in memory, where there is no flush to
+  share, from 260 ms to 233 ms. The durable import is now about as fast per commit as the
+  in-memory one was. The Linux table below was measured before the change.
 
 ### Importing git history on Linux
 

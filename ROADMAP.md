@@ -139,6 +139,13 @@ This page tracks where things stand.
   `revert`; only `gw git` and `gw skill` refuse it, with `JsonUnsupported`. The text output is
   unchanged.
 
+- **Chain creation** ([spec](docs/specs/graftwood-chain-creation.md),
+  [plan](docs/plans/graftwood-chain-creation.md)): `CreateChain` (protocol 1.6) creates a run of
+  changesets, each the child of the one before, in one request and one durable flush, and `gw git
+  import` uses it. **Finding:** the durable import of 1,000 commits fell from 11.2 s to 0.42 s on
+  the laptop (14 times at 10,000 commits, 117.6 s to 8.1 s), and `Repository::group` had to become
+  re-entrant, since the server's own write group already surrounds every write.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
@@ -160,9 +167,6 @@ Follow-ups to the git phases, in no fixed order:
    Open questions: what to do when that changeset is not on the import ref's
    first-parent chain, and whether a repository can graft a git history onto a
    native one (import needs an empty repository today).
-2. **Group changeset creation** (a protocol change): a server operation that
-   creates a run of changesets as one group, the lever for the durable import
-   cost on machines where a flush is slow.
 
 The performance TODO below, which came first, is done. The other thing phase 4
 measured is that reopening 10,000 changesets takes about
