@@ -124,6 +124,13 @@ This page tracks where things stand.
   bytes for the largest commits, because nothing is compressed on the wire, while both follow the
   size of the change. Released as v0.2.4.
 
+- **Restore** ([spec](docs/specs/graftwood-restore.md),
+  [plan](docs/plans/graftwood-restore.md)): `gw restore PATH...` drops the local change to
+  named paths (a changed or deleted file is written back from its base, a file added locally
+  is removed), checking every path and fetching every blob before it writes anything. The
+  agent skill teaches it, and its `UpdateConflict` recovery is now four steps in place instead
+  of a fresh clone, performed by a test.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
@@ -131,11 +138,9 @@ This page tracks where things stand.
 Linux; and crates.io) is deliberately left for later. macOS signing and notarization stay open until the project has
 a Developer ID.
 
-Follow-ups the agent skill makes plain: **`gw restore PATH...`**, which drops or
-keeps one path's local change and would shorten the two commonest recoveries to a
-step each, and a **`--json` output mode**, so an agent need not read text. Each is a
-change to `gw` with its own spec amendment, and the skill is updated when either
-lands.
+Follow-up the agent skill makes plain: a **`--json` output mode**, so an agent need not
+read text. It is a change to `gw` with its own spec amendment, and the skill is updated when it
+lands. (`gw restore` was the other; `CommitConflict` still ends in a fresh clone.)
 
 Follow-ups to the git phases, in no fixed order:
 

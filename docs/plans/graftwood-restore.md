@@ -1,6 +1,6 @@
 # Plan: Restore
 
-- **Status:** In progress (phase 12)
+- **Status:** Done (phase 12)
 - **Specification:** [`../specs/graftwood-restore.md`](../specs/graftwood-restore.md)
 - **Builds on:** [`graftwood-agent-skill.md`](graftwood-agent-skill.md), whose recoveries
   this shortens, and [`graftwood-client-daemon.md`](graftwood-client-daemon.md), whose
@@ -73,7 +73,34 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 ## Completion checklist
 
-- [ ] 1. The command
-- [ ] 2. The CLI and the error
-- [ ] 3. The skill and its scenario
-- [ ] 4. Docs and indexes
+- [x] 1. The command
+- [x] 2. The CLI and the error
+- [x] 3. The skill and its scenario
+- [x] 4. Docs and indexes
+
+## What changed in the build
+
+The design held. Notes on what the build found:
+
+- **Base content needed no lookup,** as designed: the state's `FileState.blob` is the base blob
+  for every tracked file, so the command fetches blobs by id, and a file added locally is found
+  by the same observation `status` uses (`Found.added`). The observation runs on a copy of the
+  state, since it brings a state in line with the disk.
+- **A path is checked before anything is written, and so are the blobs:** a path that names
+  nothing, or the state directory, fails the whole call; with the server down the files and
+  `.gw/state` are byte for byte what they were.
+- **`NothingToRestore`** is a new client error, taught in the skill's table.
+- **The skill** has `gw restore` in `commands.md` and a restore recipe for `UpdateConflict` in
+  `recovery.md`; a scenario test performs it (conflict, set the edit aside, restore, update,
+  reapply, commit). `CommitConflict` still uses the fresh-clone recipe, since its ref has moved on.
+
+## Mutation checks
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| Only named paths change | the match by whole components replaced by a string prefix | `a_directory_restores_everything_under_it_and_nothing_outside` (it has a sibling, `src.txt`) |
+| A path naming nothing is refused before any write | the check disabled | `an_unchanged_file_prints_nothing_and_a_path_that_matches_nothing_writes_nothing` |
+| The state directory is refused | the check disabled | `the_state_directory_and_paths_that_leave_the_working_copy_are_refused` |
+
+The first run of the first mutation was invalid: the test it names had no sibling path, so a
+prefix match was not distinguishable from a component match; the test gained `src.txt`.

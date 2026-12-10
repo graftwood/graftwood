@@ -264,7 +264,7 @@ each builds on the one before.
     in the [scale hardening plan](../plans/graftwood-scale-hardening.md)).
     A bounded `ListRefs`, the rule that refs are independent, a seeded
     simulation of concurrent writers, and a measure of what a commit sends.
-12. **Restore** (a draft, specified in
+12. **Restore** (delivered, specified in
     [`graftwood-restore.md`](graftwood-restore.md) and planned in the
     [restore plan](../plans/graftwood-restore.md)). `gw restore PATH...`, which drops the
     local change to named paths so the common recoveries need no fresh clone.
