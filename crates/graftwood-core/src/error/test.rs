@@ -35,6 +35,9 @@ fn all() -> Vec<Error> {
             path: RepoPath::new("src/lib.rs").unwrap(),
         },
         Error::LimitExceeded { limit: 10_000 },
+        Error::InvalidArgument {
+            reason: "nope".to_owned(),
+        },
         Error::NotOnFirstParentLine { until: id(4) },
         Error::MergeConflict {
             paths: vec![
@@ -67,13 +70,14 @@ fn renders_human_readable_messages() {
         format!("path \"src/lib.rs\" not found in changeset {}", id(1))
     );
     assert_eq!(messages[8], "limit exceeded: at most 10000");
+    assert_eq!(messages[9], "invalid argument: nope");
     assert_eq!(
-        messages[9],
+        messages[10],
         format!("{} is not on the first-parent line being walked", id(4))
     );
-    assert_eq!(messages[10], "2 paths conflict: a.txt, b/c");
-    assert_eq!(messages[11], "storage failed during append: disk full");
-    assert_eq!(messages[12], "corrupt store: log gap before record 7");
+    assert_eq!(messages[11], "2 paths conflict: a.txt, b/c");
+    assert_eq!(messages[12], "storage failed during append: disk full");
+    assert_eq!(messages[13], "corrupt store: log gap before record 7");
     let one = Error::MergeConflict {
         paths: vec![RepoPath::new("a.txt").unwrap()],
     };
@@ -100,6 +104,7 @@ fn every_variant_has_a_stable_code() {
             "Malformed",
             "NotFound",
             "LimitExceeded",
+            "InvalidArgument",
             "NotOnFirstParentLine",
             "MergeConflict",
             "StorageError",

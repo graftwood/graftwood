@@ -21,13 +21,15 @@ mod derive;
 mod types;
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Bound;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use graftwood_proto::{
     Change, Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary, CreateChangeset, DiffPage,
-    DiffRequest, EntryKind, ListTreeRequest, LogPage, ObjectId, ObjectKind, RebaseResponse,
-    RefValue, RepoPath, RevertRequest, StatEntry, TreeEntry, TreePage, UpdateRef,
+    DiffRequest, EntryKind, ListRefs, ListTreeRequest, LogPage, ObjectId, ObjectKind,
+    RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, StatEntry, TreeEntry, TreePage,
+    UpdateRef,
 };
 
 use crate::derived::{DerivedStore, Generation, PathHistory, SkipList};
@@ -853,6 +855,83 @@ impl Repository {
             .get(name)
             .cloned()
             .ok_or_else(|| Error::NoSuchRef(name.to_owned()))
+    }
+
+    /// A page of refs in name order, optionally under `request.prefix`.
+    ///
+    /// `prefix` matches whole path segments: `release` lists `release` and
+    /// `release/1`, not `releases`. The page holds at most `request.limit` refs, and
+    /// never more than `max_page` (a larger limit is lowered, a missing one means
+    /// `max_page`); `next` names the last ref of a page that has more after it. A ref
+    /// created between two pages may or may not appear in the later one, and no name
+    /// is listed twice. Refs are versioned independently, so a listing is no snapshot
+    /// across them: a caller that needs two refs to agree names a changeset.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPath`] for an invalid `prefix`, and
+    /// [`Error::InvalidArgument`] for an `after` outside the prefix or a `limit` of
+    /// zero.
+    pub fn list_refs(&self, request: &ListRefs, max_page: u32) -> Result<RefPage> {
+        let prefix = request
+            .prefix
+            .as_deref()
+            .filter(|prefix| !prefix.is_empty());
+        if let Some(prefix) = prefix {
+            RepoPath::new(prefix)?;
+        }
+        let under = |name: &str| {
+            prefix.is_none_or(|prefix| {
+                name == prefix
+                    || name
+                        .strip_prefix(prefix)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+        };
+        if request.limit == Some(0) {
+            return Err(Error::InvalidArgument {
+                reason: "a limit of zero lists nothing".to_owned(),
+            });
+        }
+        if let Some(after) = request.after.as_deref().filter(|after| !under(after)) {
+            return Err(Error::InvalidArgument {
+                reason: format!("the cursor {after:?} is outside the prefix"),
+            });
+        }
+        let size = request.limit.unwrap_or(max_page).min(max_page).max(1) as usize;
+        // Names under `release` are `release` itself and then `release/...`: the
+        // children are contiguous, but `release-x` sorts between them, so the exact
+        // name is taken on its own and the children are a range.
+        let children = prefix.map(|prefix| format!("{prefix}/"));
+        let lower = match (&request.after, &children) {
+            (Some(after), _) => Bound::Excluded(after.clone()),
+            (None, Some(children)) => Bound::Included(children.clone()),
+            (None, None) => Bound::Unbounded,
+        };
+        let exact = prefix
+            .filter(|_| request.after.is_none())
+            .and_then(|prefix| self.refs.get(prefix));
+        let ranged = self
+            .refs
+            .range((lower, Bound::Unbounded))
+            .map(|(_, value)| value)
+            .take_while(|value| match &children {
+                Some(children) => value.name.starts_with(children.as_str()),
+                None => true,
+            });
+        let mut refs: Vec<RefValue> = exact
+            .into_iter()
+            .chain(ranged)
+            .take(size + 1)
+            .cloned()
+            .collect();
+        let next = if refs.len() > size {
+            refs.truncate(size);
+            refs.last().map(|last| last.name.clone())
+        } else {
+            None
+        };
+        Ok(RefPage::new(refs, next))
     }
 
     /// Moves a ref by compare-and-swap.

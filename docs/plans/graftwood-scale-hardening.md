@@ -192,7 +192,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 - [x] 1. Ref code read and findings recorded
 - [x] 2. Protocol 1.5
-- [ ] 3. Engine `list_refs`, both stores
+- [x] 3. Engine `list_refs`, both stores
 - [ ] 4. Route, `--max-ref-page`, client
 - [ ] 5. API spec states independent refs
 - [ ] 6. Simulation harness and its README

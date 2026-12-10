@@ -75,6 +75,13 @@ pub enum Error {
         /// The largest value the request may ask for.
         limit: u64,
     },
+    /// A request names something that cannot be what it asks for, such as a
+    /// page cursor outside the listing's prefix.
+    #[error("invalid argument: {reason}")]
+    InvalidArgument {
+        /// What is wrong with it.
+        reason: String,
+    },
     /// `Log`'s `until` is not on `from`'s first-parent line, so the walk
     /// would never reach it.
     #[error("{until} is not on the first-parent line being walked")]
@@ -136,6 +143,7 @@ impl Error {
             Self::CorruptObject { .. } => "CorruptObject",
             Self::Malformed { .. } => "Malformed",
             Self::LimitExceeded { .. } => "LimitExceeded",
+            Self::InvalidArgument { .. } => "InvalidArgument",
             Self::NotOnFirstParentLine { .. } => "NotOnFirstParentLine",
             Self::MergeConflict { .. } => "MergeConflict",
             Self::Storage { .. } => "StorageError",
