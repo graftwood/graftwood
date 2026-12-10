@@ -131,6 +131,12 @@ This page tracks where things stand.
   agent skill teaches it, and its `UpdateConflict` recovery is now four steps in place instead
   of a fresh clone, performed by a test.
 
+- **JSON output** ([spec](docs/specs/graftwood-json-output.md),
+  [plan](docs/plans/graftwood-json-output.md)): `gw --json` prints one JSON line for `status`,
+  `commit`, `update`, `clone`, `restore`, `log`, and `diff`, and on failure one JSON object on
+  standard error whose `code` is the name the skill teaches and which lists the conflicting paths.
+  Other commands refuse it with `JsonUnsupported`. The text output is unchanged.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
@@ -138,9 +144,9 @@ This page tracks where things stand.
 Linux; and crates.io) is deliberately left for later. macOS signing and notarization stay open until the project has
 a Developer ID.
 
-Follow-up the agent skill makes plain: a **`--json` output mode**, so an agent need not
-read text. It is a change to `gw` with its own spec amendment, and the skill is updated when it
-lands. (`gw restore` was the other; `CommitConflict` still ends in a fresh clone.)
+Follow-ups the agent skill makes plain: `CommitConflict` still ends in a fresh clone, since its ref
+has moved on without the working copy, and `--json` does not cover `remote`, `import`, `git`,
+`land`, `rebase`, or `revert` yet.
 
 Follow-ups to the git phases, in no fixed order:
 

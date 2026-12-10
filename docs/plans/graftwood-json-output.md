@@ -1,6 +1,6 @@
 # Plan: JSON output
 
-- **Status:** In progress (phase 13)
+- **Status:** Done (phase 13)
 - **Specification:** [`../specs/graftwood-json-output.md`](../specs/graftwood-json-output.md)
 - **Builds on:** [`graftwood-agent-skill.md`](graftwood-agent-skill.md), whose recoveries an agent
   reads by code, and [`graftwood-restore.md`](graftwood-restore.md).
@@ -62,7 +62,30 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 ## Completion checklist
 
-- [ ] 1. Error codes and the error object
-- [ ] 2. The seven commands
-- [ ] 3. The binary and the skill
-- [ ] 4. Docs and indexes
+- [x] 1. Error codes and the error object
+- [x] 2. The seven commands
+- [x] 3. The binary and the skill
+- [x] 4. Docs and indexes
+
+## What changed in the build
+
+The design held, with these notes:
+
+- **The printers branch on `--json` where they write,** as planned, so each command's work is done
+  once. `log` and `diff` still stream to the text writer and collect for JSON, since JSON is one
+  document.
+- **`Error::code()` and `Error::paths()` are public,** and `gw::error_json` renders the failure
+  object; `main` prints it when `--json` is set. `Error::JsonUnsupported` is new and taught in the
+  skill's table. The error table test now checks the new names.
+- **`Mark` became visible to the CLI** (`commands::Mark`) so status can name changes in words.
+- **A usage error is still clap's text,** as the spec says, since it happens before `gw` knows what
+  to print.
+
+## Mutation checks
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| A command without a JSON form refuses it | `import` accepted | `a_command_without_a_json_form_refuses_it_and_does_nothing` |
+| `paths` only where an error carries them | never added | `a_failure_prints_a_code_a_message_and_the_conflicting_paths` |
+| `status` prints JSON when asked | the branch disabled | `every_working_loop_command_prints_its_document` |
+| A failure prints the object on standard error | the branch disabled | `tests/json.rs` |
