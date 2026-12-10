@@ -736,3 +736,36 @@ fn the_tree_cache_is_emptied_when_it_is_full() {
     assert!(trees.cache.contains_key(&dir));
     trees.load(&mut reader, &dir).unwrap();
 }
+
+#[test]
+fn a_history_longer_than_a_chain_is_imported_in_several_requests_and_equals_gits() {
+    // 102 commits make a root plus 101 chained changesets: two chain requests, of 100 and 1.
+    let mut repo = Fixture::new("ingest-long");
+    for n in 0..102 {
+        repo.write("counter.txt", format!("{n}\n").as_bytes());
+        repo.commit(&format!("commit {n}"));
+        repo.tick();
+    }
+    let client = client();
+    let summary = import(&client, repo.dir(), None, REF, &Settings::default()).unwrap();
+    assert_eq!(summary.created, 102);
+    let listed = imported(&client, REF);
+    assert_eq!(listed.len(), 102);
+    // Snapshots at the root, across the first chain's end, and at the tip equal git's.
+    for index in [0, 1, 100, 101, 51] {
+        let (changeset, commit) = &listed[index];
+        assert_eq!(
+            snapshot(&client, *changeset),
+            git_snapshot(&repo, commit),
+            "commit {index}"
+        );
+    }
+    // The chain is one line of history: each changeset's only parent is the one before.
+    let ids: Vec<ObjectId> = listed.iter().map(|(id, _)| *id).collect();
+    for pair in ids.windows(2) {
+        let record = client.changeset(pair[1]).unwrap();
+        assert_eq!(record.changeset.parents, [pair[0]]);
+    }
+    let again = import(&client, repo.dir(), None, REF, &Settings::default()).unwrap();
+    assert_eq!(again.created, 0, "importing again creates nothing");
+}

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use graftwood_core::{Change, CreateChangeset, ObjectId};
+use graftwood_core::{ChainItem, Change};
 
 use crate::git::authors::AuthorMap;
 use crate::git::tree::Skip;
@@ -37,15 +37,14 @@ impl Planned {
         !self.changes.is_empty()
     }
 
-    /// The request that creates the changeset on top of `parents`, or `None`
-    /// when the commit changed no file this import carries: a changeset with
-    /// one parent and no changes is invalid, so there is nothing to create.
-    pub(crate) fn request(self, parents: Vec<ObjectId>) -> Option<CreateChangeset> {
+    /// This commit as one item of a chain, or `None` when it changed no file this import
+    /// carries.
+    pub(crate) fn into_item(self) -> Option<ChainItem> {
         if self.changes.is_empty() {
             return None;
         }
-        let mut request = CreateChangeset::new(parents, self.changes, self.author, self.message);
-        request.metadata = self.metadata;
-        Some(request)
+        let mut item = ChainItem::new(self.changes, self.author, self.message);
+        item.metadata = self.metadata;
+        Some(item)
     }
 }

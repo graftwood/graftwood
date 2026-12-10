@@ -1600,3 +1600,48 @@ fn a_chain_ends_one_group_on_each_store_where_singles_end_none() {
         "outside a group each write is durable on its own"
     );
 }
+
+#[test]
+fn a_group_inside_a_group_joins_it_and_a_panic_does_not_leave_it_open() {
+    use crate::MemoryMetadataStore;
+    use crate::MemoryObjectStore;
+    use crate::testing::{Faults, FaultyMetadataStore, FaultyObjectStore};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let faults = Faults::never();
+    let mut repo = Repository::open(
+        Box::new(FaultyObjectStore::new(
+            MemoryObjectStore::new(),
+            faults.clone(),
+        )),
+        Box::new(FaultyMetadataStore::new(
+            MemoryMetadataStore::new(),
+            faults.clone(),
+        )),
+        FixedClock(1),
+    )
+    .unwrap();
+    let ends = |faults: &Faults| {
+        faults
+            .trace()
+            .iter()
+            .filter(|op| op.ends_with("end_group"))
+            .count()
+    };
+    repo.group(|outer| outer.group(|inner| inner.put_blob(b"x").unwrap()).unwrap())
+        .unwrap();
+    assert_eq!(
+        ends(&faults),
+        2,
+        "one end_group on each store, not two each"
+    );
+
+    let crashed = catch_unwind(AssertUnwindSafe(|| {
+        let _ = repo.group(|_| panic!("work panicked"));
+    }));
+    assert!(crashed.is_err());
+    // The next group is a real group again: it begins and ends its own.
+    let before = ends(&faults);
+    repo.group(|inner| inner.put_blob(b"y").unwrap()).unwrap();
+    assert_eq!(ends(&faults), before + 2);
+}

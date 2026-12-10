@@ -273,22 +273,21 @@ fn a_commit_with_nothing_to_carry_creates_no_changeset() {
     };
     let got = planned(only_skips, &Options::default());
     assert_eq!(got.skips.len(), 1);
-    assert!(got.request(vec![id_of("p")]).is_none());
+    assert!(got.into_item().is_none());
 }
 
 #[test]
-fn a_planned_commit_becomes_a_request_on_top_of_its_parents() {
+fn a_planned_commit_becomes_an_item_of_a_chain() {
     let diff = Diff {
         entries: vec![upsert("a", "b1")],
         skips: vec![],
     };
     let got = planned(diff, &Options::default());
-    let request = got.request(vec![id_of("p")]).unwrap();
-    assert_eq!(request.parents, vec![id_of("p")]);
-    assert_eq!(request.author, "Ada <ada@x>");
-    assert_eq!(request.message, "subject\n\nbody\n");
-    assert_eq!(request.metadata["git.commit"], ID);
-    assert_eq!(request.changes.len(), 1);
+    let item = got.into_item().unwrap();
+    assert_eq!(item.author, "Ada <ada@x>");
+    assert_eq!(item.message, "subject\n\nbody\n");
+    assert_eq!(item.metadata["git.commit"], ID);
+    assert_eq!(item.changes.len(), 1);
 }
 
 #[test]

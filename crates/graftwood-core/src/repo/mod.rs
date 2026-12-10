@@ -88,6 +88,8 @@ pub struct Repository {
     metadata: Box<dyn MetadataStore>,
     /// Why the repository stopped accepting writes, if a durable step failed.
     failed: Option<String>,
+    /// Whether a write group is open, so one started inside it joins it.
+    in_group: bool,
     log: Vec<LogEntry>,
     index: HashMap<ObjectId, usize>,
     refs: BTreeMap<String, RefValue>,
@@ -129,6 +131,7 @@ impl Repository {
             objects,
             metadata,
             failed: None,
+            in_group: false,
             log: Vec::new(),
             index: HashMap::new(),
             refs: BTreeMap::new(),
@@ -232,8 +235,22 @@ impl Repository {
     ///
     /// Returns [`Error::Storage`] when a group cannot be started or its flush
     /// fails, or when an earlier storage failure has made the repository
-    /// read-only. In every case none of `work`'s writes may be acknowledged.
+    /// read-only. In every case none of `work`'s writes may be acknowledged. A group started
+    /// while one is open joins it and returns `work`'s result without a flush of its own.
     pub fn group<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> Result<R> {
+        // A group inside a group joins it: the outer one flushes once for both. This is what
+        // lets an operation that groups its own writes, such as `create_chain`, run inside the
+        // server's write group.
+        if self.in_group {
+            return Ok(work(self));
+        }
+        self.in_group = true;
+        let result = self.run_group(work);
+        self.in_group = false;
+        result
+    }
+
+    fn run_group<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> Result<R> {
         self.check_writable()?;
         let begun = self.objects.begin_group();
         self.guard(begun)?;
@@ -243,6 +260,9 @@ impl Repository {
             Ok(output) => output,
             Err(panic) => {
                 self.abandon_group();
+                // The unwind skips `group`'s own reset, and a group left marked open would
+                // make every later group a no-op.
+                self.in_group = false;
                 resume_unwind(panic)
             }
         };
