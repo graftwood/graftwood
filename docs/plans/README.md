@@ -60,3 +60,5 @@ into the plan.
   in one request and one flush, and `gw git import` using it.
 - [`graftwood-git-continue.md`](graftwood-git-continue.md) — `gw git import` continuing from an
   export, so a team can export, push, take git commits, and import them.
+- [`graftwood-distribution.md`](graftwood-distribution.md) — a Homebrew formula and an Arch
+  `PKGBUILD` rendered from a release's checksums, and how to publish them.
