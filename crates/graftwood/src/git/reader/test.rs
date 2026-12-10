@@ -313,6 +313,19 @@ fn a_note_is_read_when_present_and_none_when_absent() {
 }
 
 #[test]
+fn the_annotated_commits_are_listed_in_one_call_and_none_without_the_reference() {
+    let (repo, ids) = history();
+    let reader = Reader::open(repo.dir()).unwrap();
+    assert!(reader.annotated("refs/notes/graftwood").unwrap().is_empty());
+    repo.git(&["notes", "--ref=graftwood", "add", "-m", "one", &ids[0]]);
+    repo.git(&["notes", "--ref=graftwood", "add", "-m", "three", &ids[2]]);
+    let listed = reader.annotated("refs/notes/graftwood").unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.contains(&ids[0]) && listed.contains(&ids[2]));
+    assert!(!listed.contains(&ids[1]));
+}
+
+#[test]
 fn a_note_for_something_that_is_not_an_object_is_a_git_failed_error() {
     let (repo, _) = history();
     let reader = Reader::open(repo.dir()).unwrap();

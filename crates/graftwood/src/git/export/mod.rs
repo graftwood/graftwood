@@ -18,7 +18,7 @@
 //! ancestor of the result, so a branch someone else committed to is never
 //! rewritten.
 
-mod notes;
+pub(crate) mod notes;
 mod plan;
 mod resume;
 mod types;

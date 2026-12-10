@@ -769,3 +769,149 @@ fn a_history_longer_than_a_chain_is_imported_in_several_requests_and_equals_gits
     let again = import(&client, repo.dir(), None, REF, &Settings::default()).unwrap();
     assert_eq!(again.created, 0, "importing again creates nothing");
 }
+
+/// A native changeset on `parent` that adds `path`, as `gw commit` would make it.
+fn native(client: &ServerClient, parent: Option<ObjectId>, path: &str, text: &str) -> ObjectId {
+    let bytes = text.as_bytes();
+    let blob = object_id(ObjectKind::Blob, bytes);
+    let mut frames = FrameWriter::new();
+    frames.push(blob, bytes);
+    client.upload_blobs(&frames.finish()).unwrap();
+    let change = Change::Upsert {
+        path: graftwood_core::RepoPath::new(path).unwrap(),
+        kind: EntryKind::File,
+        blob,
+    };
+    client
+        .create_changeset(&CreateChangeset::new(
+            parent.into_iter().collect(),
+            vec![change],
+            "native",
+            format!("native {path}"),
+        ))
+        .unwrap()
+        .id
+}
+
+fn export_settings(ref_name: &str) -> crate::git::ExportSettings {
+    crate::git::ExportSettings {
+        ref_name: ref_name.to_owned(),
+        branch: "graftwood/main".to_owned(),
+        options: crate::git::ExportOptions {
+            domain: "graftwood.invalid".to_owned(),
+            prefix: None,
+        },
+        strict: false,
+        verify: false,
+        dry_run: false,
+        window: crate::git::DEFAULT_WINDOW,
+    }
+}
+
+#[test]
+fn a_native_history_exported_and_then_committed_to_in_git_is_imported_on_from_the_export() {
+    let client = client();
+    let first = native(&client, None, "a.txt", "a\n");
+    let second = native(&client, Some(first), "b.txt", "b\n");
+    let tip = native(&client, Some(second), "c.txt", "c\n");
+    client
+        .update_ref("native", UpdateRef::new(None, tip))
+        .unwrap();
+
+    // Export it, then a team commits on the exported branch.
+    let mut repo = Fixture::new("ingest-continue");
+    crate::git::export(&client, repo.dir(), &export_settings("native")).unwrap();
+    repo.checkout("graftwood/main");
+    repo.write("d.txt", b"d from git\n");
+    repo.commit("d from git");
+    repo.tick();
+    repo.write("a.txt", b"a edited in git\n");
+    repo.commit("edit a in git");
+
+    // The ref's tip is native, so this would have been `NotAnImportRef`; the export's note
+    // names it, so the import continues after the exported commit.
+    let summary = import(
+        &client,
+        repo.dir(),
+        Some("graftwood/main"),
+        "native",
+        &Settings::default(),
+    )
+    .unwrap();
+    assert_eq!(summary.created, 2);
+    let now = client.get_ref("native").unwrap().target;
+    let newest = client.changeset(now).unwrap();
+    assert!(newest.changeset.metadata.contains_key("git.commit"));
+    let earlier = client.changeset(newest.changeset.parents[0]).unwrap();
+    assert_eq!(
+        earlier.changeset.parents,
+        [tip],
+        "the first import is the child of the native tip"
+    );
+    assert_eq!(
+        snapshot(&client, now).get("a.txt").unwrap().1,
+        b"a edited in git\n"
+    );
+    assert_eq!(
+        snapshot(&client, now).get("c.txt").unwrap().1,
+        b"c\n",
+        "native files are kept"
+    );
+    assert_eq!(
+        snapshot(&client, now).get("d.txt").unwrap().1,
+        b"d from git\n"
+    );
+
+    let again = import(
+        &client,
+        repo.dir(),
+        Some("graftwood/main"),
+        "native",
+        &Settings::default(),
+    )
+    .unwrap();
+    assert_eq!(again.created, 0, "importing again creates nothing");
+}
+
+#[test]
+fn a_ref_that_moved_on_after_the_export_or_was_never_exported_is_still_refused() {
+    let client = client();
+    let first = native(&client, None, "a.txt", "a\n");
+    let tip = native(&client, Some(first), "b.txt", "b\n");
+    client
+        .update_ref("native", UpdateRef::new(None, tip))
+        .unwrap();
+    let mut repo = Fixture::new("ingest-refused");
+    crate::git::export(&client, repo.dir(), &export_settings("native")).unwrap();
+    repo.checkout("graftwood/main");
+    repo.write("d.txt", b"d\n");
+    repo.commit("d from git");
+
+    // Native work lands after the export: the tip is no longer the exported one.
+    let moved = native(&client, Some(tip), "late.txt", "late\n");
+    client
+        .update_ref("native", UpdateRef::new(Some(tip), moved))
+        .unwrap();
+    let error = import(
+        &client,
+        repo.dir(),
+        Some("graftwood/main"),
+        "native",
+        &Settings::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(error, Error::NotAnImportRef { .. }), "{error}");
+    assert_eq!(
+        client.get_ref("native").unwrap().target,
+        moved,
+        "nothing was written"
+    );
+
+    // A repository with no notes at all.
+    let plain = Fixture::new("ingest-no-notes");
+    plain.write("x", b"x\n");
+    let mut plain = plain;
+    plain.commit("x");
+    let error = import(&client, plain.dir(), None, "native", &Settings::default()).unwrap_err();
+    assert!(matches!(error, Error::NotAnImportRef { .. }), "{error}");
+}
