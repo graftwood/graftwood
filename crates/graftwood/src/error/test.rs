@@ -102,6 +102,12 @@ fn every_error() -> Vec<(Error, &'static str)> {
             },
             "Io",
         ),
+    ]
+}
+
+fn more_errors() -> Vec<(Error, &'static str)> {
+    let id = ObjectId::from_bytes([1; 32]);
+    vec![
         (Error::NonUtf8Path(p("f")), "NonUtf8Path"),
         (
             Error::UnsafePath {
@@ -204,14 +210,14 @@ fn every_error() -> Vec<(Error, &'static str)> {
 
 #[test]
 fn every_error_has_the_code_its_variant_is_named_for() {
-    for (error, code) in every_error() {
+    for (error, code) in every_error().into_iter().chain(more_errors()) {
         assert_eq!(error.code(), code, "{error}");
     }
 }
 
 #[test]
 fn only_conflicts_carry_paths() {
-    for (error, code) in every_error() {
+    for (error, code) in every_error().into_iter().chain(more_errors()) {
         let expected = match code {
             "MergeConflict" | "UpdateConflict" | "CommitConflict" => 1,
             "PathCollision" => 2,
