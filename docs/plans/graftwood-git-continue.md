@@ -1,6 +1,6 @@
 # Plan: Importing on from an export
 
-- **Status:** In progress (phase 16)
+- **Status:** Done (phase 16)
 - **Specification:** the ingestion spec's
   [Continuing from an export](../specs/graftwood-git-ingestion.md#continuing-from-an-export)
 - **Builds on:** [`graftwood-git-ingestion.md`](graftwood-git-ingestion.md) and
@@ -64,7 +64,32 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 ## Completion checklist
 
-- [ ] 1. The lookup
-- [ ] 2. Resume
-- [ ] 3. End to end and the skill
-- [ ] 4. Docs and indexes
+- [x] 1. The lookup
+- [x] 2. Resume
+- [x] 3. End to end and the skill
+- [x] 4. Docs and indexes
+
+## What changed in the build
+
+- **No new error and no change to the pending logic.** The lookup only supplies the commit the
+  tip was exported as, in place of a `git.commit` the tip does not have; everything after it (the
+  pending list, the check that the next commit's first parent is the recorded one, the diff base,
+  the parent of the first new changeset) is the existing code.
+- **`mod notes` became `pub(crate)`** in the export module so import can parse its notes, and
+  `Reader::annotated` reads the notes reference's list once.
+- **The first-parent line is searched newest first,** and only annotated commits cost a `git notes
+  show`. A note naming an older changeset does not match, which is what keeps a ref that moved on
+  after the export refused.
+- **Tests that found nothing wrong:** the end-to-end (native history, export, git commits, import)
+  and the refusals passed on the first run.
+
+## Mutation checks
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| Only a commit whose note names the tip matches | any annotated commit accepted | `a_ref_that_moved_on_after_the_export_or_was_never_exported_is_still_refused` |
+| Only the commits after the exported one are pending | everything pending | `a_native_history_exported_and_then_committed_to_in_git_is_imported_on_from_the_export` |
+
+Removing the early return for an empty notes list changes nothing a test can see: the loop then
+skips every commit and finds none. It saves reading the first-parent line, and is an equivalent
+mutant, not a guard.
