@@ -13,9 +13,8 @@ no option to skip verification; a plain `http://` URL to another machine is refu
 
 ## Machine-readable output
 
-`gw --json COMMAND` prints one line of JSON instead of text, for `status`, `commit`, `update`,
-`clone`, `restore`, `log`, and `diff`; any other command fails with `JsonUnsupported` and does
-nothing. Use it when you need an id, a count, or the conflicting paths without parsing prose.
+`gw --json COMMAND` prints one line of JSON instead of text, for every command except `gw git`
+and `gw skill`, which fail with `JsonUnsupported` and do nothing. Use it when you need an id, a count, or the conflicting paths without parsing prose.
 
 | Command | Document |
 | --- | --- |
@@ -26,6 +25,14 @@ nothing. Use it when you need an id, a count, or the conflicting paths without p
 | `restore` | `{"paths":[{"path":"a.txt","action":"restored"}]}`; `action` is `restored` or `removed` |
 | `log` | `{"changesets":[{"id":"<id>","lsn":7,"author":"a","message":"…","created_at":1}]}`, newest first |
 | `diff` | `{"changes":[{"path":"a.txt","change":"upsert"}]}`; `change` is `upsert` or `delete` |
+| `version` | `{"version":"0.2.4","protocol":[1,5]}` |
+| `server-info`, `remote check` | `{"server":"<url>","server_version":"0.2.4","protocol":[1,5]}` |
+| `import` | `{"changeset":"<id>","files":12,"ref":"main"}` |
+| `remote` | `{"remote":"<url>","source":"working_copy"}`; `remote` is `null` and `source` is `default` when none is set |
+| `remote set` | `{"remote":"<url>","path":"<config file>"}` |
+| `land` | `{"landed":"<id>","ref":"main","version":3,"moved":true}` |
+| `rebase` | `{"id":"<id>"}` |
+| `revert` | `{"reverted":"<id>","landed":"<id>","ref":"main","moved":true}`; `landed` is `null` and `moved` false when the ref already undoes it |
 
 A failure exits `1`, prints nothing on standard output, and prints one line on standard error:
 `{"error":{"code":"UpdateConflict","message":"…","paths":["README.md"]}}`. `code` is the name

@@ -384,37 +384,14 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
         return Err(Error::JsonUnsupported { command });
     }
     match &cli.command {
-        Command::Version => {
-            let (major, minor) = PROTOCOL_VERSION;
-            writeln!(
-                out,
-                "gw {} (protocol {major}.{minor})",
-                env!("CARGO_PKG_VERSION")
-            )
-            .map_err(Error::Output)
-        }
-        Command::ServerInfo => {
-            let info = cli.client(&cli.server()).info()?;
-            let (major, minor) = info.protocol_version;
-            writeln!(
-                out,
-                "{}: graftwood-server {} (protocol {major}.{minor})",
-                cli.server(),
-                info.server_version
-            )
-            .map_err(Error::Output)
-        }
+        Command::Version => print_version(cli, out),
+        Command::ServerInfo => print_server_info(cli, out),
         Command::Import {
             dir,
             ref_name,
             message,
             author,
-        } => {
-            let client = cli.client(&cli.server());
-            let (info, files) = commands::import(&client, dir, ref_name, author, message)?;
-            writeln!(out, "imported {files} files as {} on {ref_name}", info.id)
-                .map_err(Error::Output)
-        }
+        } => print_import(cli, dir, ref_name, author, message, out),
         Command::Remote { command } => print_remote(cli, command.as_ref(), out),
         Command::Git { command } => print_git(cli, command, out),
         Command::Skill { command } => print_skill(command, out),
@@ -445,15 +422,17 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
         Command::Diff { from, to, path } => {
             print_diff(&cli.client(&cli.server()), from, to, path, cli.json, out)
         }
-        Command::Rebase { changeset, onto } => {
-            let client = cli.client(&cli.server());
-            let id = commands::rebase(&client, changeset, onto)?;
-            writeln!(out, "{id}").map_err(Error::Output)
-        }
+        Command::Rebase { changeset, onto } => print_rebase(cli, changeset, onto, out),
         Command::Land {
             changeset,
             ref_name,
-        } => print_land(&cli.client(&cli.server()), changeset, ref_name, out),
+        } => print_land(
+            &cli.client(&cli.server()),
+            changeset,
+            ref_name,
+            cli.json,
+            out,
+        ),
         Command::Revert {
             changeset,
             ref_name,
@@ -462,7 +441,7 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
         } => {
             let client = cli.client(&cli.server());
             let message = message.as_deref();
-            print_revert(&client, changeset, ref_name, author, message, out)
+            print_revert(&client, changeset, ref_name, author, message, cli.json, out)
         }
     }
 }
@@ -476,16 +455,16 @@ fn json_unsupported(command: &Command) -> Option<&'static str> {
         | Command::Clone { .. }
         | Command::Restore { .. }
         | Command::Log { .. }
-        | Command::Diff { .. } => return None,
-        Command::Version => "version",
-        Command::ServerInfo => "server-info",
-        Command::Remote { .. } => "remote",
-        Command::Import { .. } => "import",
+        | Command::Diff { .. }
+        | Command::Version
+        | Command::ServerInfo
+        | Command::Remote { .. }
+        | Command::Import { .. }
+        | Command::Rebase { .. }
+        | Command::Land { .. }
+        | Command::Revert { .. } => return None,
         Command::Git { .. } => "git",
         Command::Skill { .. } => "skill",
-        Command::Rebase { .. } => "rebase",
-        Command::Land { .. } => "land",
-        Command::Revert { .. } => "revert",
     })
 }
 
@@ -504,6 +483,53 @@ pub fn error_json(error: &Error) -> String {
         body["paths"] = serde_json::json!(paths);
     }
     serde_json::json!({ "error": body }).to_string()
+}
+
+/// `gw version`: this client's version and the protocol it speaks.
+fn print_version(cli: &Cli, out: &mut impl Write) -> Result<()> {
+    let (major, minor) = PROTOCOL_VERSION;
+    if cli.json {
+        return emit(
+            out,
+            &serde_json::json!({ "version": env!("CARGO_PKG_VERSION"), "protocol": [major, minor] }),
+        );
+    }
+    writeln!(
+        out,
+        "gw {} (protocol {major}.{minor})",
+        env!("CARGO_PKG_VERSION")
+    )
+    .map_err(Error::Output)
+}
+
+/// `gw import`: how many files became the ref's first changeset.
+fn print_import(
+    cli: &Cli,
+    dir: &Path,
+    ref_name: &str,
+    author: &str,
+    message: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let client = cli.client(&cli.server());
+    let (info, files) = commands::import(&client, dir, ref_name, author, message)?;
+    if cli.json {
+        return emit(
+            out,
+            &serde_json::json!({ "changeset": info.id.to_string(), "files": files, "ref": ref_name }),
+        );
+    }
+    writeln!(out, "imported {files} files as {} on {ref_name}", info.id).map_err(Error::Output)
+}
+
+/// `gw rebase`: the id of the rebased changeset.
+fn print_rebase(cli: &Cli, changeset: &str, onto: &str, out: &mut impl Write) -> Result<()> {
+    let client = cli.client(&cli.server());
+    let id = commands::rebase(&client, changeset, onto)?;
+    if cli.json {
+        return emit(out, &serde_json::json!({ "id": id.to_string() }));
+    }
+    writeln!(out, "{id}").map_err(Error::Output)
 }
 
 /// `gw commit`: what was recorded and where it landed.
@@ -674,9 +700,21 @@ fn print_land(
     client: &ServerClient,
     changeset: &str,
     ref_name: &str,
+    json: bool,
     out: &mut impl Write,
 ) -> Result<()> {
     let landed = commands::land(client, changeset, ref_name)?;
+    if json {
+        return emit(
+            out,
+            &serde_json::json!({
+                "landed": landed.landed.to_string(),
+                "ref": ref_name,
+                "version": landed.ref_version,
+                "moved": landed.moved,
+            }),
+        );
+    }
     if landed.moved {
         writeln!(
             out,
@@ -696,9 +734,26 @@ fn print_revert(
     ref_name: &str,
     author: &str,
     message: Option<&str>,
+    json: bool,
     out: &mut impl Write,
 ) -> Result<()> {
-    if let Some((id, landed)) = commands::revert(client, changeset, ref_name, author, message)? {
+    let outcome = commands::revert(client, changeset, ref_name, author, message)?;
+    if json {
+        let (reverted, landed) = match &outcome {
+            Some((id, landed)) => (*id, Some(landed.landed.to_string())),
+            None => (commands::resolve(client, changeset)?, None),
+        };
+        return emit(
+            out,
+            &serde_json::json!({
+                "reverted": reverted.to_string(),
+                "landed": landed,
+                "ref": ref_name,
+                "moved": landed.is_some(),
+            }),
+        );
+    }
+    if let Some((id, landed)) = outcome {
         writeln!(out, "reverted {id} as {} on {ref_name}", landed.landed)
     } else {
         let id = commands::resolve(client, changeset)?;
@@ -780,6 +835,16 @@ fn print_remote(cli: &Cli, command: Option<&RemoteCommand>, out: &mut impl Write
         None => {
             let (url, source) =
                 crate::remote::resolve(cli.server.as_deref(), Some(here), DEFAULT_SERVER);
+            if cli.json {
+                let (shown, name) = match source {
+                    crate::remote::Source::Flag => (Some(url), "flag"),
+                    crate::remote::Source::WorkingCopy => (Some(url), "working_copy"),
+                    crate::remote::Source::State => (Some(url), "state"),
+                    crate::remote::Source::User => (Some(url), "user"),
+                    crate::remote::Source::Default => (None, "default"),
+                };
+                return emit(out, &serde_json::json!({ "remote": shown, "source": name }));
+            }
             match source {
                 crate::remote::Source::Default => {
                     writeln!(out, "no remote is set (the default is {url})")
@@ -797,19 +862,39 @@ fn print_remote(cli: &Cli, command: Option<&RemoteCommand>, out: &mut impl Write
                 crate::remote::working_copy_config(here)
             };
             crate::remote::write(&path, url)?;
+            if cli.json {
+                return emit(
+                    out,
+                    &serde_json::json!({ "remote": url, "path": path.display().to_string() }),
+                );
+            }
             writeln!(out, "remote set to {url} in {}", path.display())
         }
-        Some(RemoteCommand::Check) => {
-            let server = cli.server();
-            let info = cli.client(&server).info()?;
-            let (major, minor) = info.protocol_version;
-            writeln!(
-                out,
-                "{server}: graftwood-server {} (protocol {major}.{minor})",
-                info.server_version
-            )
-        }
+        Some(RemoteCommand::Check) => return print_server_info(cli, out),
     }
+    .map_err(Error::Output)
+}
+
+/// `gw server-info` and `gw remote check`: the server's version and protocol.
+fn print_server_info(cli: &Cli, out: &mut impl Write) -> Result<()> {
+    let server = cli.server();
+    let info = cli.client(&server).info()?;
+    let (major, minor) = info.protocol_version;
+    if cli.json {
+        return emit(
+            out,
+            &serde_json::json!({
+                "server": server,
+                "server_version": info.server_version,
+                "protocol": [major, minor],
+            }),
+        );
+    }
+    writeln!(
+        out,
+        "{server}: graftwood-server {} (protocol {major}.{minor})",
+        info.server_version
+    )
     .map_err(Error::Output)
 }
 

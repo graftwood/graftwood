@@ -867,20 +867,11 @@ fn a_failure_prints_a_code_a_message_and_the_conflicting_paths() {
 
 #[test]
 fn a_command_without_a_json_form_refuses_it_and_does_nothing() {
-    let base = real_server();
     let source = scratch("json-unsupported");
-    std::fs::write(source.join("a.txt"), b"a\n").unwrap();
     for args in [
-        vec![
-            "--server",
-            base.as_str(),
-            "import",
-            source.to_str().unwrap(),
-        ],
-        vec!["version"],
-        vec!["remote"],
         vec!["skill", "print"],
-        vec!["land", "x"],
+        vec!["skill", "install", "--dir", source.to_str().unwrap()],
+        vec!["git", "import", source.to_str().unwrap()],
     ] {
         let (error, object) = json_error(&args);
         assert!(
@@ -889,9 +880,74 @@ fn a_command_without_a_json_form_refuses_it_and_does_nothing() {
         );
         assert_eq!(object["code"], "JsonUnsupported");
     }
-    assert!(!source.join(".gw").exists(), "the import did not run");
+    assert!(
+        std::fs::read_dir(&source).unwrap().next().is_none(),
+        "skill install did not run"
+    );
 }
 
+#[test]
+fn the_remaining_commands_print_their_documents() {
+    let base = real_server();
+    let dir = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+    let version = json(&["version"]);
+    assert_eq!(version["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        version["protocol"],
+        serde_json::json!([PROTOCOL_VERSION.0, PROTOCOL_VERSION.1])
+    );
+    let info = json(&["--server", &base, "server-info"]);
+    assert_eq!(info["server"], base.as_str());
+    assert_eq!(info["protocol"], version["protocol"]);
+
+    let source = scratch("json-rest-source");
+    std::fs::write(source.join("a.txt"), b"a\n").unwrap();
+    let imported = json(&["--server", &base, "import", &dir(&source)]);
+    assert_eq!(
+        (imported["files"].as_u64(), imported["ref"].as_str()),
+        (Some(1), Some("main"))
+    );
+
+    // `remote` with a flag, and checked; the working copy's and `set` are in `tests/json.rs`,
+    // which can run in a directory of its own.
+    let flagged = json(&["--server", &base, "remote"]);
+    assert_eq!(
+        flagged,
+        serde_json::json!({ "remote": base, "source": "flag" })
+    );
+    let checked = json(&["--server", &base, "remote", "check"]);
+    assert_eq!(checked["server"], base.as_str());
+
+    // `land`, `rebase`, and `revert` over a side changeset.
+    let other = real_server();
+    let client = ServerClient::new(other.clone());
+    let h = history(&client);
+    let mine = crate::test_support::branch(&client, h.merge, "mine.txt", b"mine");
+    let theirs = crate::test_support::branch(&client, h.merge, "theirs.txt", b"theirs");
+    let landed = json(&["--server", &other, "land", &theirs.to_string()]);
+    assert_eq!(landed["ref"], "main");
+    assert_eq!(landed["landed"], theirs.to_string());
+    assert_eq!(landed["moved"], true);
+    assert!(landed["version"].as_u64().is_some());
+    let rebased = json(&[
+        "--server",
+        &other,
+        "rebase",
+        &mine.to_string(),
+        &theirs.to_string(),
+    ]);
+    assert_eq!(rebased["id"].as_str().unwrap().len(), 64);
+    assert_ne!(rebased["id"], mine.to_string());
+    let reverted = json(&["--server", &other, "revert", &theirs.to_string()]);
+    assert_eq!(reverted["reverted"], theirs.to_string());
+    assert_eq!(reverted["moved"], true);
+    assert!(reverted["landed"].is_string());
+    let again = json(&["--server", &other, "revert", &theirs.to_string()]);
+    assert_eq!(
+        (again["moved"].as_bool(), again["landed"].is_null()),
+        (Some(false), true)
+    );
+}
 #[test]
 fn every_error_has_a_code_and_only_conflicts_have_paths() {
     use graftwood_core::RepoPath;

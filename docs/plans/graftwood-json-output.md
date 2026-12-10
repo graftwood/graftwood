@@ -99,3 +99,22 @@ The design held, with these notes:
 | `paths` only where an error carries them | never added | `a_failure_prints_a_code_a_message_and_the_conflicting_paths` |
 | `status` prints JSON when asked | the branch disabled | `every_working_loop_command_prints_its_document` |
 | A failure prints the object on standard error | the branch disabled | `tests/json.rs` |
+
+## What changed in the build: the amendment (phase 14)
+
+- The amendment's commands branch on `--json` where they write, as the first seven do;
+  `server-info` and `remote check` share one `print_server_info`, so they cannot differ.
+- `json_unsupported` is now `git` and `skill` only; the skill's table and its `JsonUnsupported` row say so.
+- `remote`'s working-copy source and `remote set` are tested in `tests/json.rs`, which runs the
+  binary in a directory of its own: the unit tests share one process, and a test that changed its
+  working directory would race the others.
+- The first attempt at the `land`/`rebase`/`revert` test used `history()` on a server that already
+  held a root, which the server refuses (a repository has one root); it now uses a server of its own.
+
+### Amendment mutation checks
+
+| Guard | Mutation | Caught by |
+| --- | --- | --- |
+| `git` and `skill` still refuse `--json` | `skill` accepted | `a_command_without_a_json_form_refuses_it_and_does_nothing` |
+| `revert` says when the ref already undoes the change | `moved` always true | `the_remaining_commands_print_their_documents` |
+| `remote` names its source | `source` always `default` | `remote_prints_where_gw_would_look_and_set_says_where_it_wrote` |

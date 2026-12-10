@@ -102,9 +102,55 @@ fn a_failure_exits_nonzero_with_one_json_object_on_standard_error_and_nothing_on
 #[test]
 fn a_command_that_has_no_json_form_says_so_in_json_and_does_nothing() {
     let dir = scratch("unsupported");
-    let output = gw(&dir, &["--json", "version"]);
+    let output = gw(&dir, &["--json", "skill", "print"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), "");
     let value: serde_json::Value = serde_json::from_str(&stderr(&output)).unwrap();
     assert_eq!(value["error"]["code"], "JsonUnsupported");
+}
+
+#[test]
+fn remote_prints_where_gw_would_look_and_set_says_where_it_wrote() {
+    let base = server();
+    let dir = scratch("remote");
+    let value = |args: &[&str]| -> serde_json::Value {
+        let output = gw(&dir, args);
+        assert!(output.status.success(), "{}", stderr(&output));
+        serde_json::from_str(&stdout(&output)).unwrap()
+    };
+    assert_eq!(
+        value(&["--json", "remote"]),
+        serde_json::json!({ "remote": null, "source": "default" })
+    );
+    fs::write(dir.join("a.txt"), "a").unwrap();
+    assert!(
+        gw(&dir, &["--server", &base, "import", "."])
+            .status
+            .success()
+    );
+    let copy = scratch("remote-copy").join("copy");
+    assert!(
+        gw(&dir, &["--server", &base, "clone", copy.to_str().unwrap()])
+            .status
+            .success()
+    );
+    assert_eq!(
+        value(&["--json", "--server", &base, "remote"]),
+        serde_json::json!({ "remote": base, "source": "flag" })
+    );
+    let in_copy = gw(&copy, &["--json", "remote"]);
+    let shown: serde_json::Value = serde_json::from_str(&stdout(&in_copy)).unwrap();
+    assert_eq!(
+        shown,
+        serde_json::json!({ "remote": base, "source": "working_copy" })
+    );
+    let set = value(&[
+        "--json",
+        "remote",
+        "set",
+        "--user",
+        "https://graftwood.example",
+    ]);
+    assert_eq!(set["remote"], "https://graftwood.example");
+    assert!(set["path"].as_str().unwrap().ends_with("graftwood/config"));
 }
