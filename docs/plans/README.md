@@ -56,3 +56,5 @@ into the plan.
   change to named paths, and the shorter `UpdateConflict` recovery it allows.
 - [`graftwood-json-output.md`](graftwood-json-output.md) — `gw --json` for the working-loop
   commands, and a JSON error object with a machine-readable code.
+- [`graftwood-chain-creation.md`](graftwood-chain-creation.md) — `CreateChain`, a run of changesets
+  in one request and one flush, and `gw git import` using it.
