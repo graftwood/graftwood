@@ -62,3 +62,5 @@ into the plan.
   export, so a team can export, push, take git commits, and import them.
 - [`graftwood-distribution.md`](graftwood-distribution.md) — a Homebrew formula and an Arch
   `PKGBUILD` rendered from a release's checksums, and how to publish them.
+- [`graftwood-agent-context.md`](graftwood-agent-context.md) — `gw commit --meta` and
+  `GRAFTWOOD_AGENT_*` record which agent, model, session and task wrote a commit; `gw show` reads it back.

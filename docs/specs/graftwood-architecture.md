@@ -280,7 +280,11 @@ each builds on the one before.
     [`graftwood-distribution.md`](graftwood-distribution.md) and planned in the
     [distribution plan](../plans/graftwood-distribution.md)). Homebrew and Arch recipes rendered
     from a release, and how to publish them; nothing is published by the repository.
-16. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
+16. **Agent context** (a draft, specified in
+    [`graftwood-agent-context.md`](graftwood-agent-context.md) and planned in the
+    [agent context plan](../plans/graftwood-agent-context.md)). `agent.*` metadata on a commit,
+    set by `gw commit` and read by `gw show`.
+17. **Later.** Line-level blame, line-level three-way merge, virtual (FUSE)
    checkouts, read access control, and object chunking for very large files.
 
 ## Acceptance criteria

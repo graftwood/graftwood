@@ -116,7 +116,7 @@ changes relative to its **first** parent.
 | `author` | free-form identity of the human or agent that wrote it |
 | `message` | description |
 | `created_at` | server-assigned creation time, milliseconds since the Unix epoch |
-| `metadata` | sorted string-to-string map for tools: review links, trailers, and the server's own `rebased-from` and `reverts` keys |
+| `metadata` | sorted string-to-string map for tools: review links, trailers, the server's own `rebased-from` and `reverts` keys, and the `agent.*` context a client records about the agent that wrote it ([agent context](graftwood-agent-context.md)) |
 
 A change is one of:
 
