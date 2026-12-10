@@ -54,3 +54,5 @@ into the plan.
   concurrent writers, and a `CommitSize` benchmark.
 - [`graftwood-restore.md`](graftwood-restore.md) — `gw restore PATH...`, which drops the local
   change to named paths, and the shorter `UpdateConflict` recovery it allows.
+- [`graftwood-json-output.md`](graftwood-json-output.md) — `gw --json` for the working-loop
+  commands, and a JSON error object with a machine-readable code.
