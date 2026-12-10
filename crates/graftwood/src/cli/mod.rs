@@ -271,6 +271,20 @@ pub enum Command {
         #[arg(long)]
         verbose: bool,
     },
+    /// Put paths back to what the working copy was made from, dropping the local change
+    /// to each: a changed or deleted file is written back from its base, and a file
+    /// added locally is removed. A directory covers everything under it. Prints
+    /// `restored <path>` or `removed <path>` per path, and nothing for an unchanged one.
+    /// A path that names no tracked file and no local file fails, writing nothing. The
+    /// dropped change is not kept.
+    Restore {
+        /// The paths to restore, files or directories, relative to the working copy.
+        #[arg(required = true)]
+        paths: Vec<String>,
+        /// The working copy.
+        #[arg(long, default_value = ".")]
+        dir: PathBuf,
+    },
     /// Bring a working copy to its ref's current tip, keeping local edits
     /// that do not collide with what changed. Fails, writing nothing, when a
     /// changed path also has a local change.
@@ -416,6 +430,7 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
         }
         Command::Status { dir, verbose } => print_status(&cli.link(), dir, *verbose, out),
         Command::Update { dir } => print_update(&cli.link(), dir, out),
+        Command::Restore { paths, dir } => print_restore(&cli.link(), dir, paths, out),
         Command::Clone {
             args,
             ref_name,
@@ -556,6 +571,18 @@ fn print_revert(
         writeln!(out, "{ref_name} already undoes {id}")
     }
     .map_err(Error::Output)
+}
+
+/// Runs `gw restore`, printing one line per path it changed.
+fn print_restore(link: &Link, dir: &Path, paths: &[String], out: &mut impl Write) -> Result<()> {
+    for item in commands::restore(link, dir, paths)? {
+        match item {
+            commands::Restored::File(path) => writeln!(out, "restored {path}"),
+            commands::Restored::Removed(path) => writeln!(out, "removed {path}"),
+        }
+        .map_err(Error::Output)?;
+    }
+    Ok(())
 }
 
 /// Runs `gw clone [URL] DEST`: the server it came from becomes the working copy's remote.

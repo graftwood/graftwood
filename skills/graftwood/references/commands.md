@@ -80,6 +80,19 @@ gw remote check
 
 ## Changing
 
+### `gw restore PATH... [--dir DIR]`
+
+Puts each path back to what the working copy was made from, dropping your change to it: a
+changed or deleted file is written back, and a file you added is removed. A directory covers
+everything under it. Prints `restored <path>` or `removed <path>`, and nothing for a path that
+has no change. A path that names no tracked file and no local file fails with nothing written.
+The dropped change is not kept, so copy the file aside first if you may want it.
+
+```sh
+gw restore README.md
+gw restore src/api --dir ./api
+```
+
 ### `gw commit -m MESSAGE [--dir DIR] [--author NAME]`
 
 Records every change in the working copy as one changeset and lands it on the

@@ -10,7 +10,7 @@ recovery, and `gw` has no command to drop a local change to one path, so read
 
 | It prints | It means | The next step |
 | --- | --- | --- |
-| `cannot update: local changes collide…` (`UpdateConflict`) | the ref changed a path that you also changed; nothing was written | the fresh-clone recipe |
+| `cannot update: local changes collide…` (`UpdateConflict`) | the ref changed a path that you also changed; nothing was written | the restore recipe (the fresh-clone recipe also works) |
 | `cannot land <id>: … path conflicts…` (`CommitConflict`) | another writer changed a path you changed; the ref and your files are untouched | the fresh-clone recipe |
 | `… name the same file on this filesystem…` (`PathCollision`) | two paths differ only in case, and this filesystem cannot keep both | clone only the directory you need with `--path`, or ask for one path to be renamed |
 | `nothing to commit` (`NothingToCommit`) | no change since the last commit | you are done; do not create an empty change |
@@ -23,9 +23,39 @@ recovery, and `gw` has no command to drop a local change to one path, so read
 | `… is plain http to a host that is not this machine…` (`InsecureUrl`) | the server URL is `http://` and not this machine, so it would cross a network unencrypted | use the server's `https://` URL; pass `--allow-insecure-http` only if the person who set up the server says the network is trusted |
 | `cannot use CA file…` (`BadCaFile`) | `--ca-file` or `GRAFTWOOD_CA_FILE` names a file that is missing or holds no certificate | fix the path; do not turn verification off, there is no such option |
 | `… cannot be the remote…` (`BadRemote`) | `gw remote set` or `gw clone URL` was given something that is not an `http://`, `https://`, or `unix:` address, or a URL with a user name or password | give the server's plain URL; credentials never go in it |
+| `nothing to restore at …` (`NothingToRestore`) | `gw restore` was given a path that is neither a tracked file (or directory) nor a local file; nothing was written for any path | check the spelling with `gw status`, and name paths relative to the working copy |
 | `… does not hold this working copy's history…` (`WrongRepository`) | the working copy's remote now names a different repository than the one it was made from; nothing was sent but the question | `gw remote` to see where it points, and `gw remote set` the right URL, or clone again from the right server |
 | `server speaks protocol…` (`IncompatibleProtocol`) | this `gw` is too old or too new for the server | install a matching `gw`; nothing in the repository is wrong |
 | `answered 404 NotFound` (`NotFound`) | the ref, changeset, or path does not exist | check the name with `gw log` |
+
+## The restore recipe
+
+Used when `gw update` refuses because a path changed on both sides. It drops your change to
+the paths the message names, takes in the update, and leaves every other edit where it is.
+`gw restore` does not keep what it drops, so the first step matters.
+
+1. Copy each conflicting file (the message names them) to a directory outside the working copy.
+2. `gw restore` those paths, and only those. It prints `restored <path>` for each.
+3. `gw update`. It now takes in the other writer's change.
+4. Open each restored file. It has their change. Apply your edit to *that*, by hand, not by
+   copying your old file over it.
+5. `gw status` lists your edits, including the ones you never touched. Commit.
+
+```sh
+gw restore README.md
+gw update
+gw status
+gw commit -m "Handle empty request bodies"
+```
+
+```output
+restored README.md
+```
+
+`gw restore` takes files or directories, relative to the working copy. It writes nothing at
+all when any path names nothing it can restore (`NothingToRestore`), and a path you added
+locally is removed, not restored. For a `CommitConflict`, whose ref has moved on without your
+working copy, use the fresh-clone recipe.
 
 ## The fresh-clone recipe
 

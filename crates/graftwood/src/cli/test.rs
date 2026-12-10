@@ -669,3 +669,25 @@ fn git_export_takes_a_repository_and_its_options() {
         }
     );
 }
+
+#[test]
+fn restore_prints_one_line_per_path_changed_and_a_bare_restore_is_refused() {
+    let base = real_server();
+    let dir = |path: &std::path::Path| path.to_str().unwrap().to_owned();
+    let source = scratch("restore-source");
+    std::fs::write(source.join("a.txt"), b"a\n").unwrap();
+    std::fs::write(source.join("b.txt"), b"b\n").unwrap();
+    gw(&["--server", &base, "import", &dir(&source)]);
+    std::fs::write(source.join("a.txt"), b"changed\n").unwrap();
+    std::fs::write(source.join("c.txt"), b"c\n").unwrap();
+    assert_eq!(
+        gw(&["restore", "a.txt", "b.txt", "c.txt", "--dir", &dir(&source)]),
+        "restored a.txt\nremoved c.txt\n",
+        "the unchanged b.txt prints nothing"
+    );
+    assert_eq!(gw(&["status", "--dir", &dir(&source)]), "");
+    assert!(
+        Cli::try_parse_from(["gw", "restore"]).is_err(),
+        "naming paths is the safety"
+    );
+}
