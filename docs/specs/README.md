@@ -21,6 +21,7 @@
 | [Graftwood chain creation](graftwood-chain-creation.md) | Implemented |
 | [Graftwood distribution](graftwood-distribution.md) | Implemented |
 | [Graftwood agent context](graftwood-agent-context.md) | Implemented |
+| [Graftwood blame](graftwood-blame.md) | Draft |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module
