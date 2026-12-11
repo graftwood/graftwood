@@ -187,7 +187,7 @@ changeset and author.
 
 ## Next
 
-- **Line-level text merge** is specified (draft, [spec](docs/specs/graftwood-text-merge.md)) and waits for review before a plan and the build.
+- **Line-level text merge** is specified (accepted, [spec](docs/specs/graftwood-text-merge.md)) and is being built as phase 20.
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
 `security@` mailbox. **Publishing** the distribution recipes (a Homebrew tap, the AUR, signed apt

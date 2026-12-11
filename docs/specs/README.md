@@ -22,7 +22,7 @@
 | [Graftwood distribution](graftwood-distribution.md) | Implemented |
 | [Graftwood agent context](graftwood-agent-context.md) | Implemented |
 | [Graftwood blame](graftwood-blame.md) | Implemented |
-| [Graftwood text merge](graftwood-text-merge.md) | Draft |
+| [Graftwood text merge](graftwood-text-merge.md) | Accepted |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module
