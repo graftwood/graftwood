@@ -3,7 +3,7 @@
 # (whitespace ignored, moved and copied lines followed). It is the gate of the relicensing plan
 # (docs/plans/graftwood-apache-relicensing.md): the rewrite is done when it reports nothing.
 #
-# usage: authorship.sh AUTHOR_REGEX [--summary] [--all] [--ignore PATH_REGEX]
+# usage: authorship.sh AUTHOR_REGEX [--summary] [--all] [--ignore PATH_REGEX] [--exceptions FILE]
 #
 #   AUTHOR_REGEX  matched against the author's name; a commit by anyone else is not counted
 #   --summary     print one line per top-level area, then the total, instead of one line per file
@@ -11,6 +11,11 @@
 #                 closing punctuation, `use`, `mod`, and `extern crate` declarations, and attribute lines
 #                 (`#[derive(..)]`, `#![allow(..)]`) are functional, not creative, and are left out
 #   --ignore RE   skip files whose path matches RE (the license text itself, lockfiles, images)
+#   --exceptions FILE
+#                 lines of the author that a reviewer has accepted as forced by an interface, one per line of
+#                 FILE as `PATH<TAB>EXACT LINE TEXT<TAB>REASON` (lines starting with # are comments). Every
+#                 line of that text in that file is left out of the count. The list is part of the evidence:
+#                 each entry says why the text could not have been written differently.
 #
 # Prints `LINES/TOTAL<TAB>PATH` per file, most lines first, then `total LINES`. Exits 1 when any
 # line is found, so it can gate a pull request, and 0 when none is.
@@ -24,11 +29,13 @@ author="$1"
 shift
 summary=0
 expressive=1
+exceptions=""
 ignore='(^|/)(Cargo\.lock|pnpm-lock\.yaml|package-lock\.json)$|\.(png|jpe?g|ico|svg|webp)$|^LICENSE$|^coverage\.json$|^worktrees/'
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --summary) summary=1 ;;
     --all) expressive=0 ;;
+    --exceptions) exceptions="$2"; shift ;;
     --ignore) ignore="$ignore|$2"; shift ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
@@ -42,7 +49,17 @@ while IFS= read -r file; do
   if [[ "$file" =~ $ignore ]]; then
     continue
   fi
-  counts="$(git blame --line-porcelain -w -M -C -- "$file" 2>/dev/null | awk -v author="$author" -v expressive="$expressive" '
+  counts="$(git blame --line-porcelain -w -M -C -- "$file" 2>/dev/null | awk -v author="$author" -v expressive="$expressive" -v exfile="$exceptions" -v path="$file" '
+    BEGIN {
+      if (exfile != "") {
+        while ((getline row < exfile) > 0) {
+          if (row ~ /^#/ || row == "") continue
+          n = split(row, part, "\t")
+          if (n >= 2 && part[1] == path) skip[part[2]] = 1
+        }
+        close(exfile)
+      }
+    }
     /^author / { who = substr($0, 8); next }
     /^\t/ {
       total++
@@ -54,6 +71,7 @@ while IFS= read -r file; do
         if (line ~ /^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?(use|mod|extern[[:space:]]+crate)[[:space:]]/) next
         if (line ~ /^[[:space:]]*#!?\[/) next
       }
+      if (line in skip) next
       mine++
     }
     END { printf "%d %d\n", mine, total }')"

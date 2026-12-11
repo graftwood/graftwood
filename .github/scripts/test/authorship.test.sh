@@ -59,6 +59,20 @@ grep -q '^total 1$' <<< "$out" || fail "one expressive line should count: $out"
 git rm -q func.rs
 commit_as "Dave Example" "dave removes it"
 
+# An accepted line is left out: only the exact text, only in the named file.
+printf 'keep one\nkeep two\n' > accepted.txt
+git add -A
+commit_as "Erin Example" "erin writes two lines"
+printf '# a comment\naccepted.txt\tkeep one\tinterface\n' > "$work/exceptions.tsv"
+if out="$("$script" 'Erin' --exceptions "$work/exceptions.tsv" 2>&1)"; then fail "one line is still not accepted"; fi
+grep -q '^total 1$' <<< "$out" || fail "one of two lines should remain: $out"
+printf 'accepted.txt\tkeep one\tinterface\naccepted.txt\tkeep two\tinterface\n' > "$work/exceptions.tsv"
+"$script" 'Erin' --exceptions "$work/exceptions.tsv" > /dev/null || fail "both lines accepted should pass"
+printf 'other.txt\tkeep one\tinterface\n' > "$work/exceptions.tsv"
+if "$script" 'Erin' --exceptions "$work/exceptions.tsv" > /dev/null 2>&1; then fail "an exception names a file"; fi
+git rm -q accepted.txt
+commit_as "Erin Example" "erin removes it"
+
 # --ignore skips a path, and no match is a pass.
 "$script" 'Alice' --ignore '^crates/' --ignore '^one\.txt$' > /dev/null || fail "everything ignored should pass"
 "$script" 'Nobody At All' > /dev/null || fail "an author with no lines should pass"

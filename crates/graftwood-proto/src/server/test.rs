@@ -1,31 +1,24 @@
-//! Unit tests for the server description payload.
-//!
-//! These pin the serde representation, which is the wire form the CLI and the
-//! web GUI both decode.
+//! Unit tests for server identification.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::ServerInfo;
 
 #[test]
-fn server_info_serializes_to_its_wire_form() {
-    let encoded = serde_json::to_value(ServerInfo::new("0.2.1", (1, 0))).unwrap();
+fn the_protocol_version_is_a_two_element_array() {
+    let info = ServerInfo::new("2.0.0", (3, 4));
+    let text = serde_json::to_string(&info).unwrap();
     assert_eq!(
-        encoded,
-        serde_json::json!({ "server_version": "0.2.1", "protocol_version": [1, 0] })
+        text,
+        r#"{"server_version":"2.0.0","protocol_version":[3,4]}"#
     );
+    assert_eq!(serde_json::from_str::<ServerInfo>(&text).unwrap(), info);
 }
 
 #[test]
-fn server_info_round_trips_through_json() {
-    let info = ServerInfo::new("1.4.0", (1, 3));
-    let encoded = serde_json::to_string(&info).unwrap();
-    assert_eq!(serde_json::from_str::<ServerInfo>(&encoded).unwrap(), info);
-}
-
-#[test]
-fn server_info_missing_its_protocol_version_is_rejected() {
-    let decoded =
-        serde_json::from_value::<ServerInfo>(serde_json::json!({ "server_version": "0.2.1" }));
-    assert!(decoded.is_err());
+fn a_wrongly_shaped_version_is_refused() {
+    let text = r#"{"server_version":"x","protocol_version":[1]}"#;
+    assert!(serde_json::from_str::<ServerInfo>(text).is_err());
+    let text = r#"{"server_version":"x","protocol_version":"1.2"}"#;
+    assert!(serde_json::from_str::<ServerInfo>(text).is_err());
 }

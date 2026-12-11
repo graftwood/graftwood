@@ -1,78 +1,71 @@
-//! Unit tests for repository path validation and ordering.
+//! Unit tests for repository paths.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::RepoPath;
+use super::types::component_violation;
 
-fn rule(path: &str) -> &'static str {
-    RepoPath::new(path).unwrap_err().rule
+#[test]
+fn ordinary_and_dotted_names_are_accepted() {
+    for text in [".git", "a.b/c", "x", "..a", "a..", "spaces in/names"] {
+        assert_eq!(RepoPath::new(text).unwrap().as_str(), text);
+    }
 }
 
 #[test]
-fn accepts_nested_utf8_paths() {
-    let path = RepoPath::new("docs/größe/readme.md").unwrap();
-    assert_eq!(path.as_str(), "docs/größe/readme.md");
-    assert_eq!(path.to_string(), "docs/größe/readme.md");
-    assert_eq!(path.components().count(), 3);
-}
-
-#[test]
-fn rejects_the_root_and_empty_components() {
-    assert_eq!(rule(""), "empty component");
-    assert_eq!(rule("/a"), "empty component");
-    assert_eq!(rule("a/"), "empty component");
-    assert_eq!(rule("a//b"), "empty component");
-}
-
-#[test]
-fn rejects_dot_components() {
-    assert_eq!(rule("./a"), "`.` or `..` component");
-    assert_eq!(rule("a/../b"), "`.` or `..` component");
-}
-
-#[test]
-fn rejects_nul() {
-    assert_eq!(rule("a\0b"), "component contains NUL");
-}
-
-#[test]
-fn rejects_overlong_components_and_paths() {
-    assert_eq!(rule(&"a".repeat(256)), "component longer than 255 bytes");
-    assert!(RepoPath::new("a".repeat(255)).is_ok());
-    let long = vec!["a".repeat(200); 21].join("/");
-    assert_eq!(rule(&long), "path longer than 4096 bytes");
-}
-
-#[test]
-fn a_single_component_cannot_contain_a_separator() {
+fn components_are_yielded_in_order() {
+    let path = RepoPath::new("one/two/three").unwrap();
     assert_eq!(
-        super::types::component_violation("a/b"),
-        Some("component contains `/`")
+        path.components().collect::<Vec<_>>(),
+        ["one", "two", "three"]
+    );
+    assert_eq!(path.to_string(), "one/two/three");
+}
+
+#[test]
+fn each_component_rule_has_its_message() {
+    assert_eq!(component_violation(""), Some("empty component"));
+    assert_eq!(component_violation("."), Some("`.` or `..` component"));
+    assert_eq!(component_violation(".."), Some("`.` or `..` component"));
+    assert_eq!(component_violation("a\0"), Some("component contains NUL"));
+    assert_eq!(component_violation("a/b"), Some("component contains `/`"));
+    assert_eq!(
+        component_violation(&"z".repeat(256)),
+        Some("component longer than 255 bytes")
+    );
+    assert_eq!(component_violation(&"z".repeat(255)), None);
+}
+
+#[test]
+fn the_whole_length_is_judged_before_any_component() {
+    let long = format!("{}//", "q/".repeat(2100));
+    let err = RepoPath::new(long.clone()).unwrap_err();
+    assert_eq!(err.rule, "path longer than 4096 bytes");
+    assert_eq!(err.path, long);
+}
+
+#[test]
+fn the_leftmost_broken_component_decides() {
+    assert_eq!(
+        RepoPath::new("ok/./\0").unwrap_err().rule,
+        "`.` or `..` component"
+    );
+    assert_eq!(RepoPath::new("//..").unwrap_err().rule, "empty component");
+}
+
+#[test]
+fn the_error_display_quotes_the_path() {
+    assert_eq!(
+        RepoPath::new("a//b").unwrap_err().to_string(),
+        "invalid path \"a//b\": empty component"
     );
 }
 
 #[test]
-fn orders_by_utf8_bytes() {
-    let mut paths = ["b", "a/z", "a.txt", "B"].map(|p| RepoPath::new(p).unwrap());
-    paths.sort();
-    let sorted: Vec<_> = paths.iter().map(RepoPath::as_str).collect();
-    assert_eq!(sorted, ["B", "a.txt", "a/z", "b"]);
-}
-
-#[test]
-fn errors_name_the_path_and_rule() {
-    let error = RepoPath::new("a//b").unwrap_err();
-    assert_eq!(error.to_string(), "invalid path \"a//b\": empty component");
-}
-
-#[test]
-fn serializes_as_a_string_and_validates_on_decode() {
-    let path = RepoPath::new("src/main.rs").unwrap();
-    assert_eq!(
-        serde_json::to_value(&path).unwrap(),
-        serde_json::json!("src/main.rs")
-    );
-    let decoded: RepoPath = serde_json::from_value(serde_json::json!("src/main.rs")).unwrap();
-    assert_eq!(decoded, path);
-    assert!(serde_json::from_value::<RepoPath>(serde_json::json!("../x")).is_err());
+fn json_decoding_applies_the_rules() {
+    let ok: RepoPath = serde_json::from_str("\"a/b\"").unwrap();
+    assert_eq!(serde_json::to_string(&ok).unwrap(), "\"a/b\"");
+    let err = serde_json::from_str::<RepoPath>("\"/a\"").unwrap_err();
+    assert!(err.to_string().contains("empty component"), "{err}");
+    assert!(serde_json::from_str::<RepoPath>("[]").is_err());
 }

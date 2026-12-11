@@ -1,23 +1,23 @@
-//! The ref payload types.
+//! Definitions for ref payloads.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ObjectId;
 
-/// A ref's current value.
+/// A ref as stored: a name, the object it points at, and a version counter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RefValue {
-    /// The ref's name, such as `main`.
+    /// The ref's name.
     pub name: String,
-    /// The changeset it points at.
+    /// The object it points at.
     pub target: ObjectId,
-    /// Starts at 1 and increases on every move.
+    /// How many times it has moved.
     pub version: u64,
 }
 
 impl RefValue {
-    /// Builds a ref value.
+    /// Creates a ref value from its three parts.
     #[must_use]
     pub fn new(name: impl Into<String>, target: ObjectId, version: u64) -> Self {
         Self {
@@ -28,38 +28,36 @@ impl RefValue {
     }
 }
 
-/// A request for a page of refs, in name order.
+/// A request to list refs; every field that is unset is left out of the JSON.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ListRefs {
-    /// Lists only refs under this prefix, matched on whole path segments:
-    /// `release` lists `release/1` and not `releases`.
+    /// Only refs under this prefix, which matches whole path segments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefix: Option<String>,
-    /// The most refs to return. A missing limit means the server's maximum, and a
-    /// limit above it is lowered to it.
+    /// The most refs to return.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
-    /// The last name of the previous page; the listing resumes after it.
+    /// Where to resume, taken from a previous page's `next`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
 }
 
 impl ListRefs {
-    /// A request for the first page of every ref.
+    /// An unfiltered request.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 }
 
-/// One page of refs, in name order.
+/// One page of refs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RefPage {
     /// The refs on this page.
     pub refs: Vec<RefValue>,
-    /// The name to pass as `after` to continue; absent on the last page.
+    /// Where to resume, or `None` on the last page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
 }
@@ -72,19 +70,18 @@ impl RefPage {
     }
 }
 
-/// A compare-and-swap request for one ref.
+/// A compare-and-swap of a ref's target. Both sides are always written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct UpdateRef {
-    /// The changeset the caller expects the ref to point at, or `None` if it
-    /// expects the ref not to exist.
+    /// The target the ref must have now, or `None` if it must not exist.
     pub expected: Option<ObjectId>,
-    /// The changeset to point it at.
+    /// The target to give it.
     pub new: ObjectId,
 }
 
 impl UpdateRef {
-    /// Builds a swap from `expected` to `new`.
+    /// Builds a swap.
     #[must_use]
     pub fn new(expected: Option<ObjectId>, new: ObjectId) -> Self {
         Self { expected, new }

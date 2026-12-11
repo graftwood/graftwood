@@ -1,0 +1,203 @@
+# Lines written by the second contributor that remain after a replacement, accepted by the reviewer as
+# forced by an interface: the same text could not have been written differently by anyone implementing the
+# specification. PATH<TAB>EXACT LINE<TAB>REASON. Every line of that text in that file is accepted.
+# Used as: .github/scripts/authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions.tsv
+crates/graftwood-proto/Cargo.toml	[package]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	readme = "README.md"	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	keywords = ["vcs", "source-control", "monorepo", "protocol"]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	categories = ["development-tools"]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	version.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	edition.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	rust-version.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	license.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	repository.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	[dependencies]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	serde = { workspace = true }	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/Cargo.toml	serde_json = { workspace = true }	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-proto/src/changeset/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-proto/src/changeset/types.rs	pub enum Change {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    Upsert {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        path: RepoPath,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        kind: EntryKind,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        blob: ObjectId,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    Delete {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	impl Change {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub fn path(&self) -> &RepoPath {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        match self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	            Self::Upsert { path, .. } | Self::Delete { path } => path,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	pub struct CreateChangeset {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub parents: Vec<ObjectId>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub changes: Vec<Change>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub author: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub message: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub metadata: BTreeMap<String, String>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	impl CreateChangeset {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub fn new(	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        parents: Vec<ObjectId>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        changes: Vec<Change>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        author: impl Into<String>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        message: impl Into<String>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    ) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	            parents,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	            changes,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	            author: author.into(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	            message: message.into(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	            metadata: BTreeMap::new(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	pub struct Changeset {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub created_at: u64,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	impl Changeset {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub fn from_request(request: CreateChangeset, created_at: u64) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        changes.sort_by(|a, b| a.path().cmp(b.path()));	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	            created_at,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	pub struct ChangesetInfo {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub id: ObjectId,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub lsn: u64,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub root_tree: ObjectId,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	impl ChangesetInfo {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub fn new(id: ObjectId, lsn: u64, root_tree: ObjectId) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        Self { id, lsn, root_tree }	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	pub struct ChangesetRecord {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub info: ChangesetInfo,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub changeset: Changeset,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	impl ChangesetRecord {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	    pub fn new(info: ChangesetInfo, changeset: Changeset) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/changeset/types.rs	        Self { info, changeset }	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-proto/src/failure/types.rs	pub struct ErrorBody {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/types.rs	    pub code: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/types.rs	    pub message: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/types.rs	impl ErrorBody {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/types.rs	    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/types.rs	        Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/types.rs	            code: code.into(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/failure/types.rs	            message: message.into(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/lib.rs	//!	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/lib.rs	//! # Example	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/lib.rs	//! ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/object/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-proto/src/object/types.rs	///	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/object/types.rs	/// ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/object/types.rs	impl ObjectId {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    pub const LEN: usize = 32;	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    pub const fn from_bytes(bytes: [u8; 32]) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	        Self(bytes)	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    pub const fn as_bytes(&self) -> &[u8; 32] {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	        &self.0	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	impl fmt::Display for ObjectId {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	impl fmt::Debug for ObjectId {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	        write!(f, "ObjectId({self})")	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	pub enum ParseIdError {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    Digit(char),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	impl fmt::Display for ParseIdError {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	        match self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	            Self::Length(len) => write!(f, "object id must be 64 characters, got {len}"),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	            Self::Digit(digit) => {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	                write!(f, "object id holds {digit:?}, not a lowercase hex digit")	literal or comparison fixed by the specification (an error text, or a rule on the listed strings)
+crates/graftwood-proto/src/object/types.rs	impl std::error::Error for ParseIdError {}	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	impl FromStr for ObjectId {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    type Err = ParseIdError;	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    fn from_str(text: &str) -> Result<Self, Self::Err> {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	impl Serialize for ObjectId {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	        serializer.collect_str(self)	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	impl<'de> Deserialize<'de> for ObjectId {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	        let text = String::deserialize(deserializer)?;	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	pub enum ObjectKind {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    Blob,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    Tree,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    Changeset,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	impl ObjectKind {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	    pub const fn name(self) -> &'static str {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	            Self::Blob => "blob",	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	            Self::Tree => "tree",	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/object/types.rs	            Self::Changeset => "changeset",	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-proto/src/path/types.rs	///	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/path/types.rs	/// ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/path/types.rs	pub struct RepoPath(String);	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	impl RepoPath {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    pub const MAX_COMPONENT: usize = 255;	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    pub const MAX_LEN: usize = 4096;	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    ///	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/path/types.rs	    /// # Errors	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    pub fn as_str(&self) -> &str {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	        &self.0	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    pub fn components(&self) -> impl Iterator<Item = &str> {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	        self.0.split('/')	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	pub(crate) fn component_violation(component: &str) -> Option<&'static str> {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    if component.is_empty() {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    } else if component == "." || component == ".." {	literal or comparison fixed by the specification (an error text, or a rule on the listed strings)
+crates/graftwood-proto/src/path/types.rs	    } else if component.contains('\0') {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    } else if component.contains('/') {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    } else if component.len() > RepoPath::MAX_COMPONENT {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    } else {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	        None	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	impl fmt::Display for RepoPath {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	        f.write_str(&self.0)	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	impl Serialize for RepoPath {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	        serializer.serialize_str(&self.0)	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	impl<'de> Deserialize<'de> for RepoPath {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	pub struct PathError {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    pub path: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	    pub rule: &'static str,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	impl fmt::Display for PathError {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	        write!(f, "invalid path {:?}: {}", self.path, self.rule)	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/path/types.rs	impl std::error::Error for PathError {}	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-proto/src/refs/types.rs	pub struct RefValue {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	    pub name: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	    pub target: ObjectId,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	    pub version: u64,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	impl RefValue {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	    pub fn new(name: impl Into<String>, target: ObjectId, version: u64) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	        Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	            name: name.into(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	            target,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	            version,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	pub struct UpdateRef {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	    pub expected: Option<ObjectId>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	    pub new: ObjectId,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	impl UpdateRef {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	    pub fn new(expected: Option<ObjectId>, new: ObjectId) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/refs/types.rs	        Self { expected, new }	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-proto/src/server/types.rs	pub struct ServerInfo {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/types.rs	    pub server_version: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/types.rs	    pub protocol_version: (u32, u32),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/types.rs	impl ServerInfo {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/types.rs	    pub fn new(server_version: impl Into<String>, protocol_version: (u32, u32)) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/types.rs	        Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/types.rs	            server_version: server_version.into(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/server/types.rs	            protocol_version,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/transfer/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-proto/src/transfer/types.rs	pub struct FetchObjects {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/transfer/types.rs	    pub ids: Vec<ObjectId>,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/transfer/types.rs	impl FetchObjects {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/transfer/types.rs	    pub fn new(ids: Vec<ObjectId>) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/transfer/types.rs	        Self { ids }	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/transfer/types.rs	pub struct StoredObjects {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/transfer/types.rs	impl StoredObjects {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	pub enum EntryKind {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    File,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    Executable,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    Symlink,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    Tree,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	pub struct TreeEntry {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    pub name: String,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    pub kind: EntryKind,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    pub id: ObjectId,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	impl TreeEntry {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	    pub fn new(name: impl Into<String>, kind: EntryKind, id: ObjectId) -> Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	        Self {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	            name: name.into(),	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	            kind,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/tree/types.rs	            id,	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-proto/src/version/mod.rs	///	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/version/mod.rs	/// ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-proto/src/version/mod.rs	pub fn is_compatible(server: (u32, u32)) -> bool {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification

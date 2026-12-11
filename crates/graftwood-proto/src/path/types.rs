@@ -1,76 +1,92 @@
-//! The validated repository path type.
+//! Definitions for repository paths.
 
 use std::fmt;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::de::{self, Deserializer};
+use serde::{Deserialize, Serialize, Serializer};
 
-/// A valid path to a file, relative to the repository root.
+const EMPTY: &str = "empty component";
+const DOTS: &str = "`.` or `..` component";
+const NUL: &str = "component contains NUL";
+const SLASH: &str = "component contains `/`";
+const COMPONENT_TOO_LONG: &str = "component longer than 255 bytes";
+const PATH_TOO_LONG: &str = "path longer than 4096 bytes";
+
+/// A relative, `/`-separated path inside a repository, checked on creation.
 ///
-/// # Examples
+/// Paths compare as plain strings and travel as JSON strings; decoding a
+/// string runs the same checks as [`RepoPath::new`].
 ///
 /// ```
-/// # use graftwood_proto::RepoPath;
-/// let path = RepoPath::new("src/lib.rs")?;
-/// assert_eq!(path.components().collect::<Vec<_>>(), ["src", "lib.rs"]);
-/// assert!(RepoPath::new("src/../etc").is_err());
+/// use graftwood_proto::RepoPath;
+///
+/// let path = RepoPath::new("docs/guide/intro.md")?;
+/// assert_eq!(path.components().last(), Some("intro.md"));
+/// assert_eq!(path.components().count(), 3);
+/// assert!(RepoPath::new("docs/../secrets").is_err());
 /// # Ok::<(), graftwood_proto::PathError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RepoPath(String);
 
 impl RepoPath {
-    /// The longest a single component may be, in bytes.
+    /// Upper bound on the byte length of one component.
     pub const MAX_COMPONENT: usize = 255;
-    /// The longest a whole path may be, in bytes.
+    /// Upper bound on the byte length of the full path text.
     pub const MAX_LEN: usize = 4096;
 
-    /// Validates `path` and wraps it.
+    /// Checks `text` and wraps it.
+    ///
+    /// The total length is judged first; after that the components are
+    /// examined left to right and the first one that breaks a rule decides
+    /// the error.
     ///
     /// # Errors
     ///
-    /// Returns a [`PathError`] naming the path and the rule it breaks.
-    pub fn new(path: impl Into<String>) -> Result<Self, PathError> {
-        let path = path.into();
-        match violation(&path) {
-            None => Ok(Self(path)),
-            Some(rule) => Err(PathError { path, rule }),
+    /// Returns a [`PathError`] naming the rule when the path is longer than
+    /// [`RepoPath::MAX_LEN`], or has an empty component, a `.` or `..`
+    /// component, a component with a NUL, or a component longer than
+    /// [`RepoPath::MAX_COMPONENT`].
+    pub fn new(text: impl Into<String>) -> Result<Self, PathError> {
+        let text = text.into();
+        let rule = if text.len() > Self::MAX_LEN {
+            Some(PATH_TOO_LONG)
+        } else {
+            text.split('/').find_map(component_violation)
+        };
+        match rule {
+            Some(rule) => Err(PathError { path: text, rule }),
+            None => Ok(Self(text)),
         }
     }
 
-    /// The path as a string.
+    /// The path as text.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// The path's components, root first.
+    /// The `/`-separated parts, first to last.
     pub fn components(&self) -> impl Iterator<Item = &str> {
         self.0.split('/')
     }
 }
 
-/// Checks a single path component, returning the rule it breaks.
+/// Names the rule a single path component breaks, or `None` if it is fine.
 pub(crate) fn component_violation(component: &str) -> Option<&'static str> {
     if component.is_empty() {
-        Some("empty component")
+        Some(EMPTY)
     } else if component == "." || component == ".." {
-        Some("`.` or `..` component")
+        Some(DOTS)
     } else if component.contains('\0') {
-        Some("component contains NUL")
+        Some(NUL)
     } else if component.contains('/') {
-        Some("component contains `/`")
+        Some(SLASH)
     } else if component.len() > RepoPath::MAX_COMPONENT {
-        Some("component longer than 255 bytes")
+        Some(COMPONENT_TOO_LONG)
     } else {
         None
     }
-}
-
-fn violation(path: &str) -> Option<&'static str> {
-    if path.len() > RepoPath::MAX_LEN {
-        return Some("path longer than 4096 bytes");
-    }
-    path.split('/').find_map(component_violation)
 }
 
 impl fmt::Display for RepoPath {
@@ -87,17 +103,18 @@ impl Serialize for RepoPath {
 
 impl<'de> Deserialize<'de> for RepoPath {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::new(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+        let text = String::deserialize(deserializer)?;
+        Self::new(text).map_err(de::Error::custom)
     }
 }
 
-/// A path that breaks one of the path rules.
+/// A rejected path: the text that was offered and the rule it broke.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PathError {
-    /// The rejected path.
+    /// The text that was rejected.
     pub path: String,
-    /// The rule it breaks.
+    /// The rule that it broke, in words.
     pub rule: &'static str,
 }
 

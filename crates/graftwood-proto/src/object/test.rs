@@ -1,90 +1,80 @@
-//! Unit tests for object ids: the text form, its parser, and the JSON form.
+//! Unit tests for object ids and kinds.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{ObjectId, ObjectKind, ParseIdError};
 
-fn sample() -> ObjectId {
-    let mut bytes = [0u8; 32];
-    for (i, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::try_from(i * 8).unwrap();
+fn ascending_id() -> ObjectId {
+    let mut raw = [0_u8; 32];
+    for (slot, step) in raw.iter_mut().zip(0_u8..) {
+        *slot = step.wrapping_mul(8);
     }
-    ObjectId::from_bytes(bytes)
+    ObjectId::from_bytes(raw)
 }
 
 #[test]
-fn displays_as_lowercase_hex() {
-    let text = sample().to_string();
-    assert_eq!(text.len(), 64);
-    assert!(text.starts_with("0008101820"));
-    assert!(text.ends_with("f8"));
+fn text_form_survives_a_parse() {
+    let original = ascending_id();
+    let reparsed: ObjectId = original.to_string().parse().unwrap();
+    assert_eq!(reparsed, original);
+    assert_eq!(original.as_bytes()[1], 8);
 }
 
 #[test]
-fn parses_its_own_display() {
-    let id = sample();
-    assert_eq!(id.to_string().parse::<ObjectId>().unwrap(), id);
+fn debug_wraps_the_text_form() {
+    let id = ObjectId::from_bytes([0xa5; 32]);
+    assert_eq!(format!("{id:?}"), format!("ObjectId({})", "a5".repeat(32)));
 }
 
 #[test]
-fn rejects_the_wrong_length() {
-    assert_eq!("abc".parse::<ObjectId>(), Err(ParseIdError::Length(3)));
-}
-
-#[test]
-fn rejects_uppercase_hex() {
-    let text = "A".repeat(64);
-    assert_eq!(text.parse::<ObjectId>(), Err(ParseIdError::Digit('A')));
-}
-
-#[test]
-fn rejects_non_hex_characters() {
-    let text = "0".repeat(63) + "g";
-    assert_eq!(text.parse::<ObjectId>(), Err(ParseIdError::Digit('g')));
-}
-
-#[test]
-fn parse_errors_render_lowercase_messages() {
+fn wrong_length_is_reported_in_bytes_before_digits() {
+    assert_eq!("g".parse::<ObjectId>(), Err(ParseIdError::Length(1)));
     assert_eq!(
-        ParseIdError::Length(3).to_string(),
-        "object id must be 64 characters, got 3"
-    );
-    assert_eq!(
-        ParseIdError::Digit('g').to_string(),
-        "object id holds 'g', not a lowercase hex digit"
+        format!("{}é", "0".repeat(62)).parse::<ObjectId>(),
+        Err(ParseIdError::Digit('é'))
     );
 }
 
 #[test]
-fn serializes_to_a_hex_string() {
-    let id = sample();
+fn uppercase_and_stray_characters_name_the_first_offender() {
+    let mut text = "1".repeat(64);
+    text.replace_range(5..6, "F");
+    assert_eq!(text.parse::<ObjectId>(), Err(ParseIdError::Digit('F')));
     assert_eq!(
-        serde_json::to_value(id).unwrap(),
-        serde_json::Value::String(id.to_string())
+        "-".repeat(64).parse::<ObjectId>(),
+        Err(ParseIdError::Digit('-'))
     );
-    let decoded: ObjectId = serde_json::from_value(serde_json::to_value(id).unwrap()).unwrap();
-    assert_eq!(decoded, id);
 }
 
 #[test]
-fn rejects_a_malformed_json_id() {
-    assert!(serde_json::from_value::<ObjectId>(serde_json::json!("xyz")).is_err());
-    assert!(serde_json::from_value::<ObjectId>(serde_json::json!(7)).is_err());
-}
-
-#[test]
-fn debug_shows_the_hex_form() {
-    let id = sample();
-    assert_eq!(format!("{id:?}"), format!("ObjectId({id})"));
-}
-
-#[test]
-fn kinds_name_their_header_and_wire_form() {
-    assert_eq!(ObjectKind::Blob.name(), "blob");
-    assert_eq!(ObjectKind::Tree.name(), "tree");
-    assert_eq!(ObjectKind::Changeset.name(), "changeset");
+fn error_messages_are_lowercase_sentences() {
     assert_eq!(
-        serde_json::to_value(ObjectKind::Changeset).unwrap(),
-        serde_json::json!("changeset")
+        ParseIdError::Length(9).to_string(),
+        "object id must be 64 characters, got 9"
     );
+    assert_eq!(
+        ParseIdError::Digit('x').to_string(),
+        "object id holds 'x', not a lowercase hex digit"
+    );
+}
+
+#[test]
+fn json_form_is_the_text_and_rejects_bad_text() {
+    let id = ascending_id();
+    let json = serde_json::to_string(&id).unwrap();
+    assert_eq!(json, format!("\"{id}\""));
+    assert_eq!(serde_json::from_str::<ObjectId>(&json).unwrap(), id);
+    let err = serde_json::from_str::<ObjectId>("\"abc\"").unwrap_err();
+    assert!(err.to_string().contains("got 3"), "{err}");
+    assert!(serde_json::from_str::<ObjectId>("null").is_err());
+}
+
+#[test]
+fn kinds_know_their_names() {
+    for kind in [ObjectKind::Blob, ObjectKind::Tree, ObjectKind::Changeset] {
+        let json = serde_json::to_string(&kind).unwrap();
+        assert_eq!(json, format!("\"{}\"", kind.name()));
+        assert_eq!(serde_json::from_str::<ObjectKind>(&json).unwrap(), kind);
+    }
+    assert!(serde_json::from_str::<ObjectKind>("\"commit\"").is_err());
 }

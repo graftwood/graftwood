@@ -1,10 +1,4 @@
-//! Object identifiers: the names of every blob, tree, and changeset.
-//!
-//! An [`ObjectId`] is the 32-byte BLAKE3 hash of an object's canonical
-//! encoding, written as 64 lowercase hexadecimal characters
-//! (`docs/specs/graftwood-data-model.md#object-identifiers`). This module only
-//! parses and prints ids; computing one is the engine's job, so this crate
-//! carries no hash implementation.
+//! Object identity: the content hash that names every stored object, and the kinds of object there are.
 
 mod types;
 

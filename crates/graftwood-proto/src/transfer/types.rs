@@ -1,35 +1,35 @@
-//! The object transfer payload types.
+//! Definitions for object transfer payloads.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ObjectId;
 
-/// A request for a batch of trees and blobs by id.
+/// A request for objects, named in the order they are wanted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct FetchObjects {
-    /// The objects wanted, in the order they should be returned.
+    /// The wanted objects.
     pub ids: Vec<ObjectId>,
 }
 
 impl FetchObjects {
-    /// Builds a fetch request.
+    /// Builds a request.
     #[must_use]
     pub fn new(ids: Vec<ObjectId>) -> Self {
         Self { ids }
     }
 }
 
-/// The ids the server computed for an uploaded batch, in upload order.
+/// The reply to an upload: the id computed for each object, in upload order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct StoredObjects {
-    /// One id per uploaded object.
+    /// The computed ids.
     pub ids: Vec<ObjectId>,
 }
 
 impl StoredObjects {
-    /// Builds an upload acknowledgement.
+    /// Builds a reply.
     #[must_use]
     pub fn new(ids: Vec<ObjectId>) -> Self {
         Self { ids }
