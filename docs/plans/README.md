@@ -70,3 +70,5 @@ into the plan.
   in rebase, revert, and land.
 - [`graftwood-access-control.md`](graftwood-access-control.md) — scoped, expiring bearer tokens that a server
   requires, `gw login`, and the tiers' part.
+- [`graftwood-apache-relicensing.md`](graftwood-apache-relicensing.md) — replace the second contributor's lines by
+  a clean-room rewrite, then relicense the project under Apache-2.0.

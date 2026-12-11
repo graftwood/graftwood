@@ -74,6 +74,10 @@ jobs:
         run: .github/scripts/test/check-package.test.sh
       - name: The distribution recipes
         run: .github/scripts/test/distribution.test.sh
+      - name: The authorship and similarity scripts
+        run: |
+          .github/scripts/test/authorship.test.sh
+          .github/scripts/test/similarity.test.sh
       - name: The libc benchmark script
         run: |
           rustup target add "$(uname -m)-unknown-linux-musl"
