@@ -424,3 +424,36 @@ fn a_repository_under_a_path_gets_the_token_stored_for_it_or_for_its_host_and_no
         );
     }
 }
+
+#[test]
+fn logging_out_of_a_repository_removes_the_hosts_token_that_would_have_been_sent_and_says_so() {
+    let world = world("logout-prefix");
+    let credentials = world.credentials();
+    std::fs::create_dir_all(credentials.parent().unwrap()).unwrap();
+    let key = world.base.clone();
+    std::fs::write(
+        &credentials,
+        serde_json::json!({"tokens": {key.clone(): "gw1_HOSTWIDE"}}).to_string(),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let repository = format!("{}/acme/demo", world.base);
+    let out = world.gw(&world.home, &["--server", &repository, "logout"], "", &[]);
+    let said = text(&out.stdout);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(
+        said.contains("logged out of") && said.contains(&format!("the token was stored for {key}")),
+        "{said}"
+    );
+    assert!(
+        !std::fs::read_to_string(&credentials)
+            .unwrap()
+            .contains("HOSTWIDE")
+    );
+    let again = world.gw(&world.home, &["--server", &repository, "logout"], "", &[]);
+    assert!(text(&again.stdout).contains("no token was stored"));
+}
