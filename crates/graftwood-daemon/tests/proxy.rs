@@ -271,3 +271,55 @@ fn a_chain_goes_through_the_daemon_and_the_servers_refusal_comes_back_unchanged(
         direct(&server, "POST", "/v1/changesets/chain", &empty)
     );
 }
+
+#[test]
+fn a_blame_goes_through_the_daemon_and_comes_back_the_same() {
+    let server = real_server();
+    let socket = daemon(&server, 4, 4);
+    let mut tip: Option<ChangesetInfo> = None;
+    for text in ["one\ntwo\n", "one\nTWO\nthree\n"] {
+        let blob = text.as_bytes();
+        let id = object_id(ObjectKind::Blob, blob);
+        let mut frames = FrameWriter::new();
+        frames.push(id, blob);
+        assert_eq!(
+            ask(&socket, "POST", "/v1/blobs", &frames.finish()).status,
+            200
+        );
+        let change = Change::Upsert {
+            path: RepoPath::new("a.txt").unwrap(),
+            kind: EntryKind::File,
+            blob: id,
+        };
+        let create = CreateChangeset::new(
+            tip.iter().map(|info| info.id).collect(),
+            vec![change],
+            "t",
+            text,
+        );
+        let created = ask(
+            &socket,
+            "POST",
+            "/v1/changesets",
+            &serde_json::to_vec(&create).unwrap(),
+        );
+        assert_eq!(created.status, 200);
+        tip = Some(serde_json::from_slice(&created.body).unwrap());
+    }
+    let url = format!("/v1/changesets/{}/blame/a.txt", tip.unwrap().id);
+    let through = ask(&socket, "GET", &url, b"");
+    assert_eq!(through.status, 200);
+    let answer: graftwood_core::BlameResponse = serde_json::from_slice(&through.body).unwrap();
+    assert_eq!(answer.lines, 3);
+    assert_eq!(
+        answer.runs.len(),
+        2,
+        "`one` from the first changeset, then `TWO` and `three` from the second"
+    );
+    assert_eq!(through, direct(&server, "GET", &url, b""));
+    let missing = format!("/v1/changesets/{}/blame/nope.txt", "0".repeat(64));
+    assert_eq!(
+        ask(&socket, "GET", &missing, b""),
+        direct(&server, "GET", &missing, b"")
+    );
+}

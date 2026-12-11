@@ -27,6 +27,7 @@
 //! | `GET` | `/v1/changesets/{id}/stat/{*path}` | — | `StatEntry` |
 //! | `GET` | `/v1/changesets/{id}/tree[/{*path}]` | `recursive`, `limit`, `after` in the query | `TreePage` |
 //! | `GET` | `/v1/changesets/{id}/files/{*path}` | — | the file's bytes |
+//! | `GET` | `/v1/changesets/{id}/blame/{*path}` | — | `BlameResponse` |
 //! | `POST` | `/v1/rebase` | `RebaseRequest` | `RebaseResponse`, or `409` with the conflicting `paths` |
 //! | `POST` | `/v1/revert` | `RevertRequest` | `RebaseResponse`, or `409` with the conflicting `paths` |
 //! | `POST` | `/v1/land` | `LandRequest` | `LandResponse`, or `409` (`MergeConflict` or `RefConflict`) |
@@ -50,11 +51,11 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use graftwood_core::{
-    ChainCreated, ChangesetInfo, ChangesetRecord, CreateChain, CreateChangeset, DiffPage,
-    DiffRequest, FetchObjects, IsAncestorRequest, IsAncestorResponse, LandRequest, LandResponse,
-    ListRefs, ListTreeRequest, LogPage, LogRequest, MergeBaseRequest, MergeBaseResponse, ObjectId,
-    RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, Repository, RevertRequest,
-    StatEntry, StoredObjects, TreePage, UpdateRef, decode_frames,
+    BlameResponse, ChainCreated, ChangesetInfo, ChangesetRecord, CreateChain, CreateChangeset,
+    DiffPage, DiffRequest, FetchObjects, IsAncestorRequest, IsAncestorResponse, LandRequest,
+    LandResponse, ListRefs, ListTreeRequest, LogPage, LogRequest, MergeBaseRequest,
+    MergeBaseResponse, ObjectId, RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath,
+    Repository, RevertRequest, StatEntry, StoredObjects, TreePage, UpdateRef, decode_frames,
 };
 use serde::Deserialize;
 
@@ -89,6 +90,7 @@ pub(crate) fn routes() -> Router<App> {
         .route("/v1/changesets/{id}/tree", get(list_root))
         .route("/v1/changesets/{id}/tree/{*path}", get(list_tree))
         .route("/v1/changesets/{id}/files/{*path}", get(read_file))
+        .route("/v1/changesets/{id}/blame/{*path}", get(blame))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 }
 
@@ -334,6 +336,14 @@ async fn stat(
 ) -> Result<Json<StatEntry>, ApiError> {
     let (id, path) = located(&id, path)?;
     Ok(Json(read(&repository).stat(id, &path)?))
+}
+
+async fn blame(
+    State(repository): State<App>,
+    Path((id, path)): Path<(String, String)>,
+) -> Result<Json<BlameResponse>, ApiError> {
+    let (id, path) = located(&id, path)?;
+    Ok(Json(read(&repository).blame(id, &path)?))
 }
 
 async fn read_file(

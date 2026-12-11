@@ -26,10 +26,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 
 use graftwood_proto::{
-    Change, Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary, CreateChain,
-    CreateChangeset, DiffPage, DiffRequest, EntryKind, ListRefs, ListTreeRequest, LogPage,
-    ObjectId, ObjectKind, RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest, StatEntry,
-    TreeEntry, TreePage, UpdateRef,
+    BlameResponse, Change, Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary,
+    CreateChain, CreateChangeset, DiffPage, DiffRequest, EntryKind, ListRefs, ListTreeRequest,
+    LogPage, ObjectId, ObjectKind, RebaseResponse, RefPage, RefValue, RepoPath, RevertRequest,
+    StatEntry, TreeEntry, TreePage, UpdateRef,
 };
 
 use crate::derived::{DerivedStore, Generation, PathHistory, SkipList};
@@ -1030,6 +1030,20 @@ impl Repository {
             None
         };
         Ok(RefPage::new(refs, next))
+    }
+
+    /// For each line of the file at `path` in `changeset`, the changeset on its first-parent line that last
+    /// wrote it, as runs of consecutive lines (`docs/specs/graftwood-blame.md`). A line unchanged across a
+    /// changeset keeps its older owner; a file deleted and added again is owned by the add.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotFound`] when `changeset` is not a changeset, [`Error::NoSuchPath`] when no
+    /// file lives at `path`, [`Error::Malformed`] for a file with a NUL byte, and
+    /// [`Error::LimitExceeded`] for a file past 16 MiB or 100,000 lines, or a path with more than
+    /// 5,000 versions.
+    pub fn blame(&self, changeset: ObjectId, path: &RepoPath) -> Result<BlameResponse> {
+        crate::blame::blame(self, changeset, path)
     }
 
     /// Moves a ref by compare-and-swap.

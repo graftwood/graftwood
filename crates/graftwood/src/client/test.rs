@@ -628,3 +628,28 @@ fn a_chain_is_created_on_a_real_server_and_repeated_only_when_refused() {
     assert!(ServerClient::new(url).create_chain(&request).is_err());
     assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+#[test]
+fn blame_reads_a_real_server_and_names_the_changeset_of_each_line() {
+    let client = ServerClient::new(real_server());
+    let h = history(&client);
+    // `history` writes README.md once, in the root; later changesets change other files.
+    let answer = client
+        .blame(h.merge, &RepoPath::new("README.md").unwrap())
+        .unwrap();
+    assert_eq!(answer.lines, 1);
+    assert_eq!(answer.runs.len(), 1);
+    assert_eq!(answer.runs[0].changeset, h.root);
+    // src/lib.rs was rewritten by the second changeset.
+    let lib = client
+        .blame(h.second, &RepoPath::new("src/lib.rs").unwrap())
+        .unwrap();
+    assert_eq!(lib.runs[0].changeset, h.second);
+    let error = client
+        .blame(h.merge, &RepoPath::new("no/such/file").unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::Server { code, .. } if code == "NotFound"),
+        "{error}"
+    );
+}
