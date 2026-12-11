@@ -181,6 +181,10 @@ attestation verifies, and the shipped binaries record `agent.*` context from the
   each, and `gw --json blame` carries each changeset's author and metadata, so an agent's `agent.model`
   shows on the lines it wrote. Not built: following a rename, and caching.
 
+Blame shipped in v0.2.8: its checksums match, an attestation verifies, the server `.deb` carries
+`graftwood-cache`, and the shipped `graftwood-server` and `gw` answer `gw blame` with each line's
+changeset and author.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
