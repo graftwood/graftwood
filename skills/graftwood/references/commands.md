@@ -25,6 +25,7 @@ and `gw skill`, which fail with `JsonUnsupported` and do nothing. Use it when yo
 | `restore` | `{"paths":[{"path":"a.txt","action":"restored"}]}`; `action` is `restored` or `removed` |
 | `log` | `{"changesets":[{"id":"<id>","lsn":7,"author":"a","message":"…","created_at":1}]}`, newest first |
 | `diff` | `{"changes":[{"path":"a.txt","change":"upsert"}]}`; `change` is `upsert` or `delete` |
+| `blame` | `{"path":"a.txt","changeset":"<id>","lines":3,"runs":[{"start":1,"lines":2,"changeset":"<id>","author":"a","metadata":{}}]}` |
 | `show` | `{"changeset":"<id>","author":"a","message":"m","created_at":1,"parents":["<id>"],"metadata":{"agent.model":"m"}}` |
 | `version` | `{"version":"0.2.4","protocol":[1,5]}` |
 | `server-info`, `remote check` | `{"server":"<url>","server_version":"0.2.4","protocol":[1,5]}` |
@@ -68,6 +69,21 @@ changesets that changed that file or anything under that directory.
 ```sh
 gw log
 gw log main --path services/api
+```
+
+### `gw blame PATH [--ref REF]`
+
+For each line of a file, says which changeset last wrote it, so you can tell why a line is there and
+who or what wrote it. One line per file line: `<short id> <author> <line>) <text>`. Follows the
+first-parent history of that path on the server, so it needs no history on your machine. A file that
+was renamed is blamed only back to the rename, and a file with a NUL byte, a directory, or a path that
+does not exist is an error (`NotFound` for the last two). With `--json` it prints the runs of lines, each
+with its changeset, author and metadata, so an agent's commits show their `agent.model`; then `gw show
+CHANGESET` has the rest.
+
+```sh
+gw blame src/lib.rs
+gw --json blame src/lib.rs --ref main
 ```
 
 ### `gw diff FROM TO [--path PATH]...`

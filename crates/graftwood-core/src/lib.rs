@@ -72,6 +72,7 @@
 //! # Ok::<(), graftwood_core::Error>(())
 //! ```
 
+mod blame;
 mod clock;
 mod derived;
 mod encoding;
@@ -103,12 +104,13 @@ pub use store::{
 // these types; nothing here redefines them.
 pub use graftwood_proto;
 pub use graftwood_proto::{
-    ChainCreated, ChainItem, Change, ChangesRequest, ChangesResponse, Changeset, ChangesetInfo,
-    ChangesetRecord, ChangesetSummary, CreateChain, CreateChangeset, DaemonInfo, DiffPage,
-    DiffRequest, EntryKind, ErrorBody, FetchObjects, IsAncestorRequest, IsAncestorResponse,
-    LandRequest, LandResponse, ListRefs, ListTreeRequest, ListedEntry, LogPage, LogRequest,
-    MergeBaseRequest, MergeBaseResponse, ObjectId, ObjectKind, PROTOCOL_VERSION, ParseIdError,
-    PathError, ReadFileRequest, RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath, Rescan,
-    RevertRequest, ServerInfo, StatEntry, StatRequest, StoredObjects, Token, TreeEntry, TreePage,
-    UpdateRef, WatchRequest, WatchResponse, daemon, is_compatible, server, version,
+    BlameResponse, BlameRun, ChainCreated, ChainItem, Change, ChangesRequest, ChangesResponse,
+    Changeset, ChangesetInfo, ChangesetRecord, ChangesetSummary, CreateChain, CreateChangeset,
+    DaemonInfo, DiffPage, DiffRequest, EntryKind, ErrorBody, FetchObjects, IsAncestorRequest,
+    IsAncestorResponse, LandRequest, LandResponse, ListRefs, ListTreeRequest, ListedEntry, LogPage,
+    LogRequest, MergeBaseRequest, MergeBaseResponse, ObjectId, ObjectKind, PROTOCOL_VERSION,
+    ParseIdError, PathError, ReadFileRequest, RebaseRequest, RebaseResponse, RefPage, RefValue,
+    RepoPath, Rescan, RevertRequest, ServerInfo, StatEntry, StatRequest, StoredObjects, Token,
+    TreeEntry, TreePage, UpdateRef, WatchRequest, WatchResponse, daemon, is_compatible, server,
+    version,
 };

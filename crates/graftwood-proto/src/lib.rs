@@ -62,6 +62,7 @@
 //! # Ok::<(), serde_json::Error>(())
 //! ```
 
+pub mod blame;
 pub mod changeset;
 pub mod daemon;
 pub mod diff;
@@ -77,6 +78,7 @@ pub mod transfer;
 pub mod tree;
 pub mod version;
 
+pub use blame::{BlameResponse, BlameRun};
 pub use changeset::{
     ChainCreated, ChainItem, Change, Changeset, ChangesetInfo, ChangesetRecord, CreateChain,
     CreateChangeset,

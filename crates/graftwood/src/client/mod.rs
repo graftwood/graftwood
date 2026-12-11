@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use graftwood_core::{
-    ChainCreated, ChangesRequest, ChangesResponse, ChangesetInfo, ChangesetRecord, CreateChain,
-    CreateChangeset, DaemonInfo, DiffPage, DiffRequest, ErrorBody, FetchObjects,
+    BlameResponse, ChainCreated, ChangesRequest, ChangesResponse, ChangesetInfo, ChangesetRecord,
+    CreateChain, CreateChangeset, DaemonInfo, DiffPage, DiffRequest, ErrorBody, FetchObjects,
     IsAncestorResponse, LandRequest, LandResponse, ListRefs, ListTreeRequest, LogPage, LogRequest,
     MAX_FETCH_OBJECTS, MergeBaseResponse, ObjectId, RebaseRequest, RebaseResponse, RefPage,
     RefValue, RepoPath, RevertRequest, ServerInfo, StatEntry, StoredObjects, Token, TreePage,
@@ -544,6 +544,22 @@ impl ServerClient {
             encode_path(path)
         ));
         self.retrying(|| bytes(&url, self.agent.get(&url).call()))
+    }
+
+    /// For each line of the file at `path` in `changeset`, the changeset that last wrote it, with
+    /// `GET /v1/changesets/{id}/blame/{path}`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`ServerClient::upload_blobs`]; a path that is not a file is [`Error::Server`] with
+    /// code `NotFound`, a file with a NUL byte `Malformed`, and a file or history past the bounds
+    /// `LimitExceeded`.
+    pub fn blame(&self, changeset: ObjectId, path: &RepoPath) -> Result<BlameResponse> {
+        let url = self.url(&format!(
+            "/v1/changesets/{changeset}/blame/{}",
+            encode_path(path)
+        ));
+        self.retrying(|| json(&url, self.agent.get(&url).call()))
     }
 
     /// Replays a changeset onto another with `POST /v1/rebase`.

@@ -1118,3 +1118,63 @@ fn context_survives_a_rebase_onto_another_writers_commit() {
         "the server's own key is there too"
     );
 }
+
+#[test]
+fn blame_prints_a_line_each_with_its_changeset_and_author_and_json_carries_the_agent_context() {
+    let (base, one, _) = two_copies("blame");
+    let dir = one.to_str().unwrap();
+    std::fs::write(one.join("a.txt"), b"a\nsecond line\nthird line\n").unwrap();
+    gw(&[
+        "commit",
+        "-m",
+        "grow a",
+        "--dir",
+        dir,
+        "--author",
+        "ada",
+        "--meta",
+        "agent.model=claude-opus-5-5",
+    ]);
+    std::fs::write(one.join("a.txt"), b"a\nSECOND LINE\nthird line\n").unwrap();
+    gw(&["commit", "-m", "shout", "--dir", dir, "--author", "bob"]);
+
+    let text = gw(&["--server", &base, "blame", "a.txt"]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    // The first line predates both commits: it is the import's, written by the default author.
+    assert!(
+        lines[0].ends_with(&format!("{DEFAULT_AUTHOR} 1) a")),
+        "{text}"
+    );
+    assert!(lines[1].contains(" bob 2) SECOND LINE"), "{text}");
+    assert!(lines[2].contains(" ada 3) third line"), "{text}");
+    for line in &lines {
+        assert!(line.as_bytes()[8] == b' ', "an 8-digit id first: {line}");
+    }
+
+    let shown = json(&["--server", &base, "blame", "a.txt"]);
+    assert_eq!(shown["path"], "a.txt");
+    assert_eq!(shown["lines"], 3);
+    let runs = shown["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[2]["author"], "ada");
+    assert_eq!(
+        runs[2]["metadata"]["agent.model"], "claude-opus-5-5",
+        "the agent shows in the blame"
+    );
+    assert_eq!(runs[0]["metadata"], serde_json::json!({}));
+    // At an older changeset, by id.
+    let history = json(&["--server", &base, "log"]);
+    let older = history["changesets"][1]["id"].as_str().unwrap().to_owned();
+    let then = json(&["--server", &base, "blame", "a.txt", "--ref", &older]);
+    assert_eq!(
+        then["runs"].as_array().unwrap().len(),
+        2,
+        "the import's line, and the grow's two"
+    );
+    // A path that is not a file is an error naming it.
+    let (_, object) = json_error(&["--server", &base, "blame", "nope.txt"]);
+    assert_eq!(object["code"], "NotFound");
+    let (_, bad) = json_error(&["--server", &base, "blame", "../x"]);
+    assert_eq!(bad["code"], "InvalidPath");
+}

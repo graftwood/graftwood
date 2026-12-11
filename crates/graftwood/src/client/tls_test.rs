@@ -16,7 +16,7 @@ use super::{ServerClient, Tls, is_loopback};
 use crate::Error;
 use crate::test_support::scratch;
 
-const VERSION: &str = r#"{"server_version":"1.0.0","protocol_version":[1,6]}"#;
+const VERSION: &str = r#"{"server_version":"1.0.0","protocol_version":[1,7]}"#;
 
 /// A certificate authority.
 struct Authority {
