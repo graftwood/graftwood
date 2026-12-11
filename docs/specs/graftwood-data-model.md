@@ -251,8 +251,8 @@ sees a changeset can always fetch its snapshot.
 
 ### Later kinds
 
-Line-level blame, copy detection, and a path index for file search are
-expected as later kinds. Each is a new `(kind, version)` and needs no change to
+Line-level blame (delivered as a query, [`graftwood-blame.md`](graftwood-blame.md)), copy
+detection, and a path index for file search are expected as later kinds. Each is a new `(kind, version)` and needs no change to
 stored changesets.
 
 ## Invariants

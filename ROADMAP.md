@@ -172,6 +172,12 @@ protocol 1.6 and prints `gw --json version`.
 Phases 16 and 17 shipped in v0.2.6, and the distribution recipes render against its real
 `SHA256SUMS`.
 
+- **Blame** ([spec](docs/specs/graftwood-blame.md), [plan](docs/plans/graftwood-blame.md)): `Blame`
+  (protocol 1.7) names, for each line of a file at a changeset, the changeset that last wrote it, as runs of
+  lines, from the first-parent history of the path on the server; `gw blame PATH [--ref REF]` prints a line
+  each, and `gw --json blame` carries each changeset's author and metadata, so an agent's `agent.model`
+  shows on the lines it wrote. Not built: following a rename, and caching.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
@@ -250,7 +256,7 @@ number, and end with the number in `benchmarks/README.md` changed.
 
 ## Later
 
-Line-level blame and merge, virtual checkouts,
+Line-level three-way merge, virtual checkouts,
 read access control.
 
 ## Out Of Scope
