@@ -55,34 +55,40 @@ platform, Grafthub, is how the project will be paid for. Four facts bear on the 
 
 ## Decision (proposed)
 
-Option 2, with a contributor agreement for what follows, and the second contributor's position settled first.
+**Option 5: license the whole project under Apache-2.0, after replacing the second contributor's lines by an
+independent clean-room rewrite.** The maintainer chose this on 2026-12-11 over keeping the engine copyleft (options
+2 and 3).
 
-- `graftwood-proto` and the client crate are licensed Apache-2.0 (patent grant, widely accepted); the rest stays
-  GPL-3.0-only. Grafthub depends only on the permissive crates and on released `graftwood-server` and `gw` binaries it
-  runs as separate processes.
-- **If the contributor cannot be reached or does not agree,** their code can be replaced and the replacement licensed
-  as you choose, but only by a genuinely independent rewrite: written from a specification of what the code does,
-  not by editing, translating, or paraphrasing their text, and ideally by someone who has not been working from their
-  files (a clean-room process, written down). A rewrite that follows their structure and names closely is still a
-  derivative of it. What cannot be done is to relicense code that remains theirs, or to relicense what has already
-  been released: the versions that were published under the GPL stay under it for everyone who received them, and the
-  history keeps them. Trivial or purely functional fragments, and files that came from a template, may not be
-  protected at all; a lawyer can say which. Try to reach them first and keep a record that you did.
-- Before any change of license: **ask the second contributor** whether they agree to the relicensing of their
-  contributions to those crates, or identify and rewrite what they wrote there. The proto crate is small; the
-  share of their lines in it is the thing to measure. Do not change a `license` field until that is answered.
-- Adopt the Developer Certificate of Origin (a `Signed-off-by` line, checked in CI) now, and a contributor license
-  agreement only if option 4 is chosen. A DCO keeps contributions' provenance clean; it does not grant relicensing
-  rights, so it does not by itself allow option 4.
-- Revisit AGPL for the server only if a hosted competitor appears; moving to it later needs the same agreements as
-  now, so the DCO and the contributor question are the work to do first either way.
-- This record is not legal advice. Have a lawyer read the final licensing before customers pay for anything.
+- **One license, Apache-2.0,** for every crate, the documentation, the web app, and the benchmarks, with a `NOTICE`
+  file. The patent grant and the permissive terms suit integrators, a hosted platform, and an on-premises edition
+  alike, and remove any question about what Grafthub may link.
+- **Nothing is relicensed until nothing of theirs remains.** The rewrite is complete when the authorship script
+  (`.github/scripts/authorship.sh`) reports no surviving line by the second contributor, outside the text of the
+  license itself, and a written record exists for each replaced file. Only then do the `license` fields, `LICENSE`,
+  and the headers change, in one pull request.
+- **How it is replaced** is the plan [`../plans/graftwood-apache-relicensing.md`](../plans/graftwood-apache-relicensing.md):
+  a strict clean room, with a behavior specification and new black-box tests written first by someone who has read the
+  original, implementation by an agent that has not, in a copy of the tree with no history and without the original
+  files, and a similarity check and a record before the original is deleted.
+- **Try to reach the contributor anyway,** and record the attempt. Their agreement, if it comes, does not make the
+  rewrite unnecessary to finish, but it settles any question about what came before. Whether an employer holds
+  rights in what they wrote is a question for the lawyer.
+- **The history keeps the GPL.** Versions released under GPL-3.0 stay under it for those who received them, and the
+  old commits remain; releases after the switch are Apache-2.0. The README and the release notes say so.
+- **Contributions from now on** carry the Developer Certificate of Origin (a `Signed-off-by` line, checked in CI).
+  No contributor license agreement is needed, since the license is already the one the project wants to distribute
+  under.
+- This record is not legal advice. Have a lawyer read the final licensing, the clean-room record, and the notice
+  files before customers pay for anything.
 
 ## Consequences
 
-- The platform can be closed source and, if ever shipped, is not bound by the GPL.
-- Integrators get a clean path (protocol and client under a permissive license).
-- Work: ask the contributor, measure their lines in the proto crate, change two `license` fields and two
-  `LICENSE` files, add the DCO check, write the contribution notes. None of it before the answer.
-- The GPL core stays a moat of goodwill, not of law: a competitor can host it. The defensible parts are the
-  platform, the operation, and the relationship.
+- A large rewrite: about 220 files and 13,000 lines, a third of it tests and a seventh documentation, before any license
+  field changes. The plan orders it so the protocol crate, which the platform links first, is done first.
+- Until the switch the repository is still GPL-3.0, and the new code written in the meantime is written to be
+  relicensed (the maintainer's own work, and the clean-room replacements).
+- The platform may be closed source and link every Graftwood crate.
+- A competitor may host Graftwood, as under the GPL; the defensible parts are the platform, the operation, and the
+  relationship.
+- Packaging, the site's footer, the Homebrew and Arch recipes, the notices, and the deny list all name the license and
+  change in the switch pull request.
