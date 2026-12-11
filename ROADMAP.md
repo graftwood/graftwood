@@ -163,6 +163,15 @@ protocol 1.6 and prints `gw --json version`.
   sums, and [`docs/distribution.md`](docs/distribution.md) says how to publish them and apt and
   yum repositories. **Nothing is published:** that needs a tap, an AUR account, and a signing key.
 
+- **Agent context** ([spec](docs/specs/graftwood-agent-context.md),
+  [plan](docs/plans/graftwood-agent-context.md)): a commit can say which agent, model, session and task
+  wrote it. `gw commit --meta agent.KEY=VALUE` and `GRAFTWOOD_AGENT_NAME`, `_MODEL`, `_SESSION`, and
+  `_TASK` record `agent.*` metadata (opt-in; a value is a short identifier, never prompt text; only the
+  `agent.` family is accepted), it survives a rebase, and `gw show` reads it back. The skill teaches it.
+
+Phases 16 and 17 shipped in v0.2.6, and the distribution recipes render against its real
+`SHA256SUMS`.
+
 ## Next
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the

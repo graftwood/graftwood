@@ -1,6 +1,6 @@
 # Graftwood agent context
 
-- **Status:** Draft
+- **Status:** Implemented (phase 18)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)

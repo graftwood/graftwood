@@ -20,7 +20,7 @@
 | [Graftwood JSON output](graftwood-json-output.md) | Implemented |
 | [Graftwood chain creation](graftwood-chain-creation.md) | Implemented |
 | [Graftwood distribution](graftwood-distribution.md) | Implemented |
-| [Graftwood agent context](graftwood-agent-context.md) | Draft |
+| [Graftwood agent context](graftwood-agent-context.md) | Implemented |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module
