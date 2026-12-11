@@ -137,6 +137,7 @@ it has one answer.
 | `Stat` | `changeset`, `path` | `{ kind, id }` or `NotFound` |
 | `ListTree` | `changeset`, `path?`, `recursive: bool`, `limit?`, `after?` | `entries: [{ path, kind, id }]`, `next?` |
 | `ReadFile` | `changeset`, `path` | the blob's bytes, or `NotFound` |
+| `Blame` | `changeset`, `path` (protocol 1.7) | `lines`, `runs: [{ start, lines, changeset }]`: the changeset that last wrote each line ([blame](graftwood-blame.md)) |
 
 These resolve a path against a changeset's root tree on the server, so a tool
 can read a handful of files without fetching trees. `ListTree` is paginated and
