@@ -37,7 +37,9 @@ fn unusable(message: &str) -> Error {
     }
 }
 
-/// Runs `gw login`: reads a token from `input`, checks it with the server, and stores it.
+/// Runs `gw login`: reads a token from `input`, checks it with the server, and stores it under the
+/// remote it was asked for: `--server https://host/acme/demo` for one repository, `--server https://host`
+/// for every repository on a host.
 pub(super) fn print_login(cli: &Cli, input: &mut impl Read, out: &mut impl Write) -> Result<()> {
     let server = cli.server();
     let mut text = String::new();
@@ -54,26 +56,32 @@ pub(super) fn print_login(cli: &Cli, input: &mut impl Read, out: &mut impl Write
     // The server is asked with this token and no other.
     let client = cli.link().client(&server).with_token(token);
     let who = client.whoami()?;
-    let (Some(path), Some(origin)) = (credentials::file_path(), credentials::origin(&server))
+    let (Some(path), Some(key)) = (credentials::file_path(), credentials::remote_key(&server))
     else {
         return Err(unusable("there is no home directory to keep a token in"));
     };
-    credentials::store_in(&path, &origin, token)?;
+    credentials::store_in(&path, &key, token)?;
     writeln!(out, "logged in to {server} as {}", describe(&who)).map_err(Error::Output)
 }
 
-/// Runs `gw logout`.
+/// Runs `gw logout`: removes the token that would be sent to the server, which may be one stored for
+/// the host, not for this repository, and says which.
 pub(super) fn print_logout(cli: &Cli, out: &mut impl Write) -> Result<()> {
     let server = cli.server();
-    let (Some(path), Some(origin)) = (credentials::file_path(), credentials::origin(&server))
+    let (Some(path), Some(remote)) = (credentials::file_path(), credentials::remote_key(&server))
     else {
         return Err(unusable("there is no home directory to keep a token in"));
     };
-    let had = credentials::remove_in(&path, &origin)?;
-    let line = if had {
-        format!("logged out of {server}")
-    } else {
-        format!("no token was stored for {server}")
+    let line = match credentials::matching_key_in(&path, &remote)? {
+        Some(key) => {
+            credentials::remove_in(&path, &key)?;
+            if key == remote {
+                format!("logged out of {server}")
+            } else {
+                format!("logged out of {server} (the token was stored for {key})")
+            }
+        }
+        None => format!("no token was stored for {server}"),
     };
     writeln!(out, "{line}").map_err(Error::Output)
 }

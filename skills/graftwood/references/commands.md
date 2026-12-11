@@ -177,7 +177,8 @@ The context stays on the changeset when it is rebased onto another writer's work
 
 A server can require a token on every request. The person who runs it gives you one that names what you
 may do and expires; you never make or widen one. `gw login` reads the token from standard input (run it as `gw login < token-file`, so the token is never in an argument), asks the
-server who it is, and stores it for that server only, in a file only you can read; `gw logout` removes it;
+server who it is, and stores it for that server only, in a file only you can read (for the remote you name, so
+`--server https://host/acme/demo` is one repository and `--server https://host` every repository on a host); `gw logout` removes it;
 `gw whoami` says who the server thinks you are, your scopes (`read`, `write`, `land:REF`), any path limit,
 and the expiry. `GRAFTWOOD_TOKEN` also works, and is sent only to a server named with `--server` or
 `GRAFTWOOD_SERVER`, never to the remote in a working copy's `.gw/config`. A token is a secret: do not
