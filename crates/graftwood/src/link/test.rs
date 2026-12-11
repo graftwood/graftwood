@@ -22,15 +22,27 @@ fn unavailable() -> Vec<u8> {
 }
 
 #[test]
-fn urls_are_compared_by_scheme_host_and_port() {
+fn urls_are_compared_by_scheme_host_port_and_path() {
     assert_eq!(
         normalize("http://Host:7878/"),
         Some("http://host:7878".into())
     );
     assert_eq!(normalize("http://host"), Some("http://host:80".into()));
+    // The path is part of a server's identity: a platform hosts many repositories on one host.
     assert_eq!(
         normalize("HTTPS://host/x/y?q"),
-        Some("https://host:443".into())
+        Some("https://host:443/x/y".into())
+    );
+    assert_eq!(
+        normalize("http://host/acme/demo/#top"),
+        Some("http://host:80/acme/demo".into()),
+        "a trailing slash, the query, and the fragment are not part of it"
+    );
+    assert_eq!(normalize("http://host//"), Some("http://host:80".into()));
+    assert_eq!(
+        normalize("http://host/Acme"),
+        Some("http://host:80/Acme".into()),
+        "a path keeps its case"
     );
     assert_eq!(normalize("http://u:p@host:1"), Some("http://host:1".into()));
     assert_eq!(normalize("http://[::1]:9"), Some("http://[::1]:9".into()));
@@ -51,6 +63,8 @@ fn the_same_server_is_recognized_however_it_is_spelled() {
     assert!(!same_server("http://a:1", "https://a:1"));
     assert!(!same_server("http://localhost:1", "http://127.0.0.1:1"));
     assert!(!same_server("nonsense", "nonsense"));
+    assert!(same_server("http://h/acme/demo", "http://H:80/acme/demo/"));
+    assert!(same_server("http://h", "http://h/"));
 }
 
 #[test]
@@ -232,4 +246,13 @@ fn a_daemon_in_a_directory_others_could_control_is_never_used() {
             .client(&server)
             .is_through_daemon()
     );
+}
+
+#[test]
+fn repositories_on_one_host_are_different_servers() {
+    assert!(!same_server("http://h/acme/demo", "http://h/acme/other"));
+    assert!(!same_server("http://h/acme/demo", "http://h/acme/demo2"));
+    assert!(!same_server("http://h/acme/demo", "http://h/acme"));
+    assert!(!same_server("http://h/acme/demo", "http://h"));
+    assert!(!same_server("http://h/Acme/demo", "http://h/acme/demo"));
 }

@@ -653,3 +653,24 @@ fn blame_reads_a_real_server_and_names_the_changeset_of_each_line() {
         "{error}"
     );
 }
+
+#[test]
+fn a_client_addresses_a_daemon_from_the_root_and_a_server_under_its_prefix() {
+    // A server behind a path prefix is addressed under it. A daemon is addressed from the root,
+    // since it holds the prefix and adds it to what it forwards; sending the prefix too would
+    // double it.
+    let direct = ServerClient::new("http://host:80/acme/demo/");
+    assert_eq!(direct.url("/v1/refs"), "http://host:80/acme/demo/v1/refs");
+    let through = ServerClient::through(
+        "http://host:80/acme/demo",
+        std::path::Path::new("/nonexistent.sock"),
+        super::Backoff::DEFAULT,
+        0,
+    );
+    assert_eq!(through.url("/v1/refs"), "http://localhost/v1/refs");
+    assert_eq!(
+        through.base(),
+        "http://host:80/acme/demo",
+        "the base is still the server's"
+    );
+}
