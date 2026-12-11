@@ -250,10 +250,33 @@ pub(crate) struct Tokens {
     state: Mutex<State>,
 }
 
+/// What identifies one version of the file: its modification time, which alone can repeat on a
+/// filesystem with coarse timestamps, with its length and, on Unix, its inode (the file is replaced
+/// by a rename, so every change is a new inode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+    inode: u64,
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let inode = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(not(unix))]
+    let inode = 0;
+    Some(Stamp {
+        modified: meta.modified().ok(),
+        len: meta.len(),
+        inode,
+    })
+}
+
 #[derive(Debug)]
 struct State {
     by_hash: HashMap<String, Arc<Entry>>,
-    seen: Option<SystemTime>,
+    seen: Option<Stamp>,
     checked: Instant,
     /// The last reload error that was reported, so a bad file is reported once.
     reported: Option<String>,
@@ -262,10 +285,9 @@ struct State {
 impl Tokens {
     /// Reads the file once; a server does not start on a file it cannot use.
     pub(crate) fn open(path: &Path) -> Result<Self> {
+        // Stamped before it is read, so a change made in between is noticed by the next reload.
+        let seen = stamp(path);
         let entries = load(path)?;
-        let seen = std::fs::metadata(path)
-            .and_then(|meta| meta.modified())
-            .ok();
         Ok(Self {
             path: path.to_owned(),
             state: Mutex::new(State {
@@ -289,9 +311,7 @@ impl Tokens {
     }
 
     fn reload(&self, state: &mut State) {
-        let modified = std::fs::metadata(&self.path)
-            .and_then(|meta| meta.modified())
-            .ok();
+        let modified = stamp(&self.path);
         if modified == state.seen {
             return;
         }
