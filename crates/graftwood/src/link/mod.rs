@@ -176,14 +176,17 @@ impl Link {
     }
 }
 
-/// Whether two server URLs name the same server: the same scheme, host, and
-/// port, ignoring case, a default port, and trailing slashes.
+/// Whether two server URLs name the same server: the same scheme, host, port, and path,
+/// ignoring the case of the scheme and host, a default port, and trailing slashes. A path is part
+/// of the identity because a platform serves many repositories from one host, each under its own
+/// prefix, and a daemon's object store belongs to one of them.
 fn same_server(a: &str, b: &str) -> bool {
     matches!((normalize(a), normalize(b)), (Some(a), Some(b)) if a == b)
 }
 
-/// `scheme://host:port` in lower case, with the scheme's default port filled
-/// in, or `None` for something that is not an http or https URL.
+/// `scheme://host:port/path` with the scheme and host in lower case, the scheme's default port
+/// filled in, and the query, the fragment, and trailing slashes dropped, or `None` for something
+/// that is not an http or https URL. The path keeps its case.
 pub(crate) fn normalize(url: &str) -> Option<String> {
     if url.starts_with("unix:") {
         // A socket is named by its path, which is its whole address.
@@ -197,6 +200,11 @@ pub(crate) fn normalize(url: &str) -> Option<String> {
         _ => return None,
     };
     let authority = rest.split(['/', '?', '#']).next()?;
+    let path = rest[authority.len()..]
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('/');
     let authority = authority
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
@@ -206,7 +214,7 @@ pub(crate) fn normalize(url: &str) -> Option<String> {
         }
         _ => (authority, default),
     };
-    (!host.is_empty()).then(|| format!("{scheme}://{}:{port}", host.to_ascii_lowercase()))
+    (!host.is_empty()).then(|| format!("{scheme}://{}:{port}{path}", host.to_ascii_lowercase()))
 }
 
 #[cfg(test)]

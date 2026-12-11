@@ -29,7 +29,13 @@ fn server() -> String {
 
 /// A daemon in front of `upstream`: its socket.
 fn daemon(upstream: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gwe-{}", std::process::id()));
+    // One directory per daemon: tests in this file run side by side.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "gwe-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -156,4 +162,30 @@ fn every_working_copy_command_works_through_a_daemon() {
     ]);
     assert_eq!(tree(&direct), tree(&mine));
     assert!(!ServerClient::new(&server).is_through_daemon());
+}
+
+#[test]
+fn a_daemon_serves_the_one_repository_it_forwards_to_and_no_other_on_the_same_host() {
+    // A platform hosts many repositories at one host, told apart by a path prefix. A daemon's object
+    // store is shared by everything it serves, so it must serve one repository only.
+    let server = server();
+    let demo = format!("{server}/acme/demo");
+    let socket = daemon(&demo);
+    let link = Link::at(&socket);
+    assert!(link.client(&demo).is_through_daemon());
+    assert!(
+        link.client(&format!("{demo}/")).is_through_daemon(),
+        "a trailing slash is the same repository"
+    );
+    for other in [
+        format!("{server}/acme/other"),
+        format!("{server}/acme/demo2"),
+        format!("{server}/acme"),
+        server.clone(),
+    ] {
+        assert!(
+            !link.client(&other).is_through_daemon(),
+            "{other} must not use a daemon that forwards to {demo}"
+        );
+    }
 }

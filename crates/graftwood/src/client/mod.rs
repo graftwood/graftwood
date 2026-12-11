@@ -150,6 +150,9 @@ impl ServerClient {
     ) -> Self {
         let mut client = Self::new(base);
         client.agent = crate::link::unix_agent(socket.to_path_buf());
+        // The daemon holds the server's address, path prefix included, and adds it to what it
+        // forwards, so a request to it is addressed from the root. A host is only a placeholder.
+        "http://localhost".clone_into(&mut client.origin);
         client.retry = backoff;
         client.daemon = true;
         client.journal_floor = journal_floor;
