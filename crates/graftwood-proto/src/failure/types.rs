@@ -1,31 +1,29 @@
-//! The error body type.
+//! Definitions for failure reporting.
 
 use serde::{Deserialize, Serialize};
 
 use crate::RepoPath;
 
-/// A machine-readable code and a human-readable message, plus the paths a
-/// `MergeConflict` names.
+/// The body of an unsuccessful reply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ErrorBody {
-    /// The error variant, such as `RefConflict` or `NotFound`.
+    /// A short machine-readable name for the failure.
     pub code: String,
-    /// What went wrong, for people.
+    /// A human-readable explanation.
     pub message: String,
-    /// The conflicting paths, in path order, for a `MergeConflict`; empty, and
-    /// absent from the JSON, for every other error.
+    /// The paths the failure is about; left out when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<RepoPath>,
-    /// On `Unavailable`: `Some(false)` when the tier refused the request
-    /// before forwarding or running it, so a write may be repeated. Absent
-    /// means unknown, and a client must not repeat a write blindly.
+    /// Whether the call reached the engine. `Some(false)` means a tier
+    /// refused before forwarding, so a write may safely be repeated; `None`
+    /// means it is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processed: Option<bool>,
 }
 
 impl ErrorBody {
-    /// Builds an error body.
+    /// Builds a body with no paths and an unknown `processed` state.
     #[must_use]
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
@@ -36,14 +34,14 @@ impl ErrorBody {
         }
     }
 
-    /// The same body, saying whether the request was processed.
+    /// Records whether the call was processed.
     #[must_use]
     pub fn with_processed(mut self, processed: bool) -> Self {
         self.processed = Some(processed);
         self
     }
 
-    /// The same body, naming `paths`.
+    /// Names the paths the failure concerns.
     #[must_use]
     pub fn with_paths(mut self, paths: Vec<RepoPath>) -> Self {
         self.paths = paths;

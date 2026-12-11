@@ -1,56 +1,55 @@
-//! The object id and object kind types.
+//! Definitions for object identity.
 
 use std::fmt;
 use std::str::FromStr;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::de::{self, Deserializer};
+use serde::{Deserialize, Serialize, Serializer};
 
-/// The content-derived name of a blob, tree, or changeset.
+/// The content hash that names an object: 32 bytes.
 ///
-/// Two objects with the same id have the same kind and the same bytes. The
-/// textual form is exactly 64 lowercase hexadecimal characters, and that is
-/// also the JSON form.
-///
-/// # Examples
+/// Its text form is 64 lowercase hexadecimal digits, two per byte, starting
+/// with the first byte. On the wire an id is a JSON string holding that text.
 ///
 /// ```
-/// # use graftwood_proto::ObjectId;
-/// let text = "00".repeat(31) + "ff";
-/// let id: ObjectId = text.parse()?;
-/// assert_eq!(id.as_bytes()[31], 0xff);
-/// assert_eq!(id.to_string(), text);
-/// # Ok::<(), graftwood_proto::ParseIdError>(())
+/// use graftwood_proto::ObjectId;
+///
+/// let id = ObjectId::from_bytes([0xab; 32]);
+/// let text = id.to_string();
+/// assert_eq!(text, "ab".repeat(32));
+/// assert_eq!(text.parse::<ObjectId>(), Ok(id));
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ObjectId([u8; 32]);
+pub struct ObjectId([u8; ObjectId::LEN]);
 
 impl ObjectId {
-    /// The length of an id in bytes.
+    /// The number of bytes in an id.
     pub const LEN: usize = 32;
 
-    /// Wraps 32 raw hash bytes.
+    /// Wraps raw hash bytes.
     #[must_use]
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
 
-    /// The raw hash bytes.
+    /// Borrows the underlying 32 bytes.
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
 }
 
+fn nibble(digit: char) -> Option<u8> {
+    match digit {
+        '0'..='9' => Some(digit as u8 - b'0'),
+        'a'..='f' => Some(digit as u8 - b'a' + 10),
+        _ => None,
+    }
+}
+
 impl fmt::Display for ObjectId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let mut text = [0u8; 64];
-        for (i, byte) in self.0.iter().enumerate() {
-            text[2 * i] = HEX[usize::from(byte >> 4)];
-            text[2 * i + 1] = HEX[usize::from(byte & 0x0f)];
-        }
-        // Every byte written above is an ASCII hex digit.
-        f.write_str(std::str::from_utf8(&text).map_err(|_| fmt::Error)?)
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
     }
 }
 
@@ -60,51 +59,14 @@ impl fmt::Debug for ObjectId {
     }
 }
 
-impl FromStr for ObjectId {
-    type Err = ParseIdError;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let bytes = text.as_bytes();
-        if bytes.len() != 2 * Self::LEN {
-            return Err(ParseIdError::Length(bytes.len()));
-        }
-        let mut id = [0u8; 32];
-        let (pairs, _) = bytes.as_chunks::<2>();
-        for (slot, [high, low]) in id.iter_mut().zip(pairs) {
-            *slot = (nibble(*high)? << 4) | nibble(*low)?;
-        }
-        Ok(Self(id))
-    }
-}
-
-fn nibble(digit: u8) -> Result<u8, ParseIdError> {
-    match digit {
-        b'0'..=b'9' => Ok(digit - b'0'),
-        b'a'..=b'f' => Ok(digit - b'a' + 10),
-        _ => Err(ParseIdError::Digit(char::from(digit))),
-    }
-}
-
-impl Serialize for ObjectId {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
-}
-
-impl<'de> Deserialize<'de> for ObjectId {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        text.parse().map_err(serde::de::Error::custom)
-    }
-}
-
-/// Why a string is not a valid [`ObjectId`].
+/// Why a string is not the text form of an [`ObjectId`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ParseIdError {
-    /// The string is not exactly 64 characters long; carries its length.
+    /// The string is not 64 bytes long; the payload is its length in bytes.
     Length(usize),
-    /// The string holds a character that is not a lowercase hex digit.
+    /// The string holds a character that is not `0-9a-f`; the payload is the
+    /// first such character.
     Digit(char),
 }
 
@@ -121,21 +83,55 @@ impl fmt::Display for ParseIdError {
 
 impl std::error::Error for ParseIdError {}
 
-/// What an object is. The kind is bound into the object's id, so a blob and a
-/// tree with the same bytes still have different ids.
+impl FromStr for ObjectId {
+    type Err = ParseIdError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        if text.len() != 2 * Self::LEN {
+            return Err(ParseIdError::Length(text.len()));
+        }
+        let mut values = Vec::with_capacity(text.len());
+        for digit in text.chars() {
+            values.push(nibble(digit).ok_or(ParseIdError::Digit(digit))?);
+        }
+        let mut bytes = [0_u8; Self::LEN];
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            *byte = (values[2 * i] << 4) | values[2 * i + 1];
+        }
+        Ok(Self(bytes))
+    }
+}
+
+impl Serialize for ObjectId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for ObjectId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(de::Error::custom)
+    }
+}
+
+/// The kinds of object a repository stores.
+///
+/// On the wire a kind is its snake-case name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ObjectKind {
-    /// A file's contents.
+    /// File contents.
     Blob,
-    /// One directory's entries.
+    /// A directory listing.
     Tree,
-    /// A unit of history.
+    /// A recorded set of changes.
     Changeset,
 }
 
 impl ObjectKind {
-    /// The kind's name as it appears in the hashed header.
+    /// The kind's name, which is also the word that opens the header of the
+    /// bytes that get hashed, and so is part of how ids are derived.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {

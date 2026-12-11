@@ -1,27 +1,27 @@
 [package]
 name = "graftwood-proto"
+description = "The wire vocabulary of Graftwood: object ids, repository paths, changesets, refs, error bodies, and the protocol version"
+documentation = "https://docs.rs/graftwood-proto"
+readme = "README.md"
+keywords = ["vcs", "source-control", "monorepo", "protocol"]
+categories = ["development-tools"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "The Graftwood protocol: object identifiers, changeset and ref payloads, and the protocol version."
-documentation = "https://docs.rs/graftwood-proto"
-readme = "README.md"
-keywords = ["vcs", "source-control", "monorepo", "protocol"]
-categories = ["development-tools"]
-
-# Deliberately dependency-light: this is the crate every client, tier, and
-# third-party tool links to speak the API, so it must cost them almost nothing.
-# Nothing here may pull in a transport, an async runtime, an HTTP client, or a
-# native library. CI asserts it.
-[dependencies]
-serde = { workspace = true }
-
-# The doc examples and the tests that pin each payload's wire form read and
-# write JSON; nothing in the library does, so a client never pays for it.
-[dev-dependencies]
-serde_json = { workspace = true }
 
 [lints]
 workspace = true
+
+[dependencies]
+# Derives the JSON forms of every payload type. This is the only runtime
+# dependency; nothing in the library pulls in a transport, an async runtime, an
+# HTTP client, or a native library, and a CI step checks that it stays so.
+serde = { workspace = true }
+
+[dev-dependencies]
+# Used by tests and doc examples to check the JSON forms. It is never linked
+# into the library itself, so no transport, runtime, HTTP client, or native
+# library can arrive through it.
+serde_json = { workspace = true }

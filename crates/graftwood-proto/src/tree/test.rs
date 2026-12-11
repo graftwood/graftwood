@@ -1,4 +1,4 @@
-//! Unit tests pinning the tree entry wire form.
+//! Unit tests for tree entries.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -6,35 +6,24 @@ use super::{EntryKind, TreeEntry};
 use crate::ObjectId;
 
 #[test]
-fn entry_serializes_to_its_wire_form() {
-    let id = ObjectId::from_bytes([1; 32]);
-    let entry = TreeEntry::new("lib.rs", EntryKind::Executable, id);
-    assert_eq!(
-        serde_json::to_value(&entry).unwrap(),
-        serde_json::json!({ "name": "lib.rs", "kind": "executable", "id": id.to_string() })
+fn an_entry_round_trips_through_json() {
+    let entry = TreeEntry::new("lib", EntryKind::Tree, ObjectId::from_bytes([2; 32]));
+    let text = serde_json::to_string(&entry).unwrap();
+    assert!(
+        text.starts_with(r#"{"name":"lib","kind":"tree","id":""#),
+        "{text}"
     );
-    let decoded: TreeEntry = serde_json::from_value(serde_json::to_value(&entry).unwrap()).unwrap();
-    assert_eq!(decoded, entry);
+    assert_eq!(serde_json::from_str::<TreeEntry>(&text).unwrap(), entry);
 }
 
 #[test]
-fn kinds_use_snake_case_names() {
-    let names: Vec<_> = [
-        EntryKind::File,
-        EntryKind::Executable,
-        EntryKind::Symlink,
-        EntryKind::Tree,
-    ]
-    .iter()
-    .map(|kind| serde_json::to_value(kind).unwrap())
-    .collect();
-    assert_eq!(
-        names,
-        [
-            serde_json::json!("file"),
-            serde_json::json!("executable"),
-            serde_json::json!("symlink"),
-            serde_json::json!("tree")
-        ]
-    );
+fn an_unknown_kind_is_refused() {
+    let id = ObjectId::from_bytes([0; 32]);
+    let text = format!(r#"{{"name":"x","kind":"socket","id":"{id}"}}"#);
+    assert!(serde_json::from_str::<TreeEntry>(&text).is_err());
+}
+
+#[test]
+fn a_missing_field_is_refused() {
+    assert!(serde_json::from_str::<TreeEntry>(r#"{"name":"x","kind":"file"}"#).is_err());
 }

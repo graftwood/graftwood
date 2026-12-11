@@ -1,65 +1,40 @@
-//! The Graftwood protocol: every payload type that crosses a process boundary.
+//! The wire vocabulary of Graftwood.
 //!
-//! Graftwood is a server-centric source control system: the server owns history
-//! and computes commits, rebases, and queries, while clients fetch exactly the
-//! objects they need. Every component — the engine, the node daemon, the
-//! regional cache, the server, and the `gw` client — speaks the same API. This
-//! crate is that API's vocabulary, so a tool that only makes calls depends on
-//! it alone. See `docs/specs/graftwood-api.md` for the operations it carries.
+//! Every value that crosses a process boundary between a Graftwood client and
+//! server is a type from this crate, and each type fixes the JSON form it has
+//! on the wire. That covers object ids, repository paths, tree entries,
+//! changesets and their requests, refs, error bodies, and the request and
+//! response payloads of the history, diff, blame, snapshot, rebase, access,
+//! and daemon APIs.
 //!
-//! # What is here
+//! The crate also holds [`PROTOCOL_VERSION`] and [`is_compatible`], the rule a
+//! client applies to decide whether it can bind to a server.
 //!
-//! - [`object`] — [`ObjectId`], the content-derived name of every object.
-//! - [`path`] — [`RepoPath`], a validated path relative to the repository root.
-//! - [`tree`] — [`TreeEntry`] and [`EntryKind`], what one directory holds.
-//! - [`changeset`] — [`CreateChangeset`], [`Changeset`], and their summaries.
-//! - [`refs`] — [`RefValue`], the compare-and-swap [`UpdateRef`], and the paged [`ListRefs`].
-//! - [`history`] — [`LogRequest`], [`ChangesetSummary`], and the ancestry requests.
-//! - [`diff`] — [`DiffRequest`] and the [`DiffPage`] it returns.
-//! - [`snapshot`] — [`StatRequest`], [`ListTreeRequest`], and their answers.
-//! - [`rebase`] — [`RebaseRequest`], [`RevertRequest`], [`LandRequest`], and
-//!   their answers.
-//! - [`transfer`] — the JSON halves of batched object upload and fetch.
-//! - [`failure`] — [`ErrorBody`], what every failed request carries.
-//! - [`server`] — [`ServerInfo`], what a server reports about itself.
-//! - [`daemon`] — [`DaemonInfo`] and the change-journal payloads only a node
-//!   daemon serves.
-//! - [`version`] — [`PROTOCOL_VERSION`] and the [`is_compatible`] bind rule.
+//! # What is not here
 //!
-//! # What is deliberately not here
-//!
-//! **No behavior.** Hashing, validation, and every operation live in
-//! `crates/graftwood-core`, which depends on this crate and re-exports it. A payload
-//! type describes what a request carries, not what the server does with it.
-//!
-//! **No transport.** This crate holds no connection, client, or codec, and
-//! depends on no async runtime, HTTP client, or native library. CI asserts it.
-//! Whatever transport carries these payloads — a local socket to the daemon or
-//! a network hop between tiers — it carries the same types.
-//!
-//! # This crate sits underneath the engine, not beside it
-//!
-//! `graftwood-core` **depends on this crate and re-exports all of it**, so
-//! `graftwood_core::ObjectId` and `graftwood_proto::object::ObjectId` are
-//! the *same type*, not structural twins. A parallel set of payload types for
-//! clients would mean a conversion at every call site that nothing checks.
+//! There is no transport, no async runtime, no I/O, and no behavior beyond
+//! validating and converting the values the crate defines. Code that hashes,
+//! stores, or answers requests belongs to the engine. The split is deliberate:
+//! a client that only makes calls can link this crate alone, without dragging
+//! in a server's dependencies.
 //!
 //! # Example
 //!
 //! ```
-//! use graftwood_proto::{CreateChangeset, PROTOCOL_VERSION, RefValue, is_compatible};
+//! use graftwood_proto::{Change, CreateChangeset, EntryKind, ObjectId, RepoPath};
 //!
-//! let body: CreateChangeset = serde_json::from_value(serde_json::json!({
-//!     "parents": [], "changes": [], "author": "agent", "message": "init"
-//! }))?;
-//! assert_eq!(body.author, "agent");
-//! assert!(is_compatible(PROTOCOL_VERSION));
+//! let blob = ObjectId::from_bytes([7; 32]);
+//! let change = Change::Upsert {
+//!     path: RepoPath::new("src/main.rs")?,
+//!     kind: EntryKind::File,
+//!     blob,
+//! };
+//! let request = CreateChangeset::new(vec![], vec![change], "agent", "add main");
 //!
-//! let main: RefValue = serde_json::from_value(serde_json::json!({
-//!     "name": "main", "target": "ab".repeat(32), "version": 1
-//! }))?;
-//! assert_eq!(main.version, 1);
-//! # Ok::<(), serde_json::Error>(())
+//! let text = serde_json::to_string(&request)?;
+//! let decoded: CreateChangeset = serde_json::from_str(&text)?;
+//! assert_eq!(decoded, request);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 pub mod access;

@@ -1,4 +1,4 @@
-//! Unit tests pinning the changeset payloads' wire forms.
+//! Unit tests for changes and changesets.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -8,135 +8,93 @@ use super::{
 };
 use crate::{EntryKind, ObjectId, RepoPath};
 
-fn id(byte: u8) -> ObjectId {
-    ObjectId::from_bytes([byte; 32])
+fn id(n: u8) -> ObjectId {
+    ObjectId::from_bytes([n; 32])
 }
 
-fn path(text: &str) -> RepoPath {
-    RepoPath::new(text).unwrap()
+fn gone(p: &str) -> Change {
+    Change::Delete {
+        path: RepoPath::new(p).unwrap(),
+    }
 }
 
-#[test]
-fn changes_serialize_with_an_op_tag() {
-    let upsert = Change::Upsert {
-        path: path("a/b.txt"),
-        kind: EntryKind::File,
-        blob: id(1),
-    };
-    assert_eq!(
-        serde_json::to_value(&upsert).unwrap(),
-        serde_json::json!({
-            "op": "upsert", "path": "a/b.txt", "kind": "file", "blob": id(1).to_string()
-        })
-    );
-    let delete = Change::Delete { path: path("c") };
-    assert_eq!(
-        serde_json::to_value(&delete).unwrap(),
-        serde_json::json!({ "op": "delete", "path": "c" })
-    );
-    assert_eq!(upsert.path().as_str(), "a/b.txt");
-    assert_eq!(delete.path().as_str(), "c");
+fn put(p: &str, n: u8) -> Change {
+    Change::Upsert {
+        path: RepoPath::new(p).unwrap(),
+        kind: EntryKind::Executable,
+        blob: id(n),
+    }
 }
 
 #[test]
-fn a_change_with_an_invalid_path_is_rejected() {
-    let decoded =
-        serde_json::from_value::<Change>(serde_json::json!({ "op": "delete", "path": "a//b" }));
-    assert!(decoded.is_err());
+fn a_change_reports_its_path_and_round_trips() {
+    for change in [gone("a"), put("b/c", 1)] {
+        let text = serde_json::to_string(&change).unwrap();
+        assert_eq!(serde_json::from_str::<Change>(&text).unwrap(), change);
+    }
+    assert_eq!(put("b/c", 1).path().as_str(), "b/c");
+    assert_eq!(gone("z").path().as_str(), "z");
 }
 
 #[test]
-fn create_request_defaults_its_metadata() {
-    let decoded: CreateChangeset = serde_json::from_value(serde_json::json!({
-        "parents": [], "changes": [], "author": "agent", "message": "init"
-    }))
-    .unwrap();
-    assert_eq!(
-        decoded,
-        CreateChangeset::new(vec![], vec![], "agent", "init")
-    );
+fn an_unknown_or_missing_operation_is_refused() {
+    assert!(serde_json::from_str::<Change>(r#"{"op":"move","path":"a"}"#).is_err());
+    assert!(serde_json::from_str::<Change>(r#"{"path":"a"}"#).is_err());
+    assert!(serde_json::from_str::<Change>(r#"{"op":"delete","path":"a//b"}"#).is_err());
 }
 
 #[test]
-fn stored_changesets_sort_changes_by_path() {
-    let request = CreateChangeset::new(
-        vec![id(9)],
-        vec![
-            Change::Delete { path: path("z") },
-            Change::Delete { path: path("a") },
-        ],
-        "agent",
-        "tidy",
-    );
-    let stored = Changeset::from_request(request, 42);
-    let paths: Vec<_> = stored.changes.iter().map(|c| c.path().as_str()).collect();
-    assert_eq!(paths, ["a", "z"]);
-    assert_eq!(stored.created_at, 42);
-    assert_eq!(stored.parents, [id(9)]);
-}
-
-#[test]
-fn info_serializes_to_its_wire_form() {
-    let info = ChangesetInfo::new(id(1), 7, id(2));
-    assert_eq!(
-        serde_json::to_value(info).unwrap(),
-        serde_json::json!({ "id": id(1).to_string(), "lsn": 7, "root_tree": id(2).to_string() })
-    );
-}
-
-#[test]
-fn records_flatten_the_summary_and_the_changeset() {
-    let changeset = Changeset::from_request(CreateChangeset::new(vec![], vec![], "a", "m"), 5);
-    let record = ChangesetRecord::new(ChangesetInfo::new(id(1), 0, id(2)), changeset);
-    let encoded = serde_json::to_value(&record).unwrap();
-    assert_eq!(encoded["lsn"], 0);
-    assert_eq!(encoded["created_at"], 5);
-    assert_eq!(encoded["author"], "a");
-    let decoded: ChangesetRecord = serde_json::from_value(encoded).unwrap();
-    assert_eq!(decoded, record);
-}
-
-#[test]
-fn a_chain_request_serializes_to_its_wire_form_and_metadata_may_be_absent() {
-    let change = Change::Delete {
-        path: path("a.txt"),
-    };
-    let mut item = ChainItem::new(vec![change.clone()], "bot", "first");
-    item.metadata
-        .insert("git.commit".to_owned(), "abc".to_owned());
-    let request = CreateChain::new(
+fn storing_a_request_orders_changes_and_keeps_ties_stable() {
+    let mut request = CreateChangeset::new(
         vec![id(1)],
-        vec![item.clone(), ChainItem::new(vec![change], "bot", "second")],
+        vec![put("m", 1), gone("c"), put("m", 2), gone("a")],
+        "me",
+        "go",
     );
-    let encoded = serde_json::to_value(&request).unwrap();
-    assert_eq!(encoded["parents"], serde_json::json!([id(1).to_string()]));
-    assert_eq!(encoded["changesets"][0]["message"], "first");
+    request.metadata.insert("k".into(), "v".into());
+    let kept = Changeset::from_request(request, 7_001);
     assert_eq!(
-        encoded["changesets"][0]["metadata"],
-        serde_json::json!({ "git.commit": "abc" })
+        kept.changes,
+        vec![gone("a"), gone("c"), put("m", 1), put("m", 2)]
     );
-    assert_eq!(
-        serde_json::from_value::<CreateChain>(encoded).unwrap(),
-        request
-    );
-    // A body with no `metadata` key decodes to an empty map, as `CreateChangeset` does.
-    let bare: ChainItem = serde_json::from_value(serde_json::json!({
-        "changes": [], "author": "a", "message": "m"
-    }))
-    .unwrap();
-    assert!(bare.metadata.is_empty());
+    assert_eq!((kept.created_at, kept.metadata.len()), (7_001, 1));
 }
 
 #[test]
-fn a_chain_answer_lists_one_summary_per_item() {
-    let answer = ChainCreated::new(vec![
-        ChangesetInfo::new(id(2), 7, id(3)),
-        ChangesetInfo::new(id(4), 8, id(5)),
-    ]);
-    let encoded = serde_json::to_value(&answer).unwrap();
-    assert_eq!(encoded["changesets"][1]["lsn"], 8);
+fn a_request_may_omit_metadata_but_a_stored_changeset_may_not() {
+    let request: CreateChangeset =
+        serde_json::from_str(r#"{"parents":[],"changes":[],"author":"a","message":"m"}"#).unwrap();
+    assert!(request.metadata.is_empty());
+    let stored = r#"{"parents":[],"changes":[],"author":"a","message":"m","created_at":1}"#;
+    assert!(serde_json::from_str::<Changeset>(stored).is_err());
+}
+
+#[test]
+fn a_record_flattens_both_halves() {
+    let info = ChangesetInfo::new(id(1), 2, id(3));
+    let set = Changeset::from_request(CreateChangeset::new(vec![], vec![], "a", "m"), 9);
+    let record = ChangesetRecord::new(info, set);
+    let value = serde_json::to_value(&record).unwrap();
+    assert_eq!(value.as_object().unwrap().len(), 9);
     assert_eq!(
-        serde_json::from_value::<ChainCreated>(encoded).unwrap(),
-        answer
+        serde_json::from_value::<ChangesetRecord>(value).unwrap(),
+        record
+    );
+}
+
+#[test]
+fn chain_types_round_trip_and_default_metadata() {
+    let item = ChainItem::new(vec![gone("a")], "bot", "one");
+    let chain = CreateChain::new(vec![id(5)], vec![item]);
+    let text = serde_json::to_string(&chain).unwrap();
+    assert_eq!(serde_json::from_str::<CreateChain>(&text).unwrap(), chain);
+    let bare: ChainItem =
+        serde_json::from_str(r#"{"changes":[],"author":"a","message":"m"}"#).unwrap();
+    assert!(bare.metadata.is_empty());
+    let created = ChainCreated::new(vec![ChangesetInfo::new(id(1), 1, id(2))]);
+    let text = serde_json::to_string(&created).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ChainCreated>(&text).unwrap(),
+        created
     );
 }

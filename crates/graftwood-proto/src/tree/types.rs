@@ -1,37 +1,40 @@
-//! The tree entry types.
+//! Definitions for tree entries.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ObjectId;
 
-/// What a tree entry points at.
+/// What a tree entry is.
+///
+/// For the first three kinds the entry's id names a blob (for a symlink, a
+/// blob holding the link target); for [`EntryKind::Tree`] it names a tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EntryKind {
-    /// A regular file; the entry's id is a blob.
+    /// A regular file.
     File,
-    /// An executable file; the entry's id is a blob.
+    /// A regular file with the executable bit set.
     Executable,
-    /// A symbolic link; the entry's id is a blob holding the link target.
+    /// A symbolic link.
     Symlink,
-    /// A directory; the entry's id is a tree.
+    /// A subdirectory.
     Tree,
 }
 
-/// One entry in a tree.
+/// One named child of a tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TreeEntry {
-    /// A single path component, unique within its tree.
+    /// The entry's name: one path component, never repeated inside the same tree.
     pub name: String,
-    /// What the entry points at.
+    /// What the entry is.
     pub kind: EntryKind,
-    /// The blob id for files and symlinks, the tree id for directories.
+    /// The object the entry points at.
     pub id: ObjectId,
 }
 
 impl TreeEntry {
-    /// Builds an entry.
+    /// Creates an entry from a name, a kind and the id it points at.
     #[must_use]
     pub fn new(name: impl Into<String>, kind: EntryKind, id: ObjectId) -> Self {
         Self {

@@ -1,4 +1,4 @@
-//! Unit tests pinning the error body wire form.
+//! Unit tests for failure reporting.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -6,59 +6,30 @@ use super::ErrorBody;
 use crate::RepoPath;
 
 #[test]
-fn error_body_serializes_to_its_wire_form() {
-    let body = ErrorBody::new("NotFound", "no such object");
-    let encoded = serde_json::to_value(&body).unwrap();
+fn optional_parts_are_written_only_when_present() {
+    let bare = ErrorBody::new("Boom", "it broke");
     assert_eq!(
-        encoded,
-        serde_json::json!({ "code": "NotFound", "message": "no such object" })
+        serde_json::to_string(&bare).unwrap(),
+        r#"{"code":"Boom","message":"it broke"}"#
     );
-    assert_eq!(serde_json::from_value::<ErrorBody>(encoded).unwrap(), body);
+    let full = bare
+        .with_paths(vec![RepoPath::new("a/b").unwrap()])
+        .with_processed(false);
+    let text = serde_json::to_string(&full).unwrap();
+    assert_eq!(
+        text,
+        r#"{"code":"Boom","message":"it broke","paths":["a/b"],"processed":false}"#
+    );
+    assert_eq!(serde_json::from_str::<ErrorBody>(&text).unwrap(), full);
 }
 
 #[test]
-fn a_body_written_before_paths_existed_still_decodes() {
-    let body: ErrorBody =
-        serde_json::from_value(serde_json::json!({ "code": "NotFound", "message": "gone" }))
-            .unwrap();
-    assert_eq!(body, ErrorBody::new("NotFound", "gone"));
-    assert_eq!(body.paths, []);
-}
-
-#[test]
-fn a_merge_conflict_body_lists_its_paths() {
-    let paths = vec![
-        RepoPath::new("a.txt").unwrap(),
-        RepoPath::new("src/lib.rs").unwrap(),
-    ];
-    let body = ErrorBody::new("MergeConflict", "2 paths conflict").with_paths(paths);
-    let encoded = serde_json::to_value(&body).unwrap();
-    assert_eq!(
-        encoded,
-        serde_json::json!({
-            "code": "MergeConflict",
-            "message": "2 paths conflict",
-            "paths": ["a.txt", "src/lib.rs"],
-        })
+fn absent_parts_read_as_empty_and_required_parts_are_required() {
+    let read: ErrorBody = serde_json::from_str(r#"{"code":"c","message":"m"}"#).unwrap();
+    assert_eq!(read.paths.len(), 0);
+    assert_eq!(read.processed, None);
+    assert!(serde_json::from_str::<ErrorBody>(r#"{"message":"m"}"#).is_err());
+    assert!(
+        serde_json::from_str::<ErrorBody>(r#"{"code":"c","message":"m","paths":["/"]}"#).is_err()
     );
-    assert_eq!(serde_json::from_value::<ErrorBody>(encoded).unwrap(), body);
-}
-
-#[test]
-fn an_unavailable_body_says_when_nothing_was_processed() {
-    let shed = ErrorBody::new("Unavailable", "busy").with_processed(false);
-    assert_eq!(
-        serde_json::to_value(&shed).unwrap(),
-        serde_json::json!({ "code": "Unavailable", "message": "busy", "processed": false })
-    );
-    let unknown = ErrorBody::new("Unavailable", "upstream down");
-    assert_eq!(
-        serde_json::to_value(&unknown).unwrap(),
-        serde_json::json!({ "code": "Unavailable", "message": "upstream down" }),
-        "absent means unknown"
-    );
-    let old: ErrorBody =
-        serde_json::from_value(serde_json::json!({ "code": "Unavailable", "message": "m" }))
-            .unwrap();
-    assert_eq!(old.processed, None);
 }

@@ -9,7 +9,7 @@
 Replace every line still written by the second contributor with an independent rewrite, then relicense the whole
 project under Apache-2.0 in one pull request. Nothing about the license changes until the gate below passes.
 
-**The gate:** `.github/scripts/authorship.sh 'Steven Enamakel'` prints `total 0`, and each replaced file has a record in
+**The gate:** `.github/scripts/authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions.tsv` prints `total 0`, and each replaced file has a record in
 `docs/relicensing/`. The license text itself (`LICENSE`) is ignored; it is replaced by the Apache-2.0 text in the
 switch.
 
@@ -141,6 +141,8 @@ tests passing. WP9's specifications are rewritten before they are used as input.
 ## Tasks
 
 - [x] WP0. The tools, this plan, the directory (`authorship.sh`, `similarity.py`, tests).
-- [ ] WP3. `graftwood-proto` (the pilot), then review of the process.
+- [x] WP3. `graftwood-proto` (the pilot): [record](../relicensing/records/WP3-proto.md). Lessons: a pure-interface crate converges on
+  the interface by necessity, so the gate takes an exceptions list of interface-forced lines
+  (`docs/relicensing/exceptions.tsv`) and the similarity review is by reading flagged runs; two revision passes were needed.
 - [ ] WP1, WP4, WP5, WP6, WP7, WP8, WP9, WP2.
 - [ ] WP10. The switch, when `authorship.sh` reports 0.

@@ -1,4 +1,4 @@
-//! The changeset payload types.
+//! Definitions for changes and changesets.
 
 use std::collections::BTreeMap;
 
@@ -6,28 +6,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::{EntryKind, ObjectId, RepoPath};
 
-/// One file-level change relative to a changeset's first parent.
+/// One edit to one file path.
+///
+/// On the wire a change is an object tagged by its `op` field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Change {
-    /// Create or replace the file at `path`. `kind` is never [`EntryKind::Tree`].
+    /// Create a file, or replace its contents.
     Upsert {
-        /// The file's path.
+        /// Where the file lives.
         path: RepoPath,
-        /// File, executable, or symlink.
+        /// The file's kind; callers must not use [`EntryKind::Tree`], though
+        /// the type does not check.
         kind: EntryKind,
-        /// The blob holding the new contents, already in the object store.
+        /// The blob holding the new contents.
         blob: ObjectId,
     },
-    /// Remove the file at `path`.
+    /// Remove a file.
     Delete {
-        /// The file's path.
+        /// The file to remove.
         path: RepoPath,
     },
 }
 
 impl Change {
-    /// The path the change touches.
+    /// The path this change touches, whichever variant it is.
     #[must_use]
     pub fn path(&self) -> &RepoPath {
         match self {
@@ -36,25 +39,25 @@ impl Change {
     }
 }
 
-/// A request to create a changeset.
+/// A request to record a new changeset.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CreateChangeset {
-    /// Parent changeset ids, first parent first; empty only for the root.
+    /// The changesets this one builds on.
     pub parents: Vec<ObjectId>,
-    /// Changes relative to the first parent, in any order.
+    /// The edits to apply.
     pub changes: Vec<Change>,
-    /// Who wrote it: a human or an agent.
+    /// Who is making the change.
     pub author: String,
-    /// The description.
+    /// The description of the change.
     pub message: String,
-    /// Tool metadata.
+    /// Free-form annotations; always written, and empty when absent in input.
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
 }
 
 impl CreateChangeset {
-    /// Builds a request with no metadata.
+    /// Creates a request whose metadata map starts out empty.
     #[must_use]
     pub fn new(
         parents: Vec<ObjectId>,
@@ -72,96 +75,101 @@ impl CreateChangeset {
     }
 }
 
-/// A changeset as stored: the request plus its server-assigned time, with
-/// changes sorted by path.
+/// A changeset as stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Changeset {
-    /// Parent changeset ids, first parent first.
+    /// The changesets this one builds on.
     pub parents: Vec<ObjectId>,
-    /// Changes relative to the first parent, sorted by path.
+    /// The edits, ordered by path.
     pub changes: Vec<Change>,
-    /// Who wrote it.
+    /// Who made the change.
     pub author: String,
-    /// The description.
+    /// The description of the change.
     pub message: String,
-    /// Creation time, milliseconds since the Unix epoch, set by the server.
+    /// When it was recorded, in milliseconds since the Unix epoch.
     pub created_at: u64,
-    /// Tool metadata, sorted by key.
+    /// Free-form annotations; required in input.
     pub metadata: BTreeMap<String, String>,
 }
 
 impl Changeset {
-    /// Builds a stored changeset from a request and its creation time,
-    /// sorting the changes by path.
+    /// Turns a request into its stored form, stamped with `created_at`.
+    ///
+    /// The changes are put in ascending path order; changes with equal paths
+    /// keep the order they were given in.
     #[must_use]
     pub fn from_request(request: CreateChangeset, created_at: u64) -> Self {
-        let mut changes = request.changes;
+        let CreateChangeset {
+            parents,
+            mut changes,
+            author,
+            message,
+            metadata,
+        } = request;
         changes.sort_by(|a, b| a.path().cmp(b.path()));
         Self {
-            parents: request.parents,
+            parents,
             changes,
-            author: request.author,
-            message: request.message,
+            author,
+            message,
             created_at,
-            metadata: request.metadata,
+            metadata,
         }
     }
 }
 
-/// What the server answers after appending a changeset.
+/// The summary of a stored changeset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ChangesetInfo {
-    /// The changeset's id.
+    /// Identifier of the stored changeset.
     pub id: ObjectId,
-    /// Its position in the log.
+    /// Sequence number assigned when it was appended to the log.
     pub lsn: u64,
-    /// The root tree of its snapshot.
+    /// The tree that results from applying it.
     pub root_tree: ObjectId,
 }
 
 impl ChangesetInfo {
-    /// Builds the summary.
+    /// Builds a summary.
     #[must_use]
     pub fn new(id: ObjectId, lsn: u64, root_tree: ObjectId) -> Self {
         Self { id, lsn, root_tree }
     }
 }
 
-/// A changeset read back from the log, with its summary.
+/// A changeset together with its summary, flattened into one JSON object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ChangesetRecord {
-    /// Id, log position, and root tree.
+    /// The summary fields.
     #[serde(flatten)]
     pub info: ChangesetInfo,
-    /// The changeset itself.
+    /// The changeset fields.
     #[serde(flatten)]
     pub changeset: Changeset,
 }
 
 impl ChangesetRecord {
-    /// Pairs a changeset with its summary.
+    /// Pairs a summary with its changeset.
     #[must_use]
     pub fn new(info: ChangesetInfo, changeset: Changeset) -> Self {
         Self { info, changeset }
     }
 }
 
-/// One changeset of a [`CreateChain`]: everything a [`CreateChangeset`] holds except its
-/// parents, which a chain fixes.
+/// One changeset within a [`CreateChain`]; its parent is the item before it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ChainItem {
-    /// Changes relative to the previous changeset of the chain (the first item's are relative
-    /// to its first parent), in any order.
+    /// The edits to apply.
     pub changes: Vec<Change>,
-    /// Who wrote it: a human or an agent.
+    /// Who is making the change.
     pub author: String,
-    /// The description.
+    /// The description of the change.
     pub message: String,
-    /// Tool metadata.
+    /// Free-form annotations; empty when absent in input.
     #[serde(default)]
     pub metadata: BTreeMap<String, String>,
 }
@@ -183,20 +191,21 @@ impl ChainItem {
     }
 }
 
-/// A request to create a linear run of changesets, each the child of the one before, in one
-/// request and one durable flush (`docs/specs/graftwood-chain-creation.md`).
+/// A request to record several changesets in sequence.
+///
+/// The engine, not this type, enforces that a chain holds between one and
+/// 1,000 items.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CreateChain {
-    /// The first changeset's parents, first parent first; empty only for the repository's
-    /// first changeset. Every later changeset has exactly one parent, the one before it.
+    /// The parents of the first changeset in the chain.
     pub parents: Vec<ObjectId>,
-    /// The changesets, in order: at least one and at most 1,000.
+    /// The changesets, oldest first.
     pub changesets: Vec<ChainItem>,
 }
 
 impl CreateChain {
-    /// Builds a request.
+    /// Builds a chain request.
     #[must_use]
     pub fn new(parents: Vec<ObjectId>, changesets: Vec<ChainItem>) -> Self {
         Self {
@@ -206,16 +215,16 @@ impl CreateChain {
     }
 }
 
-/// The answer to a [`CreateChain`]: one summary per item, in order.
+/// The reply to a [`CreateChain`]: a summary for each changeset recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ChainCreated {
-    /// The changesets created.
+    /// The summaries, in chain order.
     pub changesets: Vec<ChangesetInfo>,
 }
 
 impl ChainCreated {
-    /// Builds an answer.
+    /// Builds the reply.
     #[must_use]
     pub fn new(changesets: Vec<ChangesetInfo>) -> Self {
         Self { changesets }

@@ -1,76 +1,57 @@
-//! Unit tests pinning the ref payloads' wire forms.
+//! Unit tests for ref payloads.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{ListRefs, RefPage, RefValue, UpdateRef};
 use crate::ObjectId;
 
-#[test]
-fn ref_value_serializes_to_its_wire_form() {
-    let id = ObjectId::from_bytes([3; 32]);
-    let value = RefValue::new("main", id, 2);
-    let encoded = serde_json::to_value(&value).unwrap();
-    assert_eq!(
-        encoded,
-        serde_json::json!({ "name": "main", "target": id.to_string(), "version": 2 })
-    );
-    assert_eq!(serde_json::from_value::<RefValue>(encoded).unwrap(), value);
+fn id(n: u8) -> ObjectId {
+    ObjectId::from_bytes([n; 32])
 }
 
 #[test]
-fn update_ref_encodes_an_absent_expectation_as_null() {
-    let id = ObjectId::from_bytes([4; 32]);
-    let update = UpdateRef::new(None, id);
-    let encoded = serde_json::to_value(update).unwrap();
+fn an_empty_listing_request_is_an_empty_object() {
+    let text = serde_json::to_string(&ListRefs::new()).unwrap();
+    assert_eq!(text, "{}");
     assert_eq!(
-        encoded,
-        serde_json::json!({ "expected": null, "new": id.to_string() })
-    );
-    assert_eq!(
-        serde_json::from_value::<UpdateRef>(encoded).unwrap(),
-        update
-    );
-}
-
-#[test]
-fn a_list_request_omits_every_field_it_does_not_set() {
-    assert_eq!(
-        serde_json::to_value(ListRefs::new()).unwrap(),
-        serde_json::json!({})
-    );
-    let mut request = ListRefs::new();
-    request.prefix = Some("release".to_owned());
-    request.limit = Some(50);
-    request.after = Some("release/3".to_owned());
-    let encoded = serde_json::to_value(&request).unwrap();
-    assert_eq!(
-        encoded,
-        serde_json::json!({ "prefix": "release", "limit": 50, "after": "release/3" })
-    );
-    assert_eq!(
-        serde_json::from_value::<ListRefs>(encoded).unwrap(),
-        request
-    );
-    // A body written before the fields existed decodes to the same request as none.
-    assert_eq!(
-        serde_json::from_value::<ListRefs>(serde_json::json!({})).unwrap(),
+        serde_json::from_str::<ListRefs>("{}").unwrap(),
         ListRefs::new()
     );
 }
 
 #[test]
-fn a_ref_page_omits_next_on_the_last_page_and_decodes_without_it() {
-    let id = ObjectId::from_bytes([5; 32]);
-    let last = RefPage::new(vec![RefValue::new("main", id, 1)], None);
-    let encoded = serde_json::to_value(&last).unwrap();
-    assert_eq!(
-        encoded,
-        serde_json::json!({ "refs": [{ "name": "main", "target": id.to_string(), "version": 1 }] })
+fn a_listing_request_keeps_what_was_set() {
+    let mut request = ListRefs::new();
+    request.limit = Some(3);
+    request.prefix = Some("rel".into());
+    let text = serde_json::to_string(&request).unwrap();
+    assert_eq!(text, r#"{"prefix":"rel","limit":3}"#);
+    assert!(serde_json::from_str::<ListRefs>(r#"{"limit":-1}"#).is_err());
+}
+
+#[test]
+fn a_page_leaves_out_a_missing_continuation() {
+    let value = RefValue::new("main", id(1), 4);
+    let last = RefPage::new(vec![value.clone()], None);
+    assert!(!serde_json::to_string(&last).unwrap().contains("next"));
+    let more = RefPage::new(vec![value], Some("main".into()));
+    let text = serde_json::to_string(&more).unwrap();
+    assert_eq!(serde_json::from_str::<RefPage>(&text).unwrap(), more);
+}
+
+#[test]
+fn a_swap_writes_null_for_a_ref_that_must_not_exist() {
+    let create = UpdateRef::new(None, id(2));
+    let text = serde_json::to_string(&create).unwrap();
+    assert!(text.starts_with(r#"{"expected":null,"new":""#), "{text}");
+    assert_eq!(serde_json::from_str::<UpdateRef>(&text).unwrap(), create);
+    assert!(
+        serde_json::from_str::<UpdateRef>(&format!(r#"{{"new":"{}"}}"#, id(2)))
+            .is_ok_and(|u| u.expected.is_none())
     );
-    assert_eq!(serde_json::from_value::<RefPage>(encoded).unwrap(), last);
-    let more = RefPage::new(vec![], Some("main".to_owned()));
-    assert_eq!(
-        serde_json::to_value(&more).unwrap(),
-        serde_json::json!({ "refs": [], "next": "main" })
-    );
+}
+
+#[test]
+fn a_ref_value_needs_every_field() {
+    assert!(serde_json::from_str::<RefValue>(r#"{"name":"x","version":1}"#).is_err());
 }
