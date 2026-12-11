@@ -9,6 +9,11 @@
 //! measurements that noise does not trip them, and close enough that losing an
 //! optimization does.
 //!
+//! A budget that is over its limit is not failed on that measurement alone: [`confirmed`] measures
+//! its two cells again (as many extra runs as the first measurement took) and fails it only if the
+//! fastest run is still over. A shared CI runner can be busy for every run of one cell, and a
+//! regression is slow on every run, so only the second is repeated into a failure.
+//!
 //! The limits assume a fixture of a thousand files or more. On a tiny one the
 //! fixed costs (starting a server, a process per `git` command) dominate and
 //! Graftwood's ratios are worse: the CI smoke run on twenty files measured durable
@@ -151,6 +156,57 @@ const fn against_git(name: &'static str, scenario: Scenario, limit: f64) -> Budg
 ///
 /// Returns [`crate::Error::ZeroRuns`] when a measurement has no runs.
 pub fn violations(report: &Report, budgets: &[Budget]) -> Result<Vec<String>> {
+    Ok(evaluate(report, budgets)?
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect())
+}
+
+/// Checks `report` against `budgets` and, for each budget that is over its limit, measures its
+/// two cells `runs` more times with `measure` (a scenario and a backend) and checks it again on
+/// the larger set of runs. Only a budget that is still over is returned.
+///
+/// A cell is compared by its fastest run, which is the one a noisy neighbour disturbs least, so
+/// more runs can only make a slow measurement look like what it is. A real regression is slower on
+/// *every* run, so its fastest run stays over; a shared runner that happened to be busy for every
+/// run of one cell does not fail the check on a measurement nobody repeated.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::ZeroRuns`] when a measurement has no runs, and whatever `measure`
+/// returns.
+pub fn confirmed(
+    report: &mut Report,
+    budgets: &[Budget],
+    runs: usize,
+    mut measure: impl FnMut(Scenario, &'static str) -> Result<std::time::Duration>,
+) -> Result<Vec<String>> {
+    let offenders: Vec<Budget> = evaluate(report, budgets)?
+        .into_iter()
+        .map(|(budget, _)| budget)
+        .collect();
+    for budget in &offenders {
+        for (scenario, backend) in [
+            (budget.scenario, budget.backend),
+            (budget.against_scenario, budget.against_backend),
+        ] {
+            for _ in 0..runs {
+                let run = measure(scenario, backend)?;
+                if let Some(cell) = report
+                    .measurements
+                    .iter_mut()
+                    .find(|m| m.scenario == scenario && m.backend == backend)
+                {
+                    cell.runs.push(run);
+                }
+            }
+        }
+    }
+    violations(report, &offenders)
+}
+
+/// Each budget of `budgets` that `report` has over its limit, with the message that says so.
+fn evaluate(report: &Report, budgets: &[Budget]) -> Result<Vec<(Budget, String)>> {
     let mut over = Vec::new();
     for budget in budgets {
         if report.files < budget.min_files {
@@ -174,7 +230,9 @@ pub fn violations(report: &Report, budgets: &[Budget]) -> Result<Vec<String>> {
         }
         let ratio = top.as_secs_f64() / bottom.as_secs_f64();
         if ratio > budget.limit {
-            over.push(format!(
+            over.push((
+                *budget,
+                format!(
                 "{}: {} on {} took {:.1} ms against {} on {} at {:.1} ms, a ratio of {ratio:.2}; the limit is {}",
                 budget.name,
                 budget.scenario,
@@ -184,6 +242,7 @@ pub fn violations(report: &Report, budgets: &[Budget]) -> Result<Vec<String>> {
                 budget.against_backend,
                 bottom.as_secs_f64() * 1000.0,
                 budget.limit
+            ),
             ));
         }
     }

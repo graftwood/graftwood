@@ -163,7 +163,20 @@ fn run(args: &Args) -> Result<(String, Vec<String>)> {
         })?;
     }
     let over = if args.check {
-        check::violations(&report, &check::BUDGETS)?
+        // A budget over its limit is measured again before it fails: see `check::confirmed`.
+        let again = |scenario: Scenario, backend: &'static str| {
+            let run = backends
+                .iter()
+                .find(|(name, _)| *name == backend)
+                .map(|(_, run)| *run)
+                .ok_or(Error::ZeroRuns)?;
+            run(
+                scenario,
+                &fixture,
+                &args.workdir.join(format!("{backend}-{scenario}")),
+            )
+        };
+        check::confirmed(&mut report, &check::BUDGETS, args.runs, again)?
     } else {
         Vec::new()
     };
