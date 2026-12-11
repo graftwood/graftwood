@@ -192,6 +192,10 @@ changeset and author.
   `gw show` prints it. No new request or error. The simulation gained editors that share one file and a
   seventh invariant, that no editor's last landed edit is lost.
 
+Text merge shipped in v0.2.9: its checksums match, an attestation verifies, the server `.deb`s carry
+`graftwood-cache`, and the shipped `graftwood-server` and `gw` merge two working copies' edits to
+different lines of one file, with `gw show` printing `meta merged: f.txt`.
+
 ## Next
 
 
