@@ -67,6 +67,15 @@ pub enum Error {
         /// Why not.
         message: String,
     },
+    /// The credentials file cannot be used: other users can read it, or it does not parse or
+    /// cannot be written. No token was sent.
+    #[error("credentials file {}: {message}", path.display())]
+    Credentials {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong.
+        message: String,
+    },
     /// A remote URL cannot be used: it is not a server address, or it carries a secret.
     #[error("{url} cannot be the remote: {reason}")]
     BadRemote {
@@ -333,6 +342,7 @@ impl Error {
             Self::InsecureUrl { .. } => "InsecureUrl",
             Self::BadCaFile { .. } => "BadCaFile",
             Self::BadRemote { .. } => "BadRemote",
+            Self::Credentials { .. } => "Credentials",
             Self::BadMetadata { .. } => "BadMetadata",
             Self::WrongRepository { .. } => "WrongRepository",
             Self::MergeConflict { .. } => "MergeConflict",

@@ -16,24 +16,21 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{Request, State};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use graftwood_core::FetchObjects;
 use graftwood_tier::answer;
 
-use super::{Proxy, pass_on};
+use super::{Proxy, credential, pass_on};
 
 /// `POST /v1/objects`.
 pub(super) async fn objects(
     State(proxy): State<Arc<Proxy>>,
+    headers: HeaderMap,
     Json(request): Json<FetchObjects>,
 ) -> Response {
-    graftwood_tier::serve_objects(
-        &proxy.objects,
-        &proxy.bound,
-        &proxy.object_source,
-        request.ids,
-    )
-    .await
+    let source = proxy.objects_for(credential(&headers).as_deref());
+    graftwood_tier::serve_objects(&proxy.objects, &proxy.bound, &source, request.ids).await
 }
 
 /// `POST /v1/blobs`.

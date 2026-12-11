@@ -37,6 +37,8 @@ pub(crate) struct Proxy {
     /// Where object reads go: the regional cache when there is one, the server
     /// otherwise.
     object_source: ServerClient,
+    /// Whether `object_source` is a regional cache, which is sent no credential.
+    cached: bool,
     instance: String,
     bound: Bound,
     watching: Arc<Registry>,
@@ -55,6 +57,7 @@ impl Proxy {
         objects: Objects,
     ) -> Self {
         Self {
+            cached: cache.is_some(),
             object_source: cache.unwrap_or_else(|| upstream.clone()),
             upstream,
             instance,
@@ -63,6 +66,36 @@ impl Proxy {
             objects: Arc::new(objects),
         }
     }
+}
+
+impl Proxy {
+    /// The upstream, sending `authorization` (the caller's own `Authorization` header) when the
+    /// caller had one. The daemon holds no credential of its own: it passes on the one it is given,
+    /// to the server and nowhere else.
+    pub(super) fn upstream_for(&self, authorization: Option<&str>) -> ServerClient {
+        match authorization {
+            Some(value) => self.upstream.clone().with_authorization(value),
+            None => self.upstream.clone(),
+        }
+    }
+
+    /// Where object reads go for a caller with `authorization`: the regional cache when there is
+    /// one, which is sent no credential, and the server with the caller's otherwise.
+    pub(super) fn objects_for(&self, authorization: Option<&str>) -> ServerClient {
+        if self.cached {
+            self.object_source.clone()
+        } else {
+            self.upstream_for(authorization)
+        }
+    }
+}
+
+/// The `Authorization` header of a request, as text.
+pub(super) fn credential(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
 }
 
 /// The daemon's routes over `proxy`.
@@ -159,11 +192,12 @@ async fn pass_on(proxy: &Proxy, request: Request) -> Result<(Forwarded, Bytes), 
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    let authorization = credential(request.headers());
     let Ok(body) = to_bytes(request.into_body(), MAX_BODY_BYTES).await else {
         return Err(Box::new(StatusCode::BAD_REQUEST.into_response()));
     };
 
-    let upstream = proxy.upstream.clone();
+    let upstream = proxy.upstream_for(authorization.as_deref());
     let sent = body.clone();
     let call = tokio::task::spawn_blocking(move || {
         if method == Method::GET {

@@ -708,6 +708,7 @@ mod truth {
         "InsecureUrl",
         "BadCaFile",
         "BadRemote",
+        "Credentials",
         "WrongRepository",
         "NothingToRestore",
         "JsonUnsupported",
@@ -732,6 +733,7 @@ mod truth {
             Error::InsecureUrl { .. } => Some("InsecureUrl"),
             Error::BadCaFile { .. } => Some("BadCaFile"),
             Error::BadRemote { .. } => Some("BadRemote"),
+            Error::Credentials { .. } => Some("Credentials"),
             Error::WrongRepository { .. } => Some("WrongRepository"),
             Error::NothingToRestore { .. } => Some("NothingToRestore"),
             Error::JsonUnsupported { .. } => Some("JsonUnsupported"),
@@ -791,6 +793,8 @@ mod truth {
         "InvalidChange",
         "Malformed",
         "Unavailable",
+        "Unauthenticated",
+        "PermissionDenied",
     ];
 
     /// The backticked words of `text` that are written in CamelCase.

@@ -45,6 +45,7 @@ mod cli;
 mod client;
 mod commands;
 mod context;
+mod credentials;
 mod error;
 mod git;
 mod link;

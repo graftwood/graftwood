@@ -21,7 +21,7 @@ use graftwood_core::{
     IsAncestorResponse, LandRequest, LandResponse, ListRefs, ListTreeRequest, LogPage, LogRequest,
     MAX_FETCH_OBJECTS, MergeBaseResponse, ObjectId, RebaseRequest, RebaseResponse, RefPage,
     RefValue, RepoPath, RevertRequest, ServerInfo, StatEntry, StoredObjects, Token, TreePage,
-    UpdateRef, WatchRequest, WatchResponse, is_compatible,
+    UpdateRef, WatchRequest, WatchResponse, WhoAmI, is_compatible,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -62,6 +62,16 @@ impl Backoff {
     };
 }
 
+/// A credential that does not print: `{:?}` of a client must never show a token.
+#[derive(Clone)]
+struct Secret(String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
 /// A client for one Graftwood server.
 #[derive(Debug, Clone)]
 pub struct ServerClient {
@@ -79,6 +89,8 @@ pub struct ServerClient {
     /// Working copies with fewer tracked files than this are scanned, not
     /// looked up in the daemon's journal.
     journal_floor: usize,
+    /// The `Authorization` header value to send, when the server requires a token.
+    authorization: Option<Secret>,
 }
 
 impl ServerClient {
@@ -121,6 +133,7 @@ impl ServerClient {
             daemon: false,
             refusal: None,
             journal_floor: 0,
+            authorization: None,
         }
     }
 
@@ -163,6 +176,66 @@ impl ServerClient {
         self
     }
 
+    /// The same client, sending `token` as a bearer token with every request.
+    #[must_use]
+    pub fn with_token(mut self, token: &str) -> Self {
+        self.authorization = Some(Secret(format!("Bearer {token}")));
+        self
+    }
+
+    /// The same client, sending `value` as the `Authorization` header of every request: how a
+    /// daemon passes on the credential of the client it serves.
+    #[must_use]
+    pub fn with_authorization(mut self, value: &str) -> Self {
+        self.authorization = Some(Secret(value.to_owned()));
+        self
+    }
+
+    /// The same client, sending the token stored for its server's origin, or `GRAFTWOOD_TOKEN`
+    /// when the server was named with `--server` or `GRAFTWOOD_SERVER` (`named`). A credentials file
+    /// that cannot be used refuses every request, so a token is never silently left off.
+    #[must_use]
+    pub(crate) fn with_credentials(mut self, named: bool) -> Self {
+        match crate::credentials::token_for(&self.base, named) {
+            Ok(Some(token)) => self = self.with_token(&token),
+            Err(Error::Credentials { path, message }) => {
+                self.refusal = Some(Refusal::Credentials(path, message));
+            }
+            Ok(None) | Err(_) => {}
+        }
+        self
+    }
+
+    /// Asks the server who the token this client sends is, and what it may do, with
+    /// `GET /v1/whoami`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`ServerClient::upload_blobs`]; a token the server does not accept is
+    /// [`Error::Server`] with code `Unauthenticated`.
+    pub fn whoami(&self) -> Result<WhoAmI> {
+        let url = self.url("/v1/whoami");
+        self.retrying(|| json(&url, self.get(&url).call()))
+    }
+
+    /// A `GET` to `url`, with the credential when there is one.
+    fn get(&self, url: &str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+        let request = self.agent.get(url);
+        match &self.authorization {
+            Some(value) => request.header("authorization", &value.0),
+            None => request,
+        }
+    }
+
+    /// A `POST` to `url`, with the credential when there is one.
+    fn post(&self, url: &str) -> ureq::RequestBuilder<ureq::typestate::WithBody> {
+        let request = self.agent.post(url);
+        match &self.authorization {
+            Some(value) => request.header("authorization", &value.0),
+            None => request,
+        }
+    }
+
     /// The fewest tracked files for which the daemon's journal is consulted.
     pub(crate) fn journal_floor(&self) -> usize {
         self.journal_floor
@@ -190,7 +263,7 @@ impl ServerClient {
     /// protocol version does not bind to this client's.
     pub fn info(&self) -> Result<ServerInfo> {
         let url = self.url("/v1/version");
-        let info: ServerInfo = self.retrying(|| json(&url, self.agent.get(&url).call()))?;
+        let info: ServerInfo = self.retrying(|| json(&url, self.get(&url).call()))?;
         if !is_compatible(info.protocol_version) {
             return Err(Error::IncompatibleProtocol {
                 server: info.protocol_version,
@@ -209,7 +282,7 @@ impl ServerClient {
     /// answer cannot be read.
     pub fn forward_get(&self, path_and_query: &str) -> Result<Forwarded> {
         let url = self.url(path_and_query);
-        self.retrying(|| relayed(&url, self.agent.get(&url).call()))
+        self.retrying(|| relayed(&url, self.get(&url).call()))
     }
 
     /// Relays `POST path_and_query` with `body`, and returns the answer as it
@@ -226,7 +299,7 @@ impl ServerClient {
     ) -> Result<Forwarded> {
         let url = self.url(path_and_query);
         self.retrying(|| {
-            let mut request = self.agent.post(&url);
+            let mut request = self.post(&url);
             if let Some(content_type) = content_type {
                 request = request.header("content-type", content_type);
             }
@@ -244,7 +317,7 @@ impl ServerClient {
     /// not a [`DaemonInfo`].
     pub(crate) fn daemon_info(&self) -> Result<DaemonInfo> {
         let url = self.url("/v1/daemon");
-        self.retrying(|| json(&url, self.agent.get(&url).call()))
+        self.retrying(|| json(&url, self.get(&url).call()))
     }
 
     /// Asks the daemon to watch the working copy at `root` and returns a point
@@ -284,7 +357,6 @@ impl ServerClient {
         let url = self.url("/v1/blobs");
         self.retrying(|| {
             let request = self
-                .agent
                 .post(&url)
                 .header("content-type", "application/octet-stream");
             json(&url, request.send(frames))
@@ -307,7 +379,7 @@ impl ServerClient {
         let url = self.url("/v1/objects");
         fetch_split(ids, &mut |part| {
             let request = FetchObjects::new(part.to_vec());
-            self.retrying(|| bytes(&url, self.agent.post(&url).send_json(&request)))
+            self.retrying(|| bytes(&url, self.post(&url).send_json(&request)))
         })
     }
 
@@ -341,7 +413,7 @@ impl ServerClient {
     /// As for [`ServerClient::upload_blobs`].
     pub fn changeset(&self, id: ObjectId) -> Result<ChangesetRecord> {
         let url = self.url(&format!("/v1/changesets/{id}"));
-        self.retrying(|| json(&url, self.agent.get(&url).call()))
+        self.retrying(|| json(&url, self.get(&url).call()))
     }
 
     /// Reads a ref with `GET /v1/refs/{name}`.
@@ -352,7 +424,7 @@ impl ServerClient {
     /// [`Error::Server`] with code `NotFound`.
     pub fn get_ref(&self, name: &str) -> Result<RefValue> {
         let url = self.url(&format!("/v1/refs/{name}"));
-        self.retrying(|| json(&url, self.agent.get(&url).call()))
+        self.retrying(|| json(&url, self.get(&url).call()))
     }
 
     /// One page of refs in name order with `GET /v1/refs`. A server holding more refs
@@ -366,7 +438,7 @@ impl ServerClient {
     pub fn list_refs(&self, request: &ListRefs) -> Result<RefPage> {
         let url = self.url("/v1/refs");
         self.retrying(|| {
-            let mut call = self.agent.get(&url);
+            let mut call = self.get(&url);
             if let Some(prefix) = &request.prefix {
                 call = call.query("prefix", prefix);
             }
@@ -422,7 +494,7 @@ impl ServerClient {
     pub fn log(&self, request: &LogRequest) -> Result<LogPage> {
         let url = self.url("/v1/log");
         self.retrying(|| {
-            let mut call = self.agent.get(&url).query("from", request.from.to_string());
+            let mut call = self.get(&url).query("from", request.from.to_string());
             if let Some(until) = request.until {
                 call = call.query("until", until.to_string());
             }
@@ -450,7 +522,6 @@ impl ServerClient {
         let url = self.url("/v1/ancestry/is-ancestor");
         self.retrying(|| {
             let call = self
-                .agent
                 .get(&url)
                 .query("ancestor", ancestor.to_string())
                 .query("descendant", descendant.to_string());
@@ -468,7 +539,6 @@ impl ServerClient {
         let url = self.url("/v1/ancestry/merge-base");
         self.retrying(|| {
             let call = self
-                .agent
                 .get(&url)
                 .query("a", a.to_string())
                 .query("b", b.to_string());
@@ -498,7 +568,7 @@ impl ServerClient {
             "/v1/changesets/{changeset}/stat/{}",
             encode_path(path)
         ));
-        self.retrying(|| json(&url, self.agent.get(&url).call()))
+        self.retrying(|| json(&url, self.get(&url).call()))
     }
 
     /// Reads a page of a directory listing with
@@ -518,7 +588,7 @@ impl ServerClient {
             )),
         };
         self.retrying(|| {
-            let mut call = self.agent.get(&url);
+            let mut call = self.get(&url);
             if request.recursive {
                 call = call.query("recursive", "true");
             }
@@ -543,7 +613,7 @@ impl ServerClient {
             "/v1/changesets/{changeset}/files/{}",
             encode_path(path)
         ));
-        self.retrying(|| bytes(&url, self.agent.get(&url).call()))
+        self.retrying(|| bytes(&url, self.get(&url).call()))
     }
 
     /// For each line of the file at `path` in `changeset`, the changeset that last wrote it, with
@@ -559,7 +629,7 @@ impl ServerClient {
             "/v1/changesets/{changeset}/blame/{}",
             encode_path(path)
         ));
-        self.retrying(|| json(&url, self.agent.get(&url).call()))
+        self.retrying(|| json(&url, self.get(&url).call()))
     }
 
     /// Replays a changeset onto another with `POST /v1/rebase`.
@@ -595,13 +665,13 @@ impl ServerClient {
 
     fn post_json<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
         let url = self.url(path);
-        self.retrying(|| json(&url, self.agent.post(&url).send_json(body)))
+        self.retrying(|| json(&url, self.post(&url).send_json(body)))
     }
 
     /// [`ServerClient::post_json`] for a write.
     fn post_write<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
         let url = self.url(path);
-        self.retrying_write(|| json(&url, self.agent.post(&url).send_json(body)))
+        self.retrying_write(|| json(&url, self.post(&url).send_json(body)))
     }
 
     fn url(&self, path: &str) -> String {
@@ -676,6 +746,7 @@ impl Tls {
 enum Refusal {
     Insecure(String),
     CaFile(PathBuf, String),
+    Credentials(PathBuf, String),
 }
 
 impl Refusal {
@@ -683,6 +754,10 @@ impl Refusal {
         match self {
             Self::Insecure(url) => Error::InsecureUrl { url: url.clone() },
             Self::CaFile(path, message) => Error::BadCaFile {
+                path: path.clone(),
+                message: message.clone(),
+            },
+            Self::Credentials(path, message) => Error::Credentials {
                 path: path.clone(),
                 message: message.clone(),
             },
@@ -777,8 +852,16 @@ fn checked(
         Ok(body) => Err(Error::Server {
             url: url.to_owned(),
             status: status.as_u16(),
+            // A refusal for want of a token says what to do about it.
+            message: if status.as_u16() == 401 {
+                format!(
+                    "{}; run gw login, or set GRAFTWOOD_TOKEN (it is sent only to a server named with --server or GRAFTWOOD_SERVER)",
+                    body.message
+                )
+            } else {
+                body.message
+            },
             code: body.code,
-            message: body.message,
             processed: body.processed,
         }),
         Err(_) => Err(Error::Request {

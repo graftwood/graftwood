@@ -3,6 +3,7 @@
 //! [`Cli`] is the parsed command line; [`run`] executes it and writes the
 //! result to any [`Write`], so commands are tested without spawning a process.
 
+mod access;
 mod blame;
 
 use std::io::Write;
@@ -86,6 +87,7 @@ impl Cli {
     fn link(&self) -> Link {
         Link::find(self.daemon.as_deref(), self.no_daemon)
             .with_journal_floor(self.journal_min_files)
+            .with_named_server(self.server.as_deref())
             .with_tls(crate::client::Tls::new(
                 self.ca_file.clone(),
                 self.allow_insecure_http,
@@ -330,6 +332,13 @@ pub enum Command {
         #[arg(long)]
         path: Option<String>,
     },
+    /// Store a token for the server, read from standard input, after the server accepts it. The
+    /// token is kept in the credentials file for that server's origin only, and sent nowhere else.
+    Login,
+    /// Remove the token stored for the server.
+    Logout,
+    /// Say who the server thinks you are and what your token may do.
+    Whoami,
     /// For each line of a file, say which changeset last wrote it: one `<short id> <author>
     /// <line>) <text>` line per line. With `--json`, the runs of lines, each with its changeset's
     /// author and metadata (so `agent.model` shows). Follows the first-parent history of the
@@ -431,6 +440,9 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
         } => print_commit(cli, dir, author, message, meta, out),
         Command::Show { changeset } => print_show(cli, changeset, out),
         Command::Blame { path, ref_name } => blame::print_blame(cli, path, ref_name, out),
+        Command::Login => access::print_login(cli, &mut std::io::stdin().lock(), out),
+        Command::Logout => access::print_logout(cli, out),
+        Command::Whoami => access::print_whoami(cli, out),
         Command::Status { dir, verbose } => print_status(cli, dir, *verbose, out),
         Command::Update { dir } => print_update(cli, dir, out),
         Command::Restore { paths, dir } => print_restore(cli, dir, paths, out),
@@ -489,6 +501,9 @@ fn json_unsupported(command: &Command) -> Option<&'static str> {
         | Command::Diff { .. }
         | Command::Show { .. }
         | Command::Blame { .. }
+        | Command::Login
+        | Command::Logout
+        | Command::Whoami
         | Command::Version
         | Command::ServerInfo
         | Command::Remote { .. }

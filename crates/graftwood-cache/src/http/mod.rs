@@ -104,10 +104,13 @@ impl Cache {
                 }
             }
         }
-        let upstream = ServerClient::new(&config.upstream).with_tls(&Tls::new(
+        let mut upstream = ServerClient::new(&config.upstream).with_tls(&Tls::new(
             config.ca_file.clone(),
             config.allow_insecure_http,
         ));
+        if let Some(path) = &config.upstream_token_file {
+            upstream = upstream.with_token(&read_token(path)?);
+        }
         Ok(Self {
             listeners,
             local_addr: local_addr.unwrap_or_else(|| SocketAddr::from(([0, 0, 0, 0], 0))),
@@ -195,4 +198,32 @@ pub async fn shutdown_signal() {
         () = ctrl_c => {}
         () = terminate => {}
     }
+}
+
+/// Reads the token the cache sends to its upstream, refusing a file other users can read.
+fn read_token(path: &std::path::Path) -> Result<String> {
+    let fail = |message: String| Error::UpstreamToken {
+        path: path.to_owned(),
+        message,
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)
+            .map_err(|error| fail(error.to_string()))?
+            .permissions()
+            .mode();
+        if mode & 0o077 != 0 {
+            return Err(fail(format!(
+                "mode {:o} lets other users read it; run chmod 600",
+                mode & 0o777
+            )));
+        }
+    }
+    let text = std::fs::read_to_string(path).map_err(|error| fail(error.to_string()))?;
+    let token = text.trim();
+    if token.is_empty() {
+        return Err(fail("it holds no token".to_owned()));
+    }
+    Ok(token.to_owned())
 }

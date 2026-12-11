@@ -1178,3 +1178,23 @@ fn blame_prints_a_line_each_with_its_changeset_and_author_and_json_carries_the_a
     let (_, bad) = json_error(&["--server", &base, "blame", "../x"]);
     assert_eq!(bad["code"], "InvalidPath");
 }
+
+#[test]
+fn whoami_is_described_whatever_the_server_says() {
+    use super::access::describe;
+    use graftwood_core::{PrincipalInfo, WhoAmI};
+    assert_eq!(
+        describe(&WhoAmI::open()),
+        "anyone: this server does not require a token; scopes read, write, land:*"
+    );
+    let limited = WhoAmI::new(
+        Some(PrincipalInfo::new("ci-bot", "agent")),
+        vec!["read".into(), "land:main".into()],
+        vec!["services/api".into(), "docs".into()],
+        Some(1_800_000_000_000),
+    );
+    assert_eq!(
+        describe(&limited),
+        "ci-bot (agent); scopes read, land:main; may create changesets under services/api, docs; expires at 1800000000000 ms since the epoch"
+    );
+}
