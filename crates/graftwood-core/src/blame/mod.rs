@@ -13,7 +13,7 @@
 //! the repository. Bounds keep it so: [`MAX_LINES`], [`MAX_BYTES`], [`MAX_VERSIONS`], and
 //! [`MAX_EDITS`] for one comparison.
 
-mod diff;
+pub(crate) mod diff;
 
 use graftwood_proto::{BlameResponse, BlameRun, EntryKind, ObjectId, RepoPath};
 

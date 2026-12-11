@@ -6,7 +6,7 @@
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)
 - **Related:** [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md),
   [`graftwood-blame.md`](graftwood-blame.md), [`graftwood-data-model.md`](graftwood-data-model.md)
-- **Plan:** [`../plans/graftwood-text-merge.md`](../plans/graftwood-text-merge.md) 
+- **Plan:** [`../plans/graftwood-text-merge.md`](../plans/graftwood-text-merge.md)
 - **Phase:** 20 of the [delivery phases](graftwood-architecture.md#delivery-phases)
 
 When a rebase finds one file changed on both sides, it can **merge the two versions line by line**
