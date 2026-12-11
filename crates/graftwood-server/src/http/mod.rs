@@ -15,6 +15,7 @@ use axum::{Json, Router};
 use graftwood_core::{PROTOCOL_VERSION, Repository, ServerInfo};
 use tokio::net::TcpListener;
 
+use crate::auth::{self, Auth, Tokens};
 use crate::shed::{self, Gate};
 use crate::{Error, Listen, Result, ServerConfig, SharedRepository, api, serve};
 
@@ -35,14 +36,21 @@ pub fn router(repository: SharedRepository) -> Router {
         repository,
         Gate::new(defaults.max_in_flight, defaults.max_queued),
         defaults.max_ref_page,
+        Auth::open(),
     )
 }
 
 /// The routes behind a load-shedding gate. `/healthz` and `/v1/version` sit
 /// outside it, so a busy server still answers a health check.
-fn router_with(repository: SharedRepository, gate: Arc<Gate>, max_ref_page: u32) -> Router {
+fn router_with(
+    repository: SharedRepository,
+    gate: Arc<Gate>,
+    max_ref_page: u32,
+    auth: Auth,
+) -> Router {
     let api = api::routes()
         .with_state(api::App::new(repository, max_ref_page))
+        .route_layer(from_fn_with_state(auth, auth::guard))
         .layer(from_fn_with_state(gate, shed::shed));
     Router::new()
         .route("/healthz", get(healthz))
@@ -69,6 +77,7 @@ pub struct Server {
     gate: Arc<Gate>,
     max_ref_page: u32,
     bounds: serve::Bounds,
+    auth: Auth,
 }
 
 impl Server {
@@ -82,6 +91,11 @@ impl Server {
     /// Returns [`Error::DataDir`] when the data directory cannot be opened,
     /// and [`Error::Bind`] when the address cannot be bound.
     pub async fn bind(config: &ServerConfig) -> Result<Self> {
+        // The tokens come first too: a file that cannot be used stops the server before it listens.
+        let auth = match &config.tokens_file {
+            Some(file) => Auth::closed(Tokens::open(file)?),
+            None => Auth::open(),
+        };
         let repository = match &config.data_dir {
             Some(path) => {
                 graftwood_store::open_repository(path).map_err(|source| Error::DataDir {
@@ -97,7 +111,10 @@ impl Server {
         for listen in &config.listen {
             match listen {
                 Listen::Tcp(addr) => {
-                    if !addr.ip().is_loopback() && !config.allow_remote_clients {
+                    if !addr.ip().is_loopback()
+                        && !config.allow_remote_clients
+                        && config.tokens_file.is_none()
+                    {
                         return Err(Error::RemoteClientsNotAllowed { addr: *addr });
                     }
                     let bind_error = |source| Error::Bind {
@@ -126,6 +143,7 @@ impl Server {
                 max_connections: config.max_connections,
                 header_timeout: std::time::Duration::from_millis(config.header_timeout_ms),
             },
+            auth,
         })
     }
 
@@ -151,7 +169,7 @@ impl Server {
     pub async fn serve(self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<()> {
         serve::run(
             self.listeners,
-            router_with(self.repository, self.gate, self.max_ref_page),
+            router_with(self.repository, self.gate, self.max_ref_page, self.auth),
             self.bounds,
             shutdown,
         )

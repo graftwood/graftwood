@@ -15,6 +15,7 @@
 //! | Method | Path | Response |
 //! | --- | --- | --- |
 //! | `GET` | `/healthz` | `200 ok` while the process is serving |
+//! | `GET` | `/v1/whoami` | what the caller's token may do, as `WhoAmI` |
 //! | `GET` | `/v1/version` | [`ServerInfo`] as JSON |
 //! | `POST` | `/v1/blobs` | upload a batch of blob frames |
 //! | `POST` | `/v1/objects` | fetch a batch of trees and blobs as frames |
@@ -59,7 +60,9 @@
 //! No source control logic. Hashing, validation, the log, and refs live in the
 //! `graftwood-core` engine; this crate translates HTTP to engine calls and back.
 
+mod admin;
 mod api;
+mod auth;
 mod combiner;
 mod config;
 mod error;
@@ -68,7 +71,19 @@ mod serve;
 mod shed;
 
 pub use api::{ApiError, MAX_BODY_BYTES, SharedRepository};
-pub use config::{DEFAULT_LISTEN, Listen, ServerConfig};
+pub use config::{Command, DEFAULT_LISTEN, Listen, ServerConfig, TokenAction, TokenKind};
 pub use error::{Error, Result};
 pub use graftwood_core::ServerInfo;
 pub use http::{Server, router, shutdown_signal};
+
+/// Runs a command that is not serving, writing its output to `out`.
+///
+/// # Errors
+///
+/// Returns [`Error::Tokens`] for an invalid argument, an unusable tokens file, or a revoke that
+/// matches nothing.
+pub fn run_command(command: &Command, out: &mut impl std::io::Write) -> Result<()> {
+    match command {
+        Command::Tokens { action } => admin::run(action, out),
+    }
+}

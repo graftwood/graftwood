@@ -32,6 +32,11 @@ clap = { workspace = true }
 # The tree listing's query string, whose changeset and path come from the URL
 # path instead, so no protocol type matches it.
 serde = { workspace = true }
+# The tokens file is JSON, and the `tokens` commands print it.
+serde_json = { workspace = true }
+# A token is stored as its BLAKE3 hash and found by it, the hash the engine already uses,
+# so the file never holds a secret.
+blake3 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 
@@ -41,8 +46,6 @@ tokio = { workspace = true }
 graftwood-core = { workspace = true, features = ["testing"] }
 # The integration tests call a running server over real HTTP.
 ureq = { workspace = true }
-# The API tests send typed payloads as JSON bodies.
-serde_json = { workspace = true }
 
 [lints]
 workspace = true

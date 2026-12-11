@@ -533,11 +533,32 @@ fn query_errors_have_deliberate_statuses() {
             StatusCode::NOT_FOUND,
             "NotFound",
         ),
+        (
+            ApiError::Unauthenticated,
+            StatusCode::UNAUTHORIZED,
+            "Unauthenticated",
+        ),
+        (
+            ApiError::PermissionDenied("token x needs write".to_owned()),
+            StatusCode::FORBIDDEN,
+            "PermissionDenied",
+        ),
     ];
     for (error, status, code) in cases {
         let (actual, body) = error.parts();
         assert_eq!((actual, body.code.as_str()), (status, code), "{error:?}");
     }
+}
+
+#[test]
+fn an_unauthenticated_answer_carries_a_bearer_challenge_and_a_denial_does_not() {
+    use axum::response::IntoResponse;
+    let refused = ApiError::Unauthenticated.into_response();
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(refused.headers()["www-authenticate"], "Bearer");
+    let denied = ApiError::PermissionDenied("no".to_owned()).into_response();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert!(denied.headers().get("www-authenticate").is_none());
 }
 
 /// A repository with `main` at a root holding `a.txt`.

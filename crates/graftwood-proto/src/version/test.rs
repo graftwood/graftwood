@@ -4,7 +4,7 @@ use super::{PROTOCOL_VERSION, binds, is_compatible};
 
 #[test]
 fn the_shipped_contract_version_is_pinned() {
-    assert_eq!(PROTOCOL_VERSION, (1, 7));
+    assert_eq!(PROTOCOL_VERSION, (1, 8));
 }
 
 #[test]
@@ -14,7 +14,7 @@ fn the_contract_binds_to_itself() {
 
 #[test]
 fn a_newer_minor_on_the_server_side_binds() {
-    assert!(is_compatible((1, 7)));
+    assert!(is_compatible((1, 8)));
     assert!(is_compatible((1, 97)));
 }
 
@@ -67,4 +67,10 @@ fn a_different_major_is_rejected() {
     assert!(!is_compatible((0, 0)));
     assert!(!is_compatible((2, 0)));
     assert!(!is_compatible((2, 97)));
+}
+
+#[test]
+fn a_phase_21_client_needs_a_server_that_answers_whoami() {
+    // 1.8 adds `GET /v1/whoami`, which a 1.7 server does not serve.
+    assert!(!is_compatible((1, 7)));
 }

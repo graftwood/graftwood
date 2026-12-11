@@ -12,6 +12,7 @@
 //!
 //! | Method | Path | Request | Response |
 //! | --- | --- | --- | --- |
+//! | `GET` | `/v1/whoami` | — | `WhoAmI` |
 //! | `POST` | `/v1/blobs` | blob frames | `StoredObjects` |
 //! | `POST` | `/v1/objects` | `FetchObjects` | object frames, in request order |
 //! | `POST` | `/v1/changesets/chain` | `CreateChain` | `ChainCreated` |
@@ -44,6 +45,7 @@ mod failure;
 
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header;
@@ -54,11 +56,13 @@ use graftwood_core::{
     BlameResponse, ChainCreated, ChangesetInfo, ChangesetRecord, CreateChain, CreateChangeset,
     DiffPage, DiffRequest, FetchObjects, IsAncestorRequest, IsAncestorResponse, LandRequest,
     LandResponse, ListRefs, ListTreeRequest, LogPage, LogRequest, MergeBaseRequest,
-    MergeBaseResponse, ObjectId, RebaseRequest, RebaseResponse, RefPage, RefValue, RepoPath,
-    Repository, RevertRequest, StatEntry, StoredObjects, TreePage, UpdateRef, decode_frames,
+    MergeBaseResponse, ObjectId, PrincipalInfo, RebaseRequest, RebaseResponse, RefPage, RefValue,
+    RepoPath, Repository, RevertRequest, StatEntry, StoredObjects, TreePage, UpdateRef, WhoAmI,
+    decode_frames,
 };
 use serde::Deserialize;
 
+use crate::auth::{Caller, Scope};
 use crate::combiner::Combiner;
 
 pub use failure::ApiError;
@@ -72,6 +76,7 @@ pub const MAX_BODY_BYTES: usize = 1 << 30;
 /// The API routes, with the shared repository as their state.
 pub(crate) fn routes() -> Router<App> {
     Router::new()
+        .route("/v1/whoami", get(whoami))
         .route("/v1/blobs", post(put_blobs))
         .route("/v1/objects", post(fetch_objects))
         .route("/v1/changesets", post(create_changeset))
@@ -155,6 +160,21 @@ async fn blocking<T: Send + 'static>(
     })
 }
 
+async fn whoami(Extension(caller): Extension<Caller>) -> Json<WhoAmI> {
+    Json(match caller.entry() {
+        None => WhoAmI::open(),
+        Some(entry) => WhoAmI::new(
+            Some(PrincipalInfo::new(
+                entry.principal.id.clone(),
+                entry.principal.kind.as_str(),
+            )),
+            entry.scopes.iter().map(Scope::render).collect(),
+            entry.paths.clone(),
+            Some(entry.expires),
+        ),
+    })
+}
+
 async fn put_blobs(
     State(repository): State<App>,
     body: Bytes,
@@ -198,10 +218,33 @@ async fn fetch_objects(
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], frames))
 }
 
+/// What a closed server does to a changeset it is asked to create: checks the caller's path
+/// limit against its changes, refuses a `principal` the client set, and records the real one.
+fn attribute(
+    caller: &Caller,
+    changes: &[graftwood_core::Change],
+    metadata: &mut std::collections::BTreeMap<String, String>,
+) -> Result<(), ApiError> {
+    caller.may_change(changes.iter().map(|change| change.path().as_str()))?;
+    let Some(principal) = caller.principal() else {
+        return Ok(());
+    };
+    if metadata.contains_key("principal") {
+        return Err(graftwood_core::Error::InvalidArgument {
+            reason: "the metadata key principal is set by the server".to_owned(),
+        }
+        .into());
+    }
+    metadata.insert("principal".to_owned(), principal.to_owned());
+    Ok(())
+}
+
 async fn create_changeset(
     State(repository): State<App>,
-    Json(request): Json<CreateChangeset>,
+    Extension(caller): Extension<Caller>,
+    Json(mut request): Json<CreateChangeset>,
 ) -> Result<Json<ChangesetInfo>, ApiError> {
+    attribute(&caller, &request.changes, &mut request.metadata)?;
     Ok(Json(
         repository
             .write(move |repository| repository.create_changeset(request))
@@ -211,8 +254,12 @@ async fn create_changeset(
 
 async fn create_chain(
     State(repository): State<App>,
-    Json(request): Json<CreateChain>,
+    Extension(caller): Extension<Caller>,
+    Json(mut request): Json<CreateChain>,
 ) -> Result<Json<ChainCreated>, ApiError> {
+    for item in &mut request.changesets {
+        attribute(&caller, &item.changes, &mut item.metadata)?;
+    }
     Ok(Json(ChainCreated::new(
         repository
             .write(move |repository| repository.create_chain(request))
@@ -244,9 +291,11 @@ async fn get_ref(
 
 async fn update_ref(
     State(repository): State<App>,
+    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
     Json(update): Json<UpdateRef>,
 ) -> Result<Json<RefValue>, ApiError> {
+    caller.may_land(&name)?;
     Ok(Json(
         repository
             .write(move |repository| repository.update_ref(&name, update))
@@ -292,8 +341,10 @@ async fn diff(
 
 async fn rebase(
     State(repository): State<App>,
+    Extension(caller): Extension<Caller>,
     Json(request): Json<RebaseRequest>,
 ) -> Result<Json<RebaseResponse>, ApiError> {
+    caller.must_be_unlimited("rebase")?;
     // Plan under the read lock. A plan stays valid however much is appended
     // before it is applied, so the write lock is held only to append.
     let plan = read(&repository).plan_rebase(request.changeset, request.onto)?;
@@ -306,8 +357,10 @@ async fn rebase(
 
 async fn revert(
     State(repository): State<App>,
+    Extension(caller): Extension<Caller>,
     Json(request): Json<RevertRequest>,
 ) -> Result<Json<RebaseResponse>, ApiError> {
+    caller.must_be_unlimited("revert")?;
     let plan = read(&repository).plan_revert(&request)?;
     Ok(Json(
         repository
@@ -318,8 +371,11 @@ async fn revert(
 
 async fn land(
     State(repository): State<App>,
+    Extension(caller): Extension<Caller>,
     Json(request): Json<LandRequest>,
 ) -> Result<Json<LandResponse>, ApiError> {
+    caller.may_land(&request.ref_name)?;
+    caller.must_be_unlimited("land")?;
     // The whole landing is one queued write: it plans and appends under the
     // write lock, after every landing ahead of it in the group, so it sees the
     // tip they left and does not lose a race to them. A conflict between the

@@ -6,7 +6,7 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use clap::Parser;
+use clap::{Parser, Subcommand, ValueEnum};
 pub use graftwood_listen::Listen;
 
 /// The address the server listens on when none is configured.
@@ -35,6 +35,13 @@ pub struct ServerConfig {
     #[arg(long)]
     pub allow_remote_clients: bool,
 
+    /// Require a token on every request but `/healthz` and `/v1/version`. The file lists the
+    /// tokens a caller may present, made with `graftwood-server tokens create`. A server with a
+    /// tokens file may listen on any address without `--allow-remote-clients`; it is still not
+    /// encrypted, so put TLS in front of it.
+    #[arg(long, env = "GRAFTWOOD_TOKENS_FILE")]
+    pub tokens_file: Option<PathBuf>,
+
     /// Directory to keep the repository in. The server creates it if it is
     /// missing or empty, and refuses a directory it did not create. Without
     /// it the repository is in memory, and a restart starts empty.
@@ -62,6 +69,77 @@ pub struct ServerConfig {
     /// The most refs one `ListRefs` page returns, whatever the request asks for.
     #[arg(long, env = "GRAFTWOOD_MAX_REF_PAGE", default_value_t = DEFAULT_MAX_REF_PAGE, value_parser = clap::value_parser!(u32).range(1..))]
     pub max_ref_page: u32,
+
+    /// A command to run instead of serving.
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+
+/// What the binary can do besides serve.
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum Command {
+    /// Manage the tokens a server started with `--tokens-file` accepts.
+    Tokens {
+        /// What to do.
+        #[command(subcommand)]
+        action: TokenAction,
+    },
+}
+
+/// A `tokens` action.
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum TokenAction {
+    /// Make a token, add it to the file, and print it once. It is kept nowhere else.
+    Create {
+        /// The tokens file; created, mode 0600, if it is missing.
+        #[arg(long)]
+        file: PathBuf,
+        /// Who the token names: 1 to 64 of `a-z 0-9 . _ -`.
+        #[arg(long)]
+        principal: String,
+        /// What kind of caller it is.
+        #[arg(long, value_enum, default_value = "user")]
+        kind: TokenKind,
+        /// What it may do: `read`, `write`, or `land:PATTERN` (a ref name, `prefix/*`, or `*`).
+        /// Give it more than once.
+        #[arg(long, required = true)]
+        scope: Vec<String>,
+        /// Limit the paths it may create changesets under. Give it more than once.
+        #[arg(long)]
+        path: Vec<String>,
+        /// How long it lasts: `30d`, `12h`, `90m`. At most 365 days.
+        #[arg(long)]
+        expires: String,
+    },
+    /// List the tokens by id, principal, scopes, paths, and expiry. Secrets are not kept.
+    List {
+        /// The tokens file.
+        #[arg(long)]
+        file: PathBuf,
+    },
+    /// Remove a token by id, or every token of a principal. A running server stops accepting it
+    /// within a second.
+    Revoke {
+        /// The tokens file.
+        #[arg(long)]
+        file: PathBuf,
+        /// The token's id, as `list` shows it.
+        id: Option<String>,
+        /// Revoke every token of this principal instead.
+        #[arg(long)]
+        principal: Option<String>,
+    },
+}
+
+/// The kind of caller a token names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TokenKind {
+    /// A person.
+    User,
+    /// An agent.
+    Agent,
+    /// A service acting for itself.
+    Service,
 }
 
 /// The default for [`ServerConfig::max_ref_page`].
@@ -82,13 +160,22 @@ impl ServerConfig {
         Self {
             listen: vec![Listen::Tcp(listen)],
             allow_remote_clients: false,
+            tokens_file: None,
             data_dir: None,
             max_in_flight: 256,
             max_queued: 64,
             max_connections: 1024,
             header_timeout_ms: 10_000,
             max_ref_page: DEFAULT_MAX_REF_PAGE,
+            command: None,
         }
+    }
+
+    /// The same configuration, requiring the tokens in `file` on every request.
+    #[must_use]
+    pub fn with_tokens_file(mut self, file: impl Into<PathBuf>) -> Self {
+        self.tokens_file = Some(file.into());
+        self
     }
 
     /// The same configuration, serving at most `in_flight` requests at once and

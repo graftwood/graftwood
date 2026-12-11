@@ -18,6 +18,8 @@ use graftwood_core::{ErrorBody, ParseIdError};
 /// | `CorruptObject` when an upload does not hash to its id | `400` |
 /// | `LimitExceeded`: a page size of zero or above the maximum, an object fetch past its bounds, or an object too large to store | `400` |
 /// | `NotOnFirstParentLine`: `Log`'s `until` is not on `from`'s line | `400` |
+/// | `Unauthenticated`: no token, or one that is not valid | `401` |
+/// | `PermissionDenied`: a valid token without the scope or the path | `403` |
 /// | anything else the caller sent wrong | `400` |
 #[derive(Debug)]
 #[non_exhaustive]
@@ -33,6 +35,11 @@ pub enum ApiError {
     /// cannot hold such a pair, since every changeset descends from its root,
     /// but the protocol defines the answer.
     NoCommonAncestor,
+    /// The request carries no token, or one the server does not accept: unknown, revoked, or
+    /// expired. One message for all three, so a caller learns nothing about which tokens exist.
+    Unauthenticated,
+    /// The token is valid and may not do this; the message says what it needs.
+    PermissionDenied(String),
 }
 
 impl From<graftwood_core::Error> for ApiError {
@@ -82,6 +89,14 @@ impl ApiError {
                 StatusCode::BAD_REQUEST,
                 ErrorBody::new("InvalidArgument", error.to_string()),
             ),
+            Self::Unauthenticated => (
+                StatusCode::UNAUTHORIZED,
+                ErrorBody::new("Unauthenticated", "the token is missing or not valid"),
+            ),
+            Self::PermissionDenied(message) => (
+                StatusCode::FORBIDDEN,
+                ErrorBody::new("PermissionDenied", message.clone()),
+            ),
             Self::NoCommonAncestor => (
                 StatusCode::NOT_FOUND,
                 ErrorBody::new("NotFound", "the changesets share no ancestor"),
@@ -93,6 +108,14 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, body) = self.parts();
+        if status == StatusCode::UNAUTHORIZED {
+            return (
+                status,
+                [(axum::http::header::WWW_AUTHENTICATE, "Bearer")],
+                Json(body),
+            )
+                .into_response();
+        }
         (status, Json(body)).into_response()
     }
 }

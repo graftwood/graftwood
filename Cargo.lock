@@ -531,6 +531,7 @@ name = "graftwood-server"
 version = "0.2.9"
 dependencies = [
  "axum",
+ "blake3",
  "clap",
  "graftwood-core",
  "graftwood-listen",
