@@ -1,6 +1,6 @@
 # Graftwood text merge
 
-- **Status:** Accepted
+- **Status:** Implemented (phase 20)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)

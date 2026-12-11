@@ -185,9 +185,15 @@ Blame shipped in v0.2.8: its checksums match, an attestation verifies, the serve
 `graftwood-cache`, and the shipped `graftwood-server` and `gw` answer `gw blame` with each line's
 changeset and author.
 
+- **Text merge** ([spec](docs/specs/graftwood-text-merge.md), [plan](docs/plans/graftwood-text-merge.md)): a
+  text file that both sides changed merges by line in `Rebase`, `Revert`, and `Land` when the edits do
+  not touch (adjacent, overlapping, and same-point edits still conflict, as do deletes against edits,
+  binary files, and files over 4 MiB or 50,000 lines). The changeset records `merged: PATH,...`, and
+  `gw show` prints it. No new request or error. The simulation gained editors that share one file and a
+  seventh invariant, that no editor's last landed edit is lost.
+
 ## Next
 
-- **Line-level text merge** is specified (accepted, [spec](docs/specs/graftwood-text-merge.md)) and is being built as phase 20.
 
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
 `security@` mailbox. **Publishing** the distribution recipes (a Homebrew tap, the AUR, signed apt
