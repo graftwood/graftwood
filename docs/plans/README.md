@@ -68,3 +68,5 @@ into the plan.
   file, a server-side query, and `gw blame`.
 - [`graftwood-text-merge.md`](graftwood-text-merge.md) — line-level merge of a file both sides changed,
   in rebase, revert, and land.
+- [`graftwood-access-control.md`](graftwood-access-control.md) — scoped, expiring bearer tokens that a server
+  requires, `gw login`, and the tiers' part.
