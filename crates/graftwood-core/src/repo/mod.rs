@@ -834,31 +834,34 @@ impl Repository {
         if current != tip {
             return Ok(Attempt::Lost { current });
         }
+        let plan = self.store_merged(plan)?;
         let landed = match plan {
             RebasePlan::Unchanged(id) => id,
-            RebasePlan::Create(request) => match self.prepare(request)? {
-                Prep::Existing(info) => info.id,
-                Prep::Fresh(prepared) => {
-                    // The changeset and the ref move are one durable commit, so
-                    // a failure cannot leave the changeset appended with the
-                    // ref unmoved.
-                    self.store_trees(&prepared)?;
-                    let info = self.next_info(&prepared);
-                    let swapped = self.metadata.append_and_swap(
-                        &LogRecord::new(info, prepared.changeset.clone()),
-                        name,
-                        Some(tip),
-                        info.id,
-                    );
-                    let value = self.guard(swapped)?;
-                    self.publish(*prepared, info);
-                    self.refs.insert(name.to_owned(), value.clone());
-                    return Ok(Attempt::Won {
-                        landed: info.id,
-                        ref_version: value.version,
-                    });
+            RebasePlan::Create(request) | RebasePlan::Merge { request, .. } => {
+                match self.prepare(request)? {
+                    Prep::Existing(info) => info.id,
+                    Prep::Fresh(prepared) => {
+                        // The changeset and the ref move are one durable commit, so
+                        // a failure cannot leave the changeset appended with the
+                        // ref unmoved.
+                        self.store_trees(&prepared)?;
+                        let info = self.next_info(&prepared);
+                        let swapped = self.metadata.append_and_swap(
+                            &LogRecord::new(info, prepared.changeset.clone()),
+                            name,
+                            Some(tip),
+                            info.id,
+                        );
+                        let value = self.guard(swapped)?;
+                        self.publish(*prepared, info);
+                        self.refs.insert(name.to_owned(), value.clone());
+                        return Ok(Attempt::Won {
+                            landed: info.id,
+                            ref_version: value.version,
+                        });
+                    }
                 }
-            },
+            }
         };
         // The changeset is already in the log: only the ref moves.
         let value = self.update_ref(name, UpdateRef::new(Some(tip), landed))?;
@@ -878,14 +881,27 @@ impl Repository {
     ///
     /// Returns whatever appending the planned changeset returns.
     pub fn apply_plan(&mut self, plan: RebasePlan) -> Result<RebaseResponse> {
-        match plan {
+        match self.store_merged(plan)? {
             RebasePlan::Unchanged(id) => Ok(RebaseResponse::new(id, false)),
-            RebasePlan::Create(request) => {
+            RebasePlan::Create(request) | RebasePlan::Merge { request, .. } => {
                 let before = self.log.len();
                 let info = self.create_changeset(request)?;
                 Ok(RebaseResponse::new(info.id, self.log.len() > before))
             }
         }
+    }
+
+    /// Stores the blobs a merged plan carries, and returns the plan as one
+    /// that only appends. Blobs are named by their hash, so storing them twice
+    /// is harmless.
+    fn store_merged(&mut self, plan: RebasePlan) -> Result<RebasePlan> {
+        let RebasePlan::Merge { request, blobs } = plan else {
+            return Ok(plan);
+        };
+        for bytes in &blobs {
+            self.put_blob(bytes)?;
+        }
+        Ok(RebasePlan::Create(request))
     }
 
     fn page(&self, ids: Vec<ObjectId>, next: Option<ObjectId>) -> Result<LogPage> {

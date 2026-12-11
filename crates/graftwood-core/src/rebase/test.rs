@@ -69,7 +69,7 @@ fn conflicts(error: &Error) -> Vec<&str> {
 
 fn create(plan: RebasePlan) -> CreateChangeset {
     match plan {
-        RebasePlan::Create(request) => request,
+        RebasePlan::Create(request) | RebasePlan::Merge { request, .. } => request,
         other => panic!("expected a created changeset, got {other:?}"),
     }
 }
@@ -574,7 +574,42 @@ impl Model {
             if now == held(base, at) {
                 kept.push(change.clone());
             } else if now != leaves {
-                conflicts.insert(at.to_owned());
+                // Both sides changed a file: its text is one line, so the merge is the whole
+                // file's, and a kind changed by either side wins.
+                match (&change, held(base, at), &now) {
+                    (
+                        Change::Upsert { kind, blob, .. },
+                        Held::File(base_kind, base_blob),
+                        Held::File(ours_kind, ours_blob),
+                    ) if ours_kind == kind || ours_kind == &base_kind || *kind == base_kind => {
+                        let merged_kind = if ours_kind == kind || ours_kind == &base_kind {
+                            *kind
+                        } else {
+                            *ours_kind
+                        };
+                        let merged_blob = if *ours_blob == base_blob {
+                            Some(*blob)
+                        } else if *blob == base_blob || blob == ours_blob {
+                            Some(*ours_blob)
+                        } else {
+                            None
+                        };
+                        match merged_blob {
+                            None => {
+                                conflicts.insert(at.to_owned());
+                            }
+                            Some(merged) if now == Held::File(merged_kind, merged) => {}
+                            Some(merged) => kept.push(Change::Upsert {
+                                path: change.path().clone(),
+                                kind: merged_kind,
+                                blob: merged,
+                            }),
+                        }
+                    }
+                    _ => {
+                        conflicts.insert(at.to_owned());
+                    }
+                }
             }
         }
         // The kept changes must apply to the target: no upsert may sit
@@ -1327,4 +1362,228 @@ fn landing_on_an_exclusively_held_repository_never_loses_a_race() {
         repo.land(&LandRequest::new(children[0], "missing")),
         Err(Error::NoSuchRef(_))
     ));
+}
+
+// Text merge: a file both sides changed merges by line when the edits do not touch.
+
+/// Appends a changeset that writes each `(path, text)`.
+fn commit_files(
+    repo: &mut Repository,
+    parents: &[ObjectId],
+    files: &[(&str, &str)],
+    message: &str,
+) -> ObjectId {
+    let changes = files
+        .iter()
+        .map(|(at, text)| upsert(repo, at, text))
+        .collect();
+    commit(repo, parents, changes, message)
+}
+
+const SIX: &str = "a\nb\nc\nd\ne\nf\n";
+
+/// A root holding `f.txt` as `SIX`, and two changesets on it: `theirs` edits the first line,
+/// `ours` the last.
+fn two_edits() -> (Repository, ObjectId, ObjectId, ObjectId) {
+    let mut repo = new_repo();
+    let base = commit_files(&mut repo, &[], &[("f.txt", SIX)], "root");
+    let edit_first = upsert(&mut repo, "f.txt", "A\nb\nc\nd\ne\nf\n");
+    let theirs = commit(&mut repo, &[base], vec![edit_first], "edit the first line");
+    let edit_last = upsert(&mut repo, "f.txt", "a\nb\nc\nd\ne\nF\n");
+    let ours = commit(&mut repo, &[base], vec![edit_last], "edit the last line");
+    (repo, base, theirs, ours)
+}
+
+#[test]
+fn a_file_edited_in_two_places_merges_and_records_the_path() {
+    let (mut repo, _, theirs, ours) = two_edits();
+    let plan = repo.plan_rebase(theirs, ours).unwrap();
+    let RebasePlan::Merge { request, blobs } = &plan else {
+        panic!("expected a merge, got {plan:?}");
+    };
+    assert_eq!(blobs.len(), 1);
+    assert_eq!(&blobs[0][..], b"A\nb\nc\nd\ne\nF\n");
+    assert_eq!(request.metadata["merged"], "f.txt");
+    assert_eq!(request.metadata["rebased-from"], theirs.to_string());
+    let applied = repo.apply_plan(plan).unwrap();
+    assert!(applied.created);
+    assert_eq!(
+        &repo.read_file(applied.id, &path("f.txt")).unwrap()[..],
+        b"A\nb\nc\nd\ne\nF\n"
+    );
+}
+
+#[test]
+fn overlapping_edits_still_conflict_and_create_nothing() {
+    let (mut repo, base, theirs, _) = two_edits();
+    let same_line = upsert(&mut repo, "f.txt", "X\nb\nc\nd\ne\nf\n");
+    let ours = commit(
+        &mut repo,
+        &[base],
+        vec![same_line],
+        "edit the first line too",
+    );
+    let before = repo.log_len();
+    let error = repo.plan_rebase(theirs, ours).unwrap_err();
+    assert_eq!(conflicts(&error), ["f.txt"]);
+    assert_eq!(repo.log_len(), before);
+}
+
+#[test]
+fn what_the_text_merge_does_not_handle_conflicts_as_before() {
+    let mut repo = new_repo();
+    let base = commit_files(
+        &mut repo,
+        &[],
+        &[
+            ("t.txt", SIX),
+            ("bin", "a\0b\nc\nd\ne\nf\ng\n"),
+            ("gone.txt", SIX),
+        ],
+        "root",
+    );
+    let theirs = commit_files(
+        &mut repo,
+        &[base],
+        &[
+            ("t.txt", "A\nb\nc\nd\ne\nf\n"),
+            ("bin", "A\0b\nc\nd\ne\nf\ng\n"),
+            ("gone.txt", "A\nb\nc\nd\ne\nf\n"),
+        ],
+        "theirs",
+    );
+    let changes = vec![
+        upsert(&mut repo, "t.txt", "a\nb\nc\nd\ne\nF\n"),
+        upsert(&mut repo, "bin", "a\0b\nc\nd\ne\nf\nG\n"),
+        delete("gone.txt"),
+    ];
+    let target = commit(&mut repo, &[base], changes, "ours");
+    let error = repo.plan_rebase(theirs, target).unwrap_err();
+    assert_eq!(
+        conflicts(&error),
+        ["bin", "gone.txt"],
+        "a binary file and a delete against a modify conflict; the text file merged"
+    );
+}
+
+#[test]
+fn a_kind_changed_on_one_side_wins_and_on_both_sides_conflicts() {
+    let mut repo = new_repo();
+    let base = commit_files(&mut repo, &[], &[("f.txt", SIX)], "root");
+    let edit = upsert(&mut repo, "f.txt", "A\nb\nc\nd\ne\nf\n");
+    let theirs = commit(&mut repo, &[base], vec![edit], "edit");
+    let executable = |repo: &mut Repository, text: &str| Change::Upsert {
+        path: path("f.txt"),
+        kind: EntryKind::Executable,
+        blob: repo.put_blob(text.as_bytes()).unwrap(),
+    };
+    let chmod = executable(&mut repo, SIX);
+    let ours = commit(&mut repo, &[base], vec![chmod], "make it executable");
+    let merged = create(repo.plan_rebase(theirs, ours).unwrap());
+    assert!(matches!(
+        &merged.changes[0],
+        Change::Upsert {
+            kind: EntryKind::Executable,
+            ..
+        }
+    ));
+    // Both changed the kind, to different values: a symlink is not text to merge either.
+    let link = Change::Upsert {
+        path: path("f.txt"),
+        kind: EntryKind::Symlink,
+        blob: repo.put_blob(b"elsewhere").unwrap(),
+    };
+    let relinked = commit(&mut repo, &[base], vec![link], "make it a link");
+    assert_eq!(
+        conflicts(&repo.plan_rebase(theirs, relinked).unwrap_err()),
+        ["f.txt"]
+    );
+}
+
+#[test]
+fn a_merge_that_leaves_the_target_as_it_is_creates_nothing() {
+    let (mut repo, base, theirs, _) = two_edits();
+    // The target already made `theirs`' edit, and one more elsewhere.
+    let both = upsert(&mut repo, "f.txt", "A\nb\nc\nd\ne\nF\n");
+    let ours = commit(&mut repo, &[base], vec![both], "both edits");
+    assert_eq!(
+        repo.plan_rebase(theirs, ours).unwrap(),
+        RebasePlan::Unchanged(ours)
+    );
+}
+
+#[test]
+fn a_revert_merges_into_a_later_edit_of_the_same_file() {
+    let (mut repo, base, theirs, _) = two_edits();
+    // After `theirs`, someone edited the last line.
+    let later = upsert(&mut repo, "f.txt", "A\nb\nc\nd\ne\nF\n");
+    let tip = commit(&mut repo, &[theirs], vec![later], "edit the last line");
+    let plan = repo.plan_revert(&revert_request(theirs, tip)).unwrap();
+    let RebasePlan::Merge { request, blobs } = &plan else {
+        panic!("expected a merge, got {plan:?}");
+    };
+    assert_eq!(
+        &blobs[0][..],
+        b"a\nb\nc\nd\ne\nF\n",
+        "the first line restored, the last edit kept"
+    );
+    assert_eq!(request.metadata["merged"], "f.txt");
+    assert_eq!(request.metadata["reverts"], theirs.to_string());
+    let applied = repo.apply_plan(plan).unwrap();
+    assert_eq!(
+        &repo.read_file(applied.id, &path("f.txt")).unwrap()[..],
+        b"a\nb\nc\nd\ne\nF\n"
+    );
+    let _ = base;
+}
+
+#[test]
+fn landing_merges_on_a_lost_race_and_stores_the_merged_file() {
+    let (repo, base, theirs, ours) = two_edits();
+    let shared = RwLock::new(repo);
+    shared
+        .write()
+        .unwrap()
+        .update_ref("main", UpdateRef::new(None, base))
+        .unwrap();
+    // `ours` lands first, then `theirs` is landed on a stale view.
+    assert!(land_on_main(&shared, ours).unwrap().moved);
+    let landed = land_on_main(&shared, theirs).unwrap();
+    assert!(landed.moved);
+    let repo = shared.read().unwrap();
+    assert_eq!(
+        &repo.read_file(landed.landed, &path("f.txt")).unwrap()[..],
+        b"A\nb\nc\nd\ne\nF\n"
+    );
+    assert_eq!(repo.get_ref("main").unwrap().target, landed.landed);
+}
+
+#[test]
+fn the_merged_list_is_cut_to_fit_and_ends_in_dots() {
+    let mut repo = new_repo();
+    let names: Vec<String> = (0..40)
+        .map(|n| format!("dir/a-rather-long-file-name-{n:02}.txt"))
+        .collect();
+    let root_changes = names
+        .iter()
+        .map(|name| upsert(&mut repo, name, SIX))
+        .collect();
+    let base = commit(&mut repo, &[], root_changes, "root");
+    let theirs_changes = names
+        .iter()
+        .map(|name| upsert(&mut repo, name, "A\nb\nc\nd\ne\nf\n"))
+        .collect();
+    let theirs = commit(&mut repo, &[base], theirs_changes, "theirs");
+    let ours_changes = names
+        .iter()
+        .map(|name| upsert(&mut repo, name, "a\nb\nc\nd\ne\nF\n"))
+        .collect();
+    let ours = commit(&mut repo, &[base], ours_changes, "ours");
+    let request = create(repo.plan_rebase(theirs, ours).unwrap());
+    let list = &request.metadata["merged"];
+    assert!(list.len() <= 256 && list.ends_with("..."), "{list}");
+    assert!(
+        list.starts_with("dir/a-rather-long-file-name-00.txt,dir/"),
+        "{list}"
+    );
 }

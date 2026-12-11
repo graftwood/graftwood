@@ -9,8 +9,11 @@ use crate::testing::simulation::Rng;
 fn text(lines: &[&str]) -> Vec<u8> {
     lines
         .iter()
-        .map(|line| format!("{line}\n"))
-        .collect::<String>()
+        .fold(String::new(), |mut out, line| {
+            out.push_str(line);
+            out.push('\n');
+            out
+        })
         .into_bytes()
 }
 
@@ -198,11 +201,11 @@ fn random_disjoint_edits_merge_to_the_model_and_the_sides_are_symmetric() {
     for seed in 0..300 {
         let (base, ours, theirs, expected) = disjoint_edits(seed);
         let join = |lines: &[String]| {
-            lines
-                .iter()
-                .map(|line| format!("{line}\n"))
-                .collect::<String>()
-                .into_bytes()
+            lines.iter().fold(Vec::new(), |mut out, line| {
+                out.extend_from_slice(line.as_bytes());
+                out.push(b'\n');
+                out
+            })
         };
         let got = merge(&join(&base), &join(&ours), &join(&theirs));
         let swapped = merge(&join(&base), &join(&theirs), &join(&ours));
