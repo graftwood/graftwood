@@ -14,6 +14,23 @@ platform, Grafthub, is how the project will be paid for. Four facts bear on the 
   email domain). Relicensing, or using that code in a proprietary product beyond what the GPL allows, needs
   that contributor's agreement, or the removal and rewrite of their lines. Whether an employer holds the rights is
   not something the history shows.
+- **Where those lines are.** Measured with `git blame` (ignoring whitespace, following moves) over what is tracked today:
+
+  | Area | Lines by the second contributor |
+  | --- | --- |
+  | `apps/` (the web GUI) | 792 of 872 (90%) |
+  | `crates/graftwood-proto` | 1,337 of 3,191 (41%) |
+  | `.github/` (CI and release workflows) | 644 of 1,896 (33%) |
+  | `benchmarks/` | 1,211 of 4,354 (27%) |
+  | `docs/` | 2,983 of 12,176 (24%) |
+  | `crates/graftwood-core` | 1,912 of 15,095 (12%) |
+  | `crates/graftwood-server` | 982 of 6,639 (14%) |
+  | `crates/graftwood` (the CLI and client) | 1,772 of 25,337 (6%) |
+  | the other crates, `skills/`, `packaging/` | under 3% |
+
+  Files that are mostly theirs include `graftwood-proto`'s `object`, `path`, and `changeset` types, `graftwood-core`'s
+  `encoding/frame.rs`, `encoding/tree.rs`, `hash`, `clock`, and `repo/derive.rs`, and the web GUI. **The crate this record
+  proposes to relicense is the one they wrote the most of.**
 - **What the GPL asks of a service.** GPL-3.0 triggers on distribution, not on running software over a network.
   Running an unmodified `graftwood-server` as a separate process, and a gateway that only talks to it over a socket,
   asks nothing of the gateway. A gateway that *links* the GPL `graftwood-proto` crate is a derivative work, which
@@ -43,6 +60,14 @@ Option 2, with a contributor agreement for what follows, and the second contribu
 - `graftwood-proto` and the client crate are licensed Apache-2.0 (patent grant, widely accepted); the rest stays
   GPL-3.0-only. Grafthub depends only on the permissive crates and on released `graftwood-server` and `gw` binaries it
   runs as separate processes.
+- **If the contributor cannot be reached or does not agree,** their code can be replaced and the replacement licensed
+  as you choose, but only by a genuinely independent rewrite: written from a specification of what the code does,
+  not by editing, translating, or paraphrasing their text, and ideally by someone who has not been working from their
+  files (a clean-room process, written down). A rewrite that follows their structure and names closely is still a
+  derivative of it. What cannot be done is to relicense code that remains theirs, or to relicense what has already
+  been released: the versions that were published under the GPL stay under it for everyone who received them, and the
+  history keeps them. Trivial or purely functional fragments, and files that came from a template, may not be
+  protected at all; a lawyer can say which. Try to reach them first and keep a record that you did.
 - Before any change of license: **ask the second contributor** whether they agree to the relicensing of their
   contributions to those crates, or identify and rewrite what they wrote there. The proto crate is small; the
   share of their lines in it is the thing to measure. Do not change a `license` field until that is answered.
