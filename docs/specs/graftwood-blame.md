@@ -53,7 +53,7 @@ to "who" can include the agent and the session, if the line is traced to its cha
 
 - Lines are numbered from 1. A **run** is consecutive lines with the same changeset; runs are in line
   order and cover every line exactly once. A file of no lines has no runs. A line is the bytes up to
-  and including `\\n` (a final line with no newline is a line).
+  and including `\n` (a final line with no newline is a line).
 - A line belongs to the **newest changeset on the first-parent line, at or before `changeset`, whose change
   to the path made that line what it is**: the line is in that changeset's version, and is not in the
   version before it by a line-by-line comparison (longest common subsequence of whole lines). A line
@@ -65,7 +65,7 @@ to "who" can include the agent and the session, if the line is traced to its cha
   `NoSuchPath`, as for `ReadFile`.
 - **Bounds.** At most 100,000 lines and 16 MiB in the file (`LimitExceeded` past either), and at most 5,000
   versions of the path walked (`LimitExceeded`). Inside one comparison, a pair of versions that differ by
-  more than 4,000 inserted-or-deleted lines is treated as wholly rewritten: its lines go to the newer
+  more than 1,000 inserted-or-deleted lines is treated as wholly rewritten: its lines go to the newer
   changeset, which is correct and less precise.
 
 `gw blame PATH [--ref REF]` prints one line per file line, in the form
