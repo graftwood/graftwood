@@ -23,7 +23,7 @@
 | [Graftwood agent context](graftwood-agent-context.md) | Implemented |
 | [Graftwood blame](graftwood-blame.md) | Implemented |
 | [Graftwood text merge](graftwood-text-merge.md) | Implemented |
-| [Graftwood access control](graftwood-access-control.md) | Accepted |
+| [Graftwood access control](graftwood-access-control.md) | Implemented |
 
 Specifications define what the system must do before implementation details
 take over. Create one for behavior that changes a public API, crosses module
