@@ -1,6 +1,6 @@
 # Graftwood access control
 
-- **Status:** Accepted
+- **Status:** Implemented (phase 21)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)

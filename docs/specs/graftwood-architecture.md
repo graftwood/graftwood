@@ -288,7 +288,7 @@ each builds on the one before.
     [blame plan](../plans/graftwood-blame.md)). Which changeset last wrote each line of a file.
 18. **Text merge** (delivered, specified in [`graftwood-text-merge.md`](graftwood-text-merge.md)). Files changed
     on both sides merge by line in a rebase, a revert, and a land, when the edits do not overlap.
-19. **Access control** (accepted, specified in [`graftwood-access-control.md`](graftwood-access-control.md)).
+19. **Access control** (delivered, specified in [`graftwood-access-control.md`](graftwood-access-control.md)).
     A server can require a scoped, expiring bearer token on every request.
 20. **Later.** Virtual (FUSE)
    checkouts, per-path read control, and object chunking for very large files.

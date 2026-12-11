@@ -4,7 +4,8 @@
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md)
-- **Builds on:** [`graftwood-api.md`](graftwood-api.md), whose operations and
+- **Builds on:** [`graftwood-access-control.md`](graftwood-access-control.md), which delivers the server's
+  token check this spec's gateway would otherwise supply, [`graftwood-api.md`](graftwood-api.md), whose operations and
   [access control](graftwood-api.md#access-control) this spec makes real, and
   [`graftwood-persistence.md`](graftwood-persistence.md), whose log and refs it extends
 - **Plan:** to be written once this spec is accepted, in

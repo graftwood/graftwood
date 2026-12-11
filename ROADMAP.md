@@ -196,6 +196,16 @@ Text merge shipped in v0.2.9: its checksums match, an attestation verifies, the 
 `graftwood-cache`, and the shipped `graftwood-server` and `gw` merge two working copies' edits to
 different lines of one file, with `gw show` printing `meta merged: f.txt`.
 
+- **Access control** ([spec](docs/specs/graftwood-access-control.md), [plan](docs/plans/graftwood-access-control.md)): a server
+  started with `--tokens-file` requires a bearer token on every request but the health check and the version, and
+  each token (made with `graftwood-server tokens create`, kept only as a hash, expiring within a year, revoked within
+  a second of `tokens revoke`) has `read`, `write`, and `land:PATTERN` scopes and an optional path limit for the
+  changesets it creates. `403 PermissionDenied` and `401 Unauthenticated` are new, `GET /v1/whoami` is protocol 1.8,
+  and the server records the principal on what it creates. `gw login`, `logout`, and `whoami` keep a token per origin in
+  a `0600` file, `GRAFTWOOD_TOKEN` goes only to a server the user named, the daemon passes the client's credential on
+  and holds none, and the cache takes a read token for its upstream. Not built: recording who landed, rate limits per
+  token, and read rules below the repository.
+
 ## Next
 
 
@@ -276,7 +286,7 @@ number, and end with the number in `benchmarks/README.md` changed.
 ## Later
 
 Virtual checkouts,
-read access control.
+read rules below the repository.
 
 ## Out Of Scope
 
