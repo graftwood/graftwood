@@ -286,7 +286,9 @@ each builds on the one before.
     set by `gw commit` and read by `gw show`.
 17. **Blame** (delivered, specified in [`graftwood-blame.md`](graftwood-blame.md) and planned in the
     [blame plan](../plans/graftwood-blame.md)). Which changeset last wrote each line of a file.
-18. **Later.** Line-level three-way merge, virtual (FUSE)
+18. **Text merge** (accepted, specified in [`graftwood-text-merge.md`](graftwood-text-merge.md)). Files changed
+    on both sides merge by line in a rebase, a revert, and a land, when the edits do not overlap.
+19. **Later.** Virtual (FUSE)
    checkouts, read access control, and object chunking for very large files.
 
 ## Acceptance criteria

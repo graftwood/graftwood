@@ -187,6 +187,8 @@ changeset and author.
 
 ## Next
 
+- **Line-level text merge** is specified (accepted, [spec](docs/specs/graftwood-text-merge.md)) and is being built as phase 20.
+
 **Next release steps:** set a real maintainer address in the `.deb` metadata and set up the
 `security@` mailbox. **Publishing** the distribution recipes (a Homebrew tap, the AUR, signed apt
 and yum repositories) and crates.io need accounts and keys only the maintainers hold. macOS signing and notarization stay open until the project has
@@ -263,7 +265,7 @@ number, and end with the number in `benchmarks/README.md` changed.
 
 ## Later
 
-Line-level three-way merge, virtual checkouts,
+Virtual checkouts,
 read access control.
 
 ## Out Of Scope
