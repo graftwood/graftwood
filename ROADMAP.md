@@ -221,7 +221,7 @@ has moved on without the working copy. `--json` covers every command except `gw 
 The performance TODO below, which came first, is done. The other thing phase 4
 measured is that reopening 10,000 changesets takes about
 40 ms, so holding the whole log in memory is fine at this size; paging it from
-the store is the change for a repository of millions.
+the store is the change for a repository of millions (P3 under Architecture review).
 
 ## Performance TODO
 
@@ -283,10 +283,85 @@ different where a flush is cheap.
 Each of these should start from a failing benchmark or test that shows the
 number, and end with the number in `benchmarks/README.md` changed.
 
+## Architecture review
+
+An architecture review after v0.2.9 (access control and text merge) read the hot paths and found the work
+below. Each item has an id, so a plan, a pull request, or a benchmark can name it. Where an item says
+**measured**, a number backs it; the rest are read from the code and start, like the performance work above,
+from a failing benchmark or test that shows the problem. Size is a rough guide: **S** is days, **M** a
+phase, **L** a phase with a format decision.
+
+### Wave 1: small and high impact
+
+| Id | Item | Why | Size |
+| --- | --- | --- | --- |
+| P1 | **Run the heavy reads off the async threads.** Put `log`, `diff`, `blame`, `stat`, `tree`, and `read_file` behind `spawn_blocking` and a small gate of their own. | Only `fetch_objects` and writes leave the tokio workers today; a few long blames can pin every worker, and with them the health check. | S |
+| P2 | **Plan a `Land` outside the write lock.** Plan under the read lock, as `Rebase` does; take the write lock only for the compare-and-swap; re-plan on a lost race. | `land` plans inside the combiner's exclusive section, so tree reads and, since phase 20, a text merge of up to three 4 MiB blobs run with every reader and writer blocked. | M |
+| S1 | **Refuse a closed server on plain HTTP unless told a TLS proxy is in front** (`--behind-tls`, or TLS in the server). | A server with `--tokens-file` listens on any address today with only a warning, so tokens can cross a network in the clear. Mirrors `--allow-insecure-http` in `gw`. | S |
+| S2 | **Authenticate before shedding,** and add per-token concurrency limits. | The shed gate runs outside the auth guard, so unauthenticated floods take queue slots from real callers. | S |
+| S3 | **Stop returning internal detail in errors.** A generic message to the caller, the detail and a request id in the log. | `StorageError` carries `error.to_string()` to the client, with filesystem paths and SQLite text. | S |
+| S4 | **A body-read timeout** on top of the header timeout. | A caller can trickle a body and hold an in-flight slot. | S |
+| M2 | **Make token reload deterministic in tests:** inject the interval or the clock. | The auth tests sleep (about 8 s) and a CI flake came from the reload race; the race is fixed, the sleeps remain. | S |
+
+### Wave 2: see what is happening, then measure it
+
+| Id | Item | Why | Size |
+| --- | --- | --- | --- |
+| M1 | **Observability:** structured logs with request ids (`tracing`), a Prometheus `/metrics` route behind the `read` scope (requests, shed, lock waits, write-group sizes, auth failures), and an audit log of ref moves and auth failures. | There is no metrics or tracing dependency and no access log; an operator cannot say why a request was slow or who is failing to authenticate. | M |
+| O5 | **Benchmarks for the new risks:** a 100,000-entry flat directory, opening a repository of 10 million changesets, and blame under write load, each with a budget in CI. | The current budgets cover import, clone, and commit. Wave 3 items need numbers to start from and to hold. | M |
+| M3 | **Fuzz and property-test the decoders:** `decode_changeset`, `decode_tree`, `decode_frames`, the frame and token parsers, in CI and nightly. | They read untrusted bytes from servers and clients; there are no fuzz targets or property tests. | S |
+
+### Wave 3: before 1.0, because they change stored bytes
+
+| Id | Item | Why | Size |
+| --- | --- | --- | --- |
+| P3 | **Page the log.** Keep a slim record in memory (id, parents, generation, root tree, a row id), load a changeset's change list from the store on demand, and persist the derived data so opening does not replay. | `log: Vec<LogEntry>` holds every changeset's full change list, and opening decodes and derives all of it, so memory and startup grow with the changes ever made. This is the first limit a busy repository reaches. | L |
+| P4 | **Directories that do not rewrite whole.** First a decoded-tree cache; then fan out a large directory (prefix-sharded or hash-array-mapped trees). | A tree is one sorted list and `derive_root_tree` loads, rewrites, and re-hashes the whole touched directory, so one change in a 100,000-entry directory costs the directory. | L |
+| P6 | **Compression** of blobs and transfer frames (zstd, per blob or per frame). | There is none; text-heavy monorepos give capacity and bandwidth back several times over. | M |
+| P7 | **Garbage collection and segment compaction:** mark from refs, sweep offline. | Unreferenced objects from lost races and failed lands accumulate, and segments never shrink. | M |
+| P5 | **Bound memory by bytes.** A byte-budget gate on in-flight fetch and upload, streamed uploads, an LRU on the path-history memo, and a persisted object index. | A fetch builds up to 64 MiB and an upload buffers up to 1 GiB, 256 in flight; the path memo never evicts; opening scans every object's header. | M |
+| C6 | **Retire the `Files` object layout** if no released version wrote it, and say so in the format notes. | Two object stores ship and one is the legacy default of a directory made before segments. Check the release history before deleting. | S |
+| S5 | **Record who landed:** stamp `landed-by` where a rebase makes a changeset, and keep a durable ref-update log with the principal. | `principal` is stamped on create and chain only, and `author` is forgeable, so a landed, rebased, or reverted change does not say who did it. The ref log also gives reflog-style recovery. | M |
+
+### Wave 4: simplify
+
+| Id | Item | Why | Size |
+| --- | --- | --- | --- |
+| C1 | **Extract `graftwood-client`** (`ServerClient`, `Tls`, `Forwarded`, the credentials) from the CLI crate. | The daemon, the cache, and the tier crate depend on all of `graftwood` (the CLI, git bridge, skill, working copy) to get one client. | M |
+| C3 | **Declare each route once,** with its required scope, and build the router from the table; drop the test that greps the source. | Routes are listed in the router, in `rules.rs`, and in a test that reads `api/mod.rs`. | S |
+| C4 | **An `ErrorCode` enum in the protocol** shared by server, client, and skill. | `ApiError::parts` matches `error.code()` strings and the skill test keeps a hand-copied list. | S |
+| C2 | **Split `Repository`** into a log and refs core and a write-group coordinator. | `repo/mod.rs` is 1,253 lines, and the re-entrant `in_group` flag with a panic reset is the symptom. | M |
+| C5 | **One typed request helper in `ServerClient`.** | 871 lines of near-identical methods. | S |
+| C7 | **Move each command out of `cli/mod.rs`** into `commands/`. | The `Command` enum and its handlers are 1,064 lines in one file. | S |
+| M4 | **Region coverage, or exclude trivial `Display` and `map_err` lines,** and keep the 90% floor. | Tests were added three times in phase 21 only to lift error-mapping lines. | S |
+| M5 | **Archive finished plans.** Keep specs and ADRs as the live set. | About 11,000 lines of specs, plans, and ADRs against 27,000 of source; finished plans are history. | S |
+| M6 | **One constant for the minimum `gw` the skill asks for,** derived from the workspace version. | The skill states a version and a test caps it by hand. | S |
+
+### Wave 5: features and larger design work
+
+| Id | Item | Why | Size |
+| --- | --- | --- | --- |
+| O1 | **Structured conflicts:** return the conflicting hunks, not only the paths, so an agent can resolve in place. | `MergeConflict` lists paths, and the skill's recovery is a fresh clone. Probably the largest agent-workflow gain left. | L |
+| O2 | **Idempotency keys for `Land`.** | A lost response makes a retry land a second rebased copy; agents retry on timeouts constantly. An open question in the rebase spec. | M |
+| O3 | **An event stream** (`ListEvents` with a cursor), written with the change. | CI and products poll refs today; the hosting spec describes it. | M |
+| O4 | **Read replicas** by log shipping, using the cache tier's pattern for objects. | SQLite in exclusive mode and an in-memory log keep reads on one process. | L |
+| S6 | **Read rules below the repository.** | `read` is all of the repository, and object fetch by hash cannot be limited by path. Needs a design (reachability-checked fetch, or short-lived signed references) before it needs code. | L |
+| S7 | **Guard the cache:** a Unix socket or loopback unless the operator opts in, or a bearer for its own clients. | A cache serves every object it holds to anyone who reaches it. | S |
+| S8 | **A vetted random source** (`getrandom`) for tokens, instead of reading `/dev/urandom`. | Unix-only today; a small dependency decision. | S |
+
+### How these fit with the rest
+
+- Wave 1 and 2 first: they are small, and wave 2 makes the rest measurable.
+- Do P3, P4, P6, and P7 together as one format decision, with C6, so the stored format changes once
+  before 1.0.
+- C1 helps everything after it: smaller dependency graph, faster builds for the tier crates.
+- S6 and the roadmap's **Virtual checkouts** and **object chunking** are separate design questions, listed
+  under Later.
+
 ## Later
 
-Virtual checkouts,
-read rules below the repository.
+Virtual checkouts, object chunking for very large files, and read rules below
+the repository (S6 above).
 
 ## Out Of Scope
 
