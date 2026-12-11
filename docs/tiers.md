@@ -17,9 +17,13 @@ graftwood-server --listen 127.0.0.1:7878 --data-dir /var/lib/graftwood
 ```
 
 It listens on loopback by default and **refuses any other address** unless you pass
-`--allow-remote-clients`, because nothing identifies callers yet and it speaks no TLS. To serve other machines,
-put a reverse proxy or load balancer that terminates TLS in front of it, and give `gw` and the daemon the
-`https://` address. It sheds load past `--max-in-flight` (256) requests, queueing `--max-queued` (64) and
+`--allow-remote-clients` or `--tokens-file`, because on its own nothing identifies callers and it speaks no TLS. To serve
+other machines, make tokens (`graftwood-server tokens create`, see the server's README), start the server with
+`--tokens-file`, put a reverse proxy or load balancer that terminates TLS in front of it, and give `gw` and the daemon the
+`https://` address. Each person or agent runs `gw login` with its own token; the daemon passes the credential of the
+client it serves on to the server and holds none, so jobs with tokens of different rights must not share a daemon. A
+cache takes a read-only token with `--upstream-token-file` and serves its clients without one: run it where only your
+clients can reach it. It sheds load past `--max-in-flight` (256) requests, queueing `--max-queued` (64) and
 answering the rest `Unavailable`; `/healthz` and `/v1/version` are never shed. `--listen` may be repeated and may
 be `unix:PATH` for a socket only its user can reach.
 

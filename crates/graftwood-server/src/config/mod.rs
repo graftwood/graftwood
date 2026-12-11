@@ -29,9 +29,9 @@ pub struct ServerConfig {
     #[arg(long, env = "GRAFTWOOD_LISTEN", default_value = DEFAULT_LISTEN, value_delimiter = ',')]
     pub listen: Vec<Listen>,
 
-    /// Listen on a TCP address that is not loopback. Nothing yet identifies callers
-    /// and the connection is not encrypted, so without this flag such an address is
-    /// refused. Put TLS and authentication in front of the server before using it.
+    /// Listen on a TCP address that is not loopback with no tokens required. Nothing then
+    /// identifies callers and the connection is not encrypted, so without this flag (or
+    /// `--tokens-file`) such an address is refused.
     #[arg(long)]
     pub allow_remote_clients: bool,
 

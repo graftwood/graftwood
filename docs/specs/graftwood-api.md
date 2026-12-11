@@ -30,8 +30,9 @@ it as a stable API.
 ## Non-goals
 
 - A transport. The wire framing is an open question in the architecture spec.
-- Authentication. The API receives an authenticated principal from its
-  transport; how that principal is established is out of scope here.
+- Authentication. A server given a tokens file requires a bearer token on every
+  request and applies its scopes ([access control](graftwood-access-control.md));
+  establishing who a person is and issuing tokens to them is the hosting spec's.
 - Line-level operations (blame, three-way content merge) in the first phases;
   both came later ([blame](graftwood-blame.md), [text merge](graftwood-text-merge.md)).
 
@@ -265,6 +266,17 @@ protocol changes. Updating a checkout from one changeset to another is a
 
 ## Access control
 
+A server started with a tokens file is **closed**: every request but `/healthz` and
+`/v1/version` needs `Authorization: Bearer TOKEN`, answered `401 Unauthenticated`
+without one and `403 PermissionDenied` when the token may not do it. A token carries
+`read`, `write`, and `land:PATTERN` scopes, an optional path limit for the changesets
+it creates, and an expiry. `GET /v1/whoami` (protocol 1.8) says what the caller's token
+may do. The server records the token's principal as `principal` metadata on the changesets
+it creates. The rules are in [`graftwood-access-control.md`](graftwood-access-control.md).
+
+The rules below are the earlier design this replaced for writes: a rule list keyed by path
+prefix. It remains the shape of a product's richer rules, which the hosting spec describes.
+
 - **Write.** The server holds a list of rules mapping path prefixes to the
   principals allowed to change them. `CreateChangeset`, `Rebase`, `Revert`, and
   `Land` fail with `PermissionDenied { path }` when any changed path is
@@ -306,7 +318,8 @@ an error: the root is registered and every `Changes` for it answers
 | `UnknownParent { id }` | a parent is not in the log |
 | `RefConflict { name, current }` | a compare-and-swap or `Land` lost the race |
 | `MergeConflict { paths }` | a rebase, revert, or land found conflicting paths; the error body lists them |
-| `PermissionDenied { path }` | the caller may not change or read a path |
+| `PermissionDenied` | a valid token without the scope or path the call needs (the message says which) |
+| `Unauthenticated` | no token, or one that is unknown, expired, or revoked |
 | `LimitExceeded { limit }` | a batch, blob, page, or change-count limit was exceeded |
 | `InvalidArgument { reason }` | a request names something that cannot be what it asks for: a `ListRefs` cursor outside its prefix, a `limit` of zero, or an id that does not parse |
 | `NotOnFirstParentLine { until }` | `Log`'s `until` is not on `from`'s first-parent line |
@@ -318,7 +331,7 @@ an error: the root is registered and every `Changes` for it answers
 
 Phases 1 to 4 implement every error but three. A parent that is not in the log
 is reported as `NotFound`, which the engine treats as one case with every other
-missing id. `PermissionDenied` waits for access control, and `Unavailable` for
+missing id. `PermissionDenied` and `Unauthenticated` for a server that requires tokens, and `Unavailable` for
 the network tiers. `IncompatibleProtocol` is raised by the client, from the
 bind rule, and never travels as a server error body. On the wire an error body
 carries `code` and `message`, plus `paths` for a `MergeConflict`.
