@@ -179,6 +179,10 @@ Prints one changeset (an id or a ref name): its author, creation time, parents, 
 message, so you can read the context a commit carries. Text form: `changeset`, `author`,
 `created_at`, one `parent` line each, one `meta KEY: VALUE` line each, a blank line, the message.
 
+A commit that landed after another writer changed the same file, in other lines, was merged by the
+server: `meta merged: PATH` names the files, so what landed is not exactly what you wrote there.
+Check those files before you build on them.
+
 ```sh
 gw show main
 gw --json show main

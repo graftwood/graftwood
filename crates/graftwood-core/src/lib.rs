@@ -84,6 +84,7 @@ mod repo;
 mod store;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+mod textmerge;
 
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use encoding::{

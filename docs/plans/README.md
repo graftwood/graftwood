@@ -66,3 +66,5 @@ into the plan.
   `GRAFTWOOD_AGENT_*` record which agent, model, session and task wrote a commit; `gw show` reads it back.
 - [`graftwood-blame.md`](graftwood-blame.md) — line-level blame: which changeset last wrote each line of a
   file, a server-side query, and `gw blame`.
+- [`graftwood-text-merge.md`](graftwood-text-merge.md) — line-level merge of a file both sides changed,
+  in rebase, revert, and land.

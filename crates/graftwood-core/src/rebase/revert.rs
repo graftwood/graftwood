@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use graftwood_proto::{Change, CreateChangeset, RevertRequest};
 
-use super::plan::{Entry, lookup, replay};
+use super::plan::{Entry, lookup, merged_paths, plan_of, replay};
 use super::{RebasePlan, Source};
 use crate::Result;
 
@@ -42,10 +42,11 @@ pub(crate) fn plan_revert(source: &impl Source, request: &RevertRequest) -> Resu
         });
     }
     let after = source.root_tree(request.changeset)?;
-    let kept = replay(source, &inverse, Some(after), target)?;
-    if kept.is_empty() {
+    let replayed = replay(source, &inverse, Some(after), target)?;
+    if replayed.kept.is_empty() {
         return Ok(RebasePlan::Unchanged(request.onto));
     }
+    let (kept, merged) = replayed.into_parts();
     let mut plan = CreateChangeset::new(
         vec![request.onto],
         kept,
@@ -53,5 +54,8 @@ pub(crate) fn plan_revert(source: &impl Source, request: &RevertRequest) -> Resu
         request.message.clone(),
     );
     plan.metadata = BTreeMap::from([("reverts".to_owned(), request.changeset.to_string())]);
-    Ok(RebasePlan::Create(plan))
+    if let Some(list) = merged_paths(&merged) {
+        plan.metadata.insert("merged".to_owned(), list);
+    }
+    Ok(plan_of(plan, merged))
 }
