@@ -21,6 +21,9 @@ async fn main() -> ExitCode {
 }
 
 async fn run(config: ServerConfig) -> Result<()> {
+    if let Some(command) = &config.command {
+        return graftwood_server::run_command(command, &mut std::io::stdout());
+    }
     let server = Server::bind(&config).await?;
     let tcp = config
         .listen
@@ -38,7 +41,12 @@ async fn run(config: ServerConfig) -> Result<()> {
             socket.display()
         ));
     }
-    if config.allow_remote_clients
+    if let Some(file) = &config.tokens_file {
+        say(format_args!(
+            "graftwood-server: requiring a token on every request ({}); the connection is not encrypted, so put TLS in front of any address other machines reach",
+            file.display()
+        ));
+    } else if config.allow_remote_clients
         && config.listen.iter().any(|listen| {
             matches!(listen, graftwood_server::Listen::Tcp(addr) if !addr.ip().is_loopback())
         })

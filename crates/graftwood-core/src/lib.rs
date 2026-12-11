@@ -110,8 +110,8 @@ pub use graftwood_proto::{
     DaemonInfo, DiffPage, DiffRequest, EntryKind, ErrorBody, FetchObjects, IsAncestorRequest,
     IsAncestorResponse, LandRequest, LandResponse, ListRefs, ListTreeRequest, ListedEntry, LogPage,
     LogRequest, MergeBaseRequest, MergeBaseResponse, ObjectId, ObjectKind, PROTOCOL_VERSION,
-    ParseIdError, PathError, ReadFileRequest, RebaseRequest, RebaseResponse, RefPage, RefValue,
-    RepoPath, Rescan, RevertRequest, ServerInfo, StatEntry, StatRequest, StoredObjects, Token,
-    TreeEntry, TreePage, UpdateRef, WatchRequest, WatchResponse, daemon, is_compatible, server,
-    version,
+    ParseIdError, PathError, PrincipalInfo, ReadFileRequest, RebaseRequest, RebaseResponse,
+    RefPage, RefValue, RepoPath, Rescan, RevertRequest, ServerInfo, StatEntry, StatRequest,
+    StoredObjects, Token, TreeEntry, TreePage, UpdateRef, WatchRequest, WatchResponse, WhoAmI,
+    daemon, is_compatible, server, version,
 };

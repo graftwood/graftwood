@@ -41,6 +41,15 @@ pub enum Error {
         #[source]
         source: graftwood_core::Error,
     },
+    /// The tokens file cannot be used: it is missing, unreadable, readable by other users, malformed,
+    /// or a `tokens` command was given something invalid.
+    #[error("tokens file {}: {message}", path.display())]
+    Tokens {
+        /// The file.
+        path: PathBuf,
+        /// What is wrong.
+        message: String,
+    },
     /// The listener failed while serving.
     #[error("server stopped: {0}")]
     Serve(#[source] std::io::Error),

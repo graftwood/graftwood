@@ -208,3 +208,74 @@ fn a_unix_socket_is_announced_and_served_until_sigterm() {
     );
     assert!(child.wait().unwrap().success());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_server_with_a_tokens_file_listens_anywhere_and_serves_only_the_token() {
+    let dir = std::env::temp_dir().join(format!("gw-bin-tokens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("tokens.json");
+    let made = Command::new(BINARY)
+        .args(["tokens", "create", "--file"])
+        .arg(&file)
+        .args(["--principal", "ci", "--scope", "read", "--expires", "1d"])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let token = String::from_utf8(made.stdout).unwrap().trim().to_owned();
+    assert!(
+        token.starts_with("gw1_"),
+        "only the token on standard output: {token}"
+    );
+
+    let mut child = Command::new(BINARY)
+        .args(["--listen", "0.0.0.0:0", "--tokens-file"])
+        .arg(&file)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    let second = lines.next().unwrap().unwrap();
+    let port = first.rsplit(':').next().unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    for _ in 0..200 {
+        if answers_health(std::net::TcpStream::connect(format!("127.0.0.1:{port}"))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let refused = agent.get(&format!("{base}/v1/refs")).call().unwrap();
+    let allowed = agent
+        .get(&format!("{base}/v1/refs"))
+        .header("authorization", format!("Bearer {token}"))
+        .call()
+        .unwrap();
+    let _ = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    let _ = child.wait();
+    assert!(
+        second.contains("requiring a token") && second.contains("not encrypted"),
+        "{second}"
+    );
+    assert_eq!(refused.status().as_u16(), 401);
+    assert_eq!(allowed.status().as_u16(), 200);
+
+    // `tokens list` shows the token's id and never the token.
+    let listed = Command::new(BINARY)
+        .args(["tokens", "list", "--file"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    let listing = String::from_utf8(listed.stdout).unwrap();
+    assert!(
+        listing.contains("ci") && !listing.contains(&token),
+        "{listing}"
+    );
+}

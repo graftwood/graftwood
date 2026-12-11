@@ -443,7 +443,7 @@ fn scripted(
 
 const BUSY_UNPROCESSED: &str = r#"{"code":"Unavailable","message":"busy","processed":false}"#;
 const BUSY_UNKNOWN: &str = r#"{"code":"Unavailable","message":"upstream down"}"#;
-const VERSION: &str = r#"{"server_version":"1.0.0","protocol_version":[1,7]}"#;
+const VERSION: &str = r#"{"server_version":"1.0.0","protocol_version":[1,8]}"#;
 
 #[test]
 fn a_direct_client_retries_a_read_that_was_shed_until_the_server_recovers() {
