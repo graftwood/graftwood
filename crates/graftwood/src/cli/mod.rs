@@ -264,6 +264,21 @@ pub enum Command {
         /// Who the changeset is attributed to.
         #[arg(long, env = "GRAFTWOOD_AUTHOR", default_value = DEFAULT_AUTHOR)]
         author: String,
+        /// Record agent context on the changeset as `agent.KEY=VALUE`, such as
+        /// `--meta agent.model=claude-opus-5-5`; repeatable. A value is a short identifier
+        /// (at most 256 bytes, one line), never prompt text. `GRAFTWOOD_AGENT_NAME`, `_MODEL`,
+        /// `_SESSION`, and `_TASK` set `agent.name`, `agent.model`, `agent.session`, and
+        /// `agent.task` for every commit; `--meta` wins for a key both set. With neither,
+        /// nothing is recorded.
+        #[arg(long = "meta", value_name = "agent.KEY=VALUE")]
+        meta: Vec<String>,
+    },
+    /// Print one changeset: its author, time, parents, metadata, and message. Without
+    /// `--json` the lines are `changeset`, `author`, `created_at`, one `parent` per parent, one
+    /// `meta KEY: VALUE` per metadata entry, a blank line, and the message.
+    Show {
+        /// A changeset id or a ref name.
+        changeset: String,
     },
     /// Print what a commit would record: one `A <path>` (untracked), `M
     /// <path>` (changed), or `D <path>` (gone) line per path. Does not contact
@@ -399,7 +414,9 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
             message,
             dir,
             author,
-        } => print_commit(cli, dir, author, message, out),
+            meta,
+        } => print_commit(cli, dir, author, message, meta, out),
+        Command::Show { changeset } => print_show(cli, changeset, out),
         Command::Status { dir, verbose } => print_status(cli, dir, *verbose, out),
         Command::Update { dir } => print_update(cli, dir, out),
         Command::Restore { paths, dir } => print_restore(cli, dir, paths, out),
@@ -456,6 +473,7 @@ fn json_unsupported(command: &Command) -> Option<&'static str> {
         | Command::Restore { .. }
         | Command::Log { .. }
         | Command::Diff { .. }
+        | Command::Show { .. }
         | Command::Version
         | Command::ServerInfo
         | Command::Remote { .. }
@@ -532,15 +550,64 @@ fn print_rebase(cli: &Cli, changeset: &str, onto: &str, out: &mut impl Write) ->
     writeln!(out, "{id}").map_err(Error::Output)
 }
 
+/// `gw show`: one changeset, as text or JSON.
+fn print_show(cli: &Cli, changeset: &str, out: &mut impl Write) -> Result<()> {
+    let client = cli.client(&cli.server());
+    let id = commands::resolve(&client, changeset)?;
+    let record = client.changeset(id)?;
+    let parents: Vec<String> = record
+        .changeset
+        .parents
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    if cli.json {
+        return emit(
+            out,
+            &serde_json::json!({
+                "changeset": record.info.id.to_string(),
+                "author": record.changeset.author,
+                "message": record.changeset.message,
+                "created_at": record.changeset.created_at,
+                "parents": parents,
+                "metadata": record.changeset.metadata,
+            }),
+        );
+    }
+    let mut lines = vec![
+        format!("changeset {}", record.info.id),
+        format!("author {}", record.changeset.author),
+        format!("created_at {}", record.changeset.created_at),
+    ];
+    lines.extend(parents.iter().map(|parent| format!("parent {parent}")));
+    lines.extend(
+        record
+            .changeset
+            .metadata
+            .iter()
+            .map(|(key, value)| format!("meta {key}: {value}")),
+    );
+    let mut text = lines.join("\n");
+    text.push_str("\n\n");
+    text.push_str(&record.changeset.message);
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    out.write_all(text.as_bytes()).map_err(Error::Output)
+}
+
 /// `gw commit`: what was recorded and where it landed.
 fn print_commit(
     cli: &Cli,
     dir: &Path,
     author: &str,
     message: &str,
+    meta: &[String],
     out: &mut impl Write,
 ) -> Result<()> {
-    let done = commands::commit(&cli.link(), dir, author, message)?;
+    // Checked before anything is committed: a refused `--meta` leaves the working copy alone.
+    let metadata = crate::context::agent_metadata(meta, |name| std::env::var(name).ok())?;
+    let done = commands::commit_with(&cli.link(), dir, author, message, metadata)?;
     if cli.json {
         return emit(
             out,

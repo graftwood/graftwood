@@ -25,6 +25,7 @@ and `gw skill`, which fail with `JsonUnsupported` and do nothing. Use it when yo
 | `restore` | `{"paths":[{"path":"a.txt","action":"restored"}]}`; `action` is `restored` or `removed` |
 | `log` | `{"changesets":[{"id":"<id>","lsn":7,"author":"a","message":"…","created_at":1}]}`, newest first |
 | `diff` | `{"changes":[{"path":"a.txt","change":"upsert"}]}`; `change` is `upsert` or `delete` |
+| `show` | `{"changeset":"<id>","author":"a","message":"m","created_at":1,"parents":["<id>"],"metadata":{"agent.model":"m"}}` |
 | `version` | `{"version":"0.2.4","protocol":[1,5]}` |
 | `server-info`, `remote check` | `{"server":"<url>","server_version":"0.2.4","protocol":[1,5]}` |
 | `import` | `{"changeset":"<id>","files":12,"ref":"main"}` |
@@ -126,7 +127,7 @@ gw restore README.md
 gw restore src/api --dir ./api
 ```
 
-### `gw commit -m MESSAGE [--dir DIR] [--author NAME]`
+### `gw commit -m MESSAGE [--dir DIR] [--author NAME] [--meta agent.KEY=VALUE]...`
 
 Records every change in the working copy as one changeset and lands it on the
 ref. If another writer landed first, the server rebases the change onto theirs and
@@ -135,6 +136,36 @@ ref. If another writer landed first, the server rebases the change onto theirs a
 
 ```sh
 gw commit -m "Fix the retry loop"
+gw commit -m "Fix the retry loop" --meta agent.model=claude-opus-5-5 --meta agent.task=GW-142
+```
+
+**Say who you are.** If you are an agent, record which one, so a reviewer can tell your changes
+from a person's and find your session. Pass `--meta agent.KEY=VALUE` (repeatable), or set the
+variables once and every commit carries them:
+
+| Variable | Key it sets | Value |
+| --- | --- | --- |
+| `GRAFTWOOD_AGENT_NAME` | `agent.name` | your harness, such as `claude-code` |
+| `GRAFTWOOD_AGENT_MODEL` | `agent.model` | the model that wrote the change |
+| `GRAFTWOOD_AGENT_SESSION` | `agent.session` | an id that finds your transcript elsewhere |
+| `GRAFTWOOD_AGENT_TASK` | `agent.task` | a short label for the work, such as a ticket id |
+
+A value is a **short identifier**: one line, at most 256 bytes. **Never put prompt text, file
+contents, secrets, or a description of the work in it**: the commit message is the description, and
+a session id is the pointer to a transcript kept where access to it is controlled. `--meta` takes
+only the `agent.` family, so you cannot write a key the server or the git import owns, and a
+refused `--meta` commits nothing (`BadMetadata`). With no flag and no variable nothing is recorded.
+The context stays on the changeset when it is rebased onto another writer's work.
+
+### `gw show CHANGESET [--json]`
+
+Prints one changeset (an id or a ref name): its author, creation time, parents, metadata, and
+message, so you can read the context a commit carries. Text form: `changeset`, `author`,
+`created_at`, one `parent` line each, one `meta KEY: VALUE` line each, a blank line, the message.
+
+```sh
+gw show main
+gw --json show main
 ```
 
 ### `gw update [--dir DIR]`

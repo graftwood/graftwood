@@ -185,6 +185,14 @@ pub enum Error {
         /// The path.
         path: String,
     },
+    /// A `--meta` argument or a `GRAFTWOOD_AGENT_*` value cannot be recorded as agent context.
+    #[error("cannot record {arg} as agent context: {reason}")]
+    BadMetadata {
+        /// The argument or variable.
+        arg: String,
+        /// What is wrong with it.
+        reason: String,
+    },
     /// `--json` was given to a command that has no JSON form. Nothing was done.
     #[error("--json is not supported by `gw {command}`")]
     JsonUnsupported {
@@ -325,6 +333,7 @@ impl Error {
             Self::InsecureUrl { .. } => "InsecureUrl",
             Self::BadCaFile { .. } => "BadCaFile",
             Self::BadRemote { .. } => "BadRemote",
+            Self::BadMetadata { .. } => "BadMetadata",
             Self::WrongRepository { .. } => "WrongRepository",
             Self::MergeConflict { .. } => "MergeConflict",
             Self::UpdateConflict { .. } => "UpdateConflict",

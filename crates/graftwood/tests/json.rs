@@ -154,3 +154,70 @@ fn remote_prints_where_gw_would_look_and_set_says_where_it_wrote() {
     assert_eq!(set["remote"], "https://graftwood.example");
     assert!(set["path"].as_str().unwrap().ends_with("graftwood/config"));
 }
+
+/// `gw` with extra environment variables, in `cwd`.
+fn gw_env(cwd: &Path, env: &[(&str, &str)], args: &[&str]) -> Output {
+    let mut command = Command::new(BINARY);
+    command
+        .current_dir(cwd)
+        .env("XDG_CONFIG_HOME", cwd)
+        .env_remove("GRAFTWOOD_SERVER")
+        .arg("--no-daemon");
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    command.args(args).output().unwrap()
+}
+
+#[test]
+fn the_agent_variables_set_the_context_of_every_commit_and_a_flag_overrides_them() {
+    let base = server();
+    let dir = scratch("agent-env");
+    fs::write(dir.join("a.txt"), "a").unwrap();
+    assert!(
+        gw(&dir, &["--server", &base, "import", "."])
+            .status
+            .success()
+    );
+    let env = [
+        ("GRAFTWOOD_AGENT_NAME", "claude-code"),
+        ("GRAFTWOOD_AGENT_MODEL", "from-env"),
+        ("GRAFTWOOD_AGENT_SESSION", "s-1"),
+        ("GRAFTWOOD_AGENT_TASK", ""),
+    ];
+    fs::write(dir.join("a.txt"), "b").unwrap();
+    let committed = gw_env(
+        &dir,
+        &env,
+        &["commit", "-m", "edit", "--meta", "agent.model=from-flag"],
+    );
+    assert!(committed.status.success(), "{}", stderr(&committed));
+    let shown = gw(&dir, &["--json", "show", "main"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&shown)).unwrap();
+    assert_eq!(
+        value["metadata"],
+        serde_json::json!({
+            "agent.name": "claude-code",
+            "agent.model": "from-flag",
+            "agent.session": "s-1",
+        }),
+        "the empty task variable is not recorded, and the flag wins"
+    );
+
+    // A bad variable is refused before anything is committed.
+    fs::write(dir.join("a.txt"), "c").unwrap();
+    let long = "x".repeat(300);
+    let refused = gw_env(
+        &dir,
+        &[("GRAFTWOOD_AGENT_TASK", &long)],
+        &["--json", "commit", "-m", "no"],
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    let error: serde_json::Value = serde_json::from_str(&stderr(&refused)).unwrap();
+    assert_eq!(error["error"]["code"], "BadMetadata");
+    assert_eq!(
+        stdout(&gw(&dir, &["status"])),
+        "M a.txt\n",
+        "nothing was committed"
+    );
+}

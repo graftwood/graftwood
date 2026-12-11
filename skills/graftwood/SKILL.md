@@ -13,7 +13,7 @@ and agent, change at once. You use it through the `gw` command. It is not git: t
 is no staging area, no stash, no local branch, and no `git pull --rebase`. `gw`
 does the equivalent of those for you, as described below.
 
-Requires gw 0.2.2 or later. Run `gw version`; if it is older than that, run
+Requires gw 0.2.7 or later (`gw restore`, `--json`, `--meta`, and `gw show` are newer than 0.2.2). Run `gw version`; if it is older than that, run
 `gw skill print` to read the skill that matches the `gw` you have.
 
 ## Is this a Graftwood working copy?
@@ -34,7 +34,8 @@ a working copy; if the directory also has a `.git/`, that is a different system 
 3. **Edit** with ordinary tools. Files are plain files.
 4. **Check** with `gw status` that exactly the files you meant to change are listed.
 5. **Commit.** `gw commit -m "<message>"` records every change in the working copy
-   and lands it on the ref.
+   and lands it on the ref. As an agent, say so: set `GRAFTWOOD_AGENT_MODEL` and
+   `GRAFTWOOD_AGENT_SESSION` (or pass `--meta agent.model=...`); see [commands](references/commands.md).
 6. **Stay current.** `gw update` brings the working copy to the ref's tip and keeps
    your edits that do not collide with what changed.
 

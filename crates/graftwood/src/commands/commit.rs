@@ -1,6 +1,6 @@
 //! `gw commit`: record what changed since the base changeset.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use graftwood_core::{Change, CreateChangeset, LandRequest, ObjectId, RepoPath};
@@ -34,7 +34,24 @@ pub(crate) struct Committed {
 /// Returns [`Error::NothingToCommit`] when nothing changed, and
 /// [`Error::CommitConflict`] when landing conflicts, in which case the ref,
 /// the working copy, and its state are untouched.
+#[cfg(test)]
 pub(crate) fn commit(link: &Link, root: &Path, author: &str, message: &str) -> Result<Committed> {
+    commit_with(link, root, author, message, BTreeMap::new())
+}
+
+/// [`commit`], recording `metadata` (agent context) on the changeset it creates. The server's
+/// rebase keeps it, so it is on the landed changeset too.
+///
+/// # Errors
+///
+/// As for [`commit`].
+pub(crate) fn commit_with(
+    link: &Link,
+    root: &Path,
+    author: &str,
+    message: &str,
+    metadata: BTreeMap<String, String>,
+) -> Result<Committed> {
     let mut state = workcopy::load(root)?;
     let remote = crate::remote::working_copy_remote(root).unwrap_or_else(|| state.server.clone());
     let client = link.client(&remote);
@@ -65,7 +82,8 @@ pub(crate) fn commit(link: &Link, root: &Path, author: &str, message: &str) -> R
     }
     upload(&client, &blobs)?;
     let count = changes.len();
-    let request = CreateChangeset::new(vec![state.base], changes, author, message);
+    let mut request = CreateChangeset::new(vec![state.base], changes, author, message);
+    request.metadata = metadata;
     let info = client.create_changeset(&request)?;
     let landed = match client.land(&LandRequest::new(info.id, state.ref_name.as_str())) {
         Ok(landed) => landed,
