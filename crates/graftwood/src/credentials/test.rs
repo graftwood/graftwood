@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::{lookup_in, origin, remove_in, store_in};
+use super::{lookup_in, matching_key_in, remote_key, remove_in, store_in};
 use crate::Error;
 
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -91,17 +91,17 @@ fn the_file_is_private_and_a_readable_one_is_refused() {
 }
 
 #[test]
-fn an_origin_is_normalized_so_spellings_of_one_server_agree() {
+fn a_remote_key_is_normalized_so_spellings_of_one_server_agree() {
     assert_eq!(
-        origin("http://Host.Example:80/").as_deref(),
+        remote_key("http://Host.Example:80/").as_deref(),
         Some("http://host.example:80")
     );
-    assert_eq!(origin("https://h/").as_deref(), Some("https://h:443"));
+    assert_eq!(remote_key("https://h/").as_deref(), Some("https://h:443"));
     assert_eq!(
-        origin("unix:/run/gw.sock").as_deref(),
+        remote_key("unix:/run/gw.sock").as_deref(),
         Some("unix:/run/gw.sock")
     );
-    assert_eq!(origin("ftp://h"), None);
+    assert_eq!(remote_key("ftp://h"), None);
 }
 
 #[test]
@@ -122,4 +122,73 @@ fn what_cannot_be_read_or_written_is_a_credentials_error_and_a_server_with_no_or
     ));
     // Something that is not a server URL has no origin, so nothing is sent.
     assert_eq!(super::token_for("ftp://x", false).unwrap(), None);
+}
+
+#[test]
+fn a_token_for_a_repository_is_sent_to_that_repository_and_one_for_the_host_to_every_repository_on_it()
+ {
+    let file = scratch("prefix").join("credentials");
+    store_in(&file, "http://h:80", "gw1_host").unwrap();
+    store_in(&file, "http://h:80/acme", "gw1_owner").unwrap();
+    store_in(&file, "http://h:80/acme/demo", "gw1_demo").unwrap();
+    store_in(&file, "http://other:80", "gw1_other").unwrap();
+    let find = |remote: &str| lookup_in(&file, remote).unwrap();
+    // The longest stored prefix wins.
+    assert_eq!(find("http://h:80/acme/demo").as_deref(), Some("gw1_demo"));
+    assert_eq!(
+        find("http://h:80/acme/demo/v1/refs").as_deref(),
+        Some("gw1_demo")
+    );
+    assert_eq!(find("http://h:80/acme/other").as_deref(), Some("gw1_owner"));
+    assert_eq!(find("http://h:80/zed/repo").as_deref(), Some("gw1_host"));
+    assert_eq!(find("http://h:80").as_deref(), Some("gw1_host"));
+    // A prefix ends at a path component: `demo` is not `demo2`, and `acme` is not `acmeco`.
+    assert_eq!(find("http://h:80/acme/demo2").as_deref(), Some("gw1_owner"));
+    assert_eq!(find("http://h:80/acmeco/x").as_deref(), Some("gw1_host"));
+    // Another host, scheme, or port never gets a token that is not its own.
+    assert_eq!(
+        find("http://other:80/acme/demo").as_deref(),
+        Some("gw1_other")
+    );
+    assert_eq!(find("http://h:81/acme/demo"), None);
+    assert_eq!(find("https://h:80/acme/demo"), None);
+    assert_eq!(find("http://nobody:80/acme/demo"), None);
+}
+
+#[test]
+fn a_socket_is_matched_exactly_and_never_by_prefix() {
+    let file = scratch("socket").join("credentials");
+    store_in(&file, "unix:/run/gw", "gw1_dir").unwrap();
+    assert_eq!(
+        lookup_in(&file, "unix:/run/gw").unwrap().as_deref(),
+        Some("gw1_dir")
+    );
+    assert_eq!(lookup_in(&file, "unix:/run/gw/server.sock").unwrap(), None);
+}
+
+#[test]
+fn logging_out_removes_the_token_that_would_have_been_sent() {
+    let file = scratch("logout").join("credentials");
+    store_in(&file, "http://h:80", "gw1_host").unwrap();
+    store_in(&file, "http://h:80/acme/demo", "gw1_demo").unwrap();
+    assert_eq!(
+        matching_key_in(&file, "http://h:80/acme/demo/x")
+            .unwrap()
+            .as_deref(),
+        Some("http://h:80/acme/demo")
+    );
+    assert_eq!(
+        matching_key_in(&file, "http://h:80/acme/other")
+            .unwrap()
+            .as_deref(),
+        Some("http://h:80")
+    );
+    assert_eq!(matching_key_in(&file, "http://elsewhere:80").unwrap(), None);
+    assert!(remove_in(&file, "http://h:80/acme/demo").unwrap());
+    assert_eq!(
+        lookup_in(&file, "http://h:80/acme/demo")
+            .unwrap()
+            .as_deref(),
+        Some("gw1_host")
+    );
 }

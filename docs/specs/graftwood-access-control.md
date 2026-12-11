@@ -158,11 +158,13 @@ landed it is not recorded in this phase. See [Open questions](#open-questions).
   reads one token from standard input (never from an argument, so it is not in the process list or the
   shell's history), asks the server `whoami`, and stores it. `gw logout` removes it. `gw whoami` asks the server.
 - **The credentials file** is `$XDG_CONFIG_HOME/graftwood/credentials`, or `~/.config/graftwood/credentials`:
-  JSON, mode `0600`, token by origin. `gw` refuses a file others can read.
+  JSON, mode `0600`, token by remote: a server's URL, with its path. A token stored for `https://host` is sent
+  to every repository on that host, one for `https://host/acme/demo` to that repository, the longest match first and
+  by whole path components (`demo` is not `demo2`). `gw` refuses a file others can read.
 - **Where a token is sent.** Only to the origin (scheme, host, port, or the socket path) it is stored for.
   `GRAFTWOOD_TOKEN` is sent only when the remote came from `--server` or `GRAFTWOOD_SERVER`, never when
   it came from a working copy's `.gw/config`, so a copied working copy cannot make `gw` send a
-  token to a host the working copy names. A credentials-file token is sent to its own origin whatever
+  token to a host the working copy names. A credentials-file token is sent to the remotes under its key, whatever
   names that origin.
 - **What the user sees.** A `401` reads `the server did not accept the token; run gw login, or set
   GRAFTWOOD_TOKEN`; a `403` says what was needed. Both are `Error::Server` with the code, so `--json`

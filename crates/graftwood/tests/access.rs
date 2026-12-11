@@ -379,3 +379,48 @@ fn login_and_logout_need_a_home_to_keep_a_token_in() {
         .unwrap();
     assert!(who.status.success(), "{}", text(&who.stderr));
 }
+
+#[test]
+fn a_repository_under_a_path_gets_the_token_stored_for_it_or_for_its_host_and_nothing_else() {
+    let world = world("prefix");
+    let (host, seen) = recorder();
+    let credentials = world.credentials();
+    std::fs::create_dir_all(credentials.parent().unwrap()).unwrap();
+    let entries = serde_json::json!({ "tokens": {
+        host.clone(): "gw1_HOSTWIDE",
+        format!("{host}/acme/demo"): "gw1_DEMOONLY",
+        "http://127.0.0.1:1": "gw1_ELSEWHERE",
+    }});
+    std::fs::write(&credentials, entries.to_string()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&credentials, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let sent = |repository: &str| {
+        seen.lock().unwrap().clear();
+        let server = format!("{host}{repository}");
+        let _ = world.gw(&world.home, &["--server", &server, "whoami"], "", &[]);
+        std::thread::sleep(Duration::from_millis(300));
+        String::from_utf8_lossy(&seen.lock().unwrap()).into_owned()
+    };
+    // The request goes under the repository's prefix, with the token stored for that repository.
+    let demo = sent("/acme/demo");
+    assert!(demo.contains("GET /acme/demo/v1/whoami"), "{demo}");
+    assert!(
+        demo.contains("Bearer gw1_DEMOONLY") && !demo.contains("HOSTWIDE"),
+        "{demo}"
+    );
+    // A sibling repository, and one whose name merely starts the same, get the host's token.
+    for other in ["/acme/other", "/acme/demo2", "/zed/repo", ""] {
+        let request = sent(other);
+        assert!(
+            request.contains("Bearer gw1_HOSTWIDE"),
+            "{other}: {request}"
+        );
+        assert!(
+            !request.contains("DEMOONLY") && !request.contains("ELSEWHERE"),
+            "{other}: {request}"
+        );
+    }
+}

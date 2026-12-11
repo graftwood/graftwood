@@ -1,11 +1,14 @@
 //! The tokens `gw` sends to servers that require them
 //! (`docs/specs/graftwood-access-control.md`).
 //!
-//! A token comes from `GRAFTWOOD_TOKEN`, or from the credentials file, a JSON map from origin to token
-//! kept in `$XDG_CONFIG_HOME/graftwood/credentials` (`~/.config/graftwood/credentials`), mode `0600`.
-//! A token is sent only to the origin it was stored for, so a working copy whose `.gw/config` names
-//! another host cannot make `gw` hand it over: the environment's token is sent only to a server named
-//! with `--server` or `GRAFTWOOD_SERVER`, and the file's only to its own origin.
+//! A token comes from `GRAFTWOOD_TOKEN`, or from the credentials file, a JSON map from a remote to a
+//! token kept in `$XDG_CONFIG_HOME/graftwood/credentials` (`~/.config/graftwood/credentials`), mode
+//! `0600`. A remote is a server's URL, with its path: `https://host` is the whole host, and
+//! `https://host/acme/demo` one repository on it. A token is sent only to the remotes under the one it
+//! was stored for, longest match first and by whole path components, so a token for `host/acme/demo` goes
+//! to that repository and one for `host` to every repository on it, and a working copy whose `.gw/config`
+//! names another host cannot make `gw` hand a token over: the environment's token is sent only to a server
+//! named with `--server` or `GRAFTWOOD_SERVER`, and the file's only to the remotes under its key.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -36,10 +39,21 @@ fn io_error(path: &Path) -> impl Fn(std::io::Error) -> Error + '_ {
     move |error| fail(path, error)
 }
 
-/// `scheme://host:port`, lower case, or the `unix:` path: the key a token is stored under.
+/// `scheme://host:port/path`, scheme and host in lower case, or the `unix:` path: the key a token is
+/// stored under, and what a remote is matched against.
 #[must_use]
-pub(crate) fn origin(url: &str) -> Option<String> {
+pub(crate) fn remote_key(url: &str) -> Option<String> {
     crate::link::normalize(url)
+}
+
+/// Whether the token stored under `key` covers `remote`: the same remote, or one below it by whole path
+/// components. A socket is matched exactly.
+fn covers(key: &str, remote: &str) -> bool {
+    key == remote
+        || (!key.starts_with("unix:")
+            && remote
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.starts_with('/')))
 }
 
 /// The credentials file, if the user has a home to keep it in.
@@ -108,8 +122,26 @@ fn write(path: &Path, file: &File) -> Result<()> {
 /// # Errors
 ///
 /// Returns [`Error::Credentials`] when the file is readable by other users or does not parse.
-pub(crate) fn lookup_in(path: &Path, origin: &str) -> Result<Option<String>> {
-    Ok(read(path)?.tokens.get(origin).cloned())
+pub(crate) fn lookup_in(path: &Path, remote: &str) -> Result<Option<String>> {
+    let file = read(path)?;
+    Ok(best_key(&file, remote).and_then(|key| file.tokens.get(&key).cloned()))
+}
+
+/// The key of the token that covers `remote` in `path`, the longest one when several do.
+///
+/// # Errors
+///
+/// Returns [`Error::Credentials`] when the file is readable by other users or does not parse.
+pub(crate) fn matching_key_in(path: &Path, remote: &str) -> Result<Option<String>> {
+    Ok(best_key(&read(path)?, remote))
+}
+
+fn best_key(file: &File, remote: &str) -> Option<String> {
+    file.tokens
+        .keys()
+        .filter(|key| covers(key, remote))
+        .max_by_key(|key| key.len())
+        .cloned()
 }
 
 /// Stores `token` for `origin` in `path`, keeping the other entries.
@@ -151,8 +183,8 @@ pub(crate) fn token_for(server: &str, named: bool) -> Result<Option<String>> {
     {
         return Ok(Some(token));
     }
-    match (file_path(), origin(server)) {
-        (Some(path), Some(origin)) => lookup_in(&path, &origin),
+    match (file_path(), remote_key(server)) {
+        (Some(path), Some(remote)) => lookup_in(&path, &remote),
         _ => Ok(None),
     }
 }

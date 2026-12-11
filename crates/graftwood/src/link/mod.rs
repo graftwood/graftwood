@@ -102,7 +102,7 @@ impl Link {
 
     /// The same link, told which server the user named with `--server` or `GRAFTWOOD_SERVER`.
     /// Only to that server is the token in `GRAFTWOOD_TOKEN` sent; a server a working copy's
-    /// `.gw/config` names gets only the token stored for its own origin.
+    /// `.gw/config` names gets only the token stored for its own remote.
     #[must_use]
     pub fn with_named_server(mut self, server: Option<&str>) -> Self {
         self.named = server.map(str::to_owned);
