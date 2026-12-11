@@ -31,10 +31,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-llvm-cov
-
       - uses: Swatinem/rust-cache@v2
 
       - name: Check formatting
@@ -48,9 +44,6 @@ jobs:
 
       - name: Test
         run: cargo test --all-features
-
-      - name: Test default features
-        run: cargo test
 
       # Runs the server binary over a data directory, kills it with SIGKILL
       # while a client is writing, restarts it, and checks that everything it
@@ -92,6 +85,42 @@ jobs:
             echo "of transports, async runtimes, HTTP clients and native libraries." >&2
             exit 1
           fi
+
+  # The same tests with only the default features, so a crate that builds only because another
+  # one turned a feature on is found. A job of its own, so it runs beside `Rust` and not after it.
+  test-default-features:
+    name: Test default features
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo test
+
+  # Every source file needs 90% line coverage. The instrumented run executes the whole suite
+  # again, so it is a job of its own, beside `Rust`.
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - uses: Swatinem/rust-cache@v2
 
       - name: Require 90% line coverage in every source file
         run: .github/scripts/check-file-coverage.sh 90 coverage.json
