@@ -150,6 +150,7 @@ pub fn run_on(
         if restarted && was_landing {
             // A failed landing: read from the log whether it took effect before it is
             // tried again, so it is never repeated blindly.
+            report.landing_asks += 1;
             let tag = writers[index].tag();
             let name = writers[index].ref_name().to_owned();
             let count = check::landed_count(&repo, &name, &tag)

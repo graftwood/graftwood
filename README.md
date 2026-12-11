@@ -128,6 +128,9 @@ cargo run -p graftwood -- commit -m "edit" --dir ./tree   # lands on `main`, reb
 cargo run -p graftwood -- clone ./copy        # or `--path dir` for one directory
 cargo run -p graftwood -- log --path src      # first-parent history of one path
 cargo run -p graftwood -- diff <id> main      # file-level changes between snapshots
+cargo run -p graftwood -- restore a.txt        # drop the local change to one path
+cargo run -p graftwood -- --json status       # one JSON line instead of text, for scripts and agents
+cargo run -p graftwood -- remote set https://graftwood.example   # record the one server
 cargo run -p graftwood -- land <id>           # move `main` to include a changeset
 cargo run -p graftwood -- revert <id>         # undo a changeset on `main`
 cd apps/web && pnpm install && pnpm dev       # GUI on http://localhost:3000
