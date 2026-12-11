@@ -16,9 +16,8 @@ docs/
 └── adr/           # architecture decision records, numbered and immutable
 ```
 
-- **[`research/`](research/README.md)** — notes on prior art: Scion, git
-  internals, git transfer and scaling, GitHub, and GitLab. Source material,
-  not requirements.
+- **[`research/`](research/README.md)** — pointers to the design Graftwood follows and to
+  how git stores and moves data, plus one note on prior art. Source material, not requirements.
 - **[`specs/`](specs/README.md)** — one file per feature, module, or subsystem,
   describing its behavior, public surface, invariants, and acceptance criteria.
 - **[`plans/`](plans/README.md)** — implementation-ordered, test-first steps for

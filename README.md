@@ -87,8 +87,7 @@ single node works without any cloud services.
 | [Architecture](docs/specs/graftwood-architecture.md) | goals, principles, components, tiers, delivery phases |
 | [Data model](docs/specs/graftwood-data-model.md) | object ids, paths, blobs, trees, changesets, the log, refs, derived data |
 | [API](docs/specs/graftwood-api.md) | operations, fetch protocol, rebase and landing, access control, errors |
-| [Background: Scion](docs/research/scion.md) | notes on the system Graftwood is modelled on |
-| [Background: git, GitHub, GitLab](docs/research/README.md) | how git stores and moves data, and how the two largest forges host it |
+| [Background](docs/research/README.md) | the design Graftwood follows, and where to read how git stores and moves data |
 | [Running the tiers](docs/tiers.md) | the server, the daemon, and the regional cache: what to run where, and what each refuses |
 | [Roadmap](ROADMAP.md) | what exists, what is next, what is out of scope |
 | [`AGENTS.md`](AGENTS.md) | repository guidelines for humans and coding agents |
@@ -109,7 +108,7 @@ crates/
 benchmarks/            # graftwood-bench: Graftwood vs git on synthetic repos
 apps/web/              # the web GUI (Next.js + shadcn/ui)
 docs/
-├── research/          # source material: Scion, git, GitHub, GitLab
+├── research/          # source material and pointers to prior art
 ├── specs/             # what to build and why
 ├── plans/             # test-first implementation plans
 └── adr/               # architecture decision records

@@ -144,5 +144,6 @@ tests passing. WP9's specifications are rewritten before they are used as input.
 - [x] WP3. `graftwood-proto` (the pilot): [record](../relicensing/records/WP3-proto.md). Lessons: a pure-interface crate converges on
   the interface by necessity, so the gate takes an exceptions list of interface-forced lines
   (`docs/relicensing/exceptions.tsv`) and the similarity review is by reading flagged runs; two revision passes were needed.
-- [ ] WP1, WP4, WP5, WP6, WP7, WP8, WP9, WP2.
+- [x] WP1. The research notes: [record](../relicensing/records/WP1-research.md).
+- [ ] WP4, WP5, WP6, WP7, WP8, WP9, WP2.
 - [ ] WP10. The switch, when `authorship.sh` reports 0.
