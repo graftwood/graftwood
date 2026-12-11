@@ -284,7 +284,7 @@ each builds on the one before.
     [`graftwood-agent-context.md`](graftwood-agent-context.md) and planned in the
     [agent context plan](../plans/graftwood-agent-context.md)). `agent.*` metadata on a commit,
     set by `gw commit` and read by `gw show`.
-17. **Blame** (a draft, specified in [`graftwood-blame.md`](graftwood-blame.md) and planned in the
+17. **Blame** (delivered, specified in [`graftwood-blame.md`](graftwood-blame.md) and planned in the
     [blame plan](../plans/graftwood-blame.md)). Which changeset last wrote each line of a file.
 18. **Later.** Line-level three-way merge, virtual (FUSE)
    checkouts, read access control, and object chunking for very large files.

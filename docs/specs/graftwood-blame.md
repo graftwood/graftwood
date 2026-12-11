@@ -1,6 +1,6 @@
 # Graftwood blame
 
-- **Status:** Draft
+- **Status:** Implemented (phase 19)
 - **Owner:** Maintainers
 - **Parent spec:**
   [`graftwood-architecture.md`](graftwood-architecture.md#delivery-phases)
