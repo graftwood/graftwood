@@ -36,36 +36,51 @@ pub(crate) fn matching<T: Eq>(old: &[T], new: &[T], max_edits: usize) -> Vec<(us
     pairs
 }
 
-/// Myers' algorithm on `a` and `b`, which share no first or last element: the matched pairs, or none
-/// when more than `max_edits` edits are needed.
-fn shortest_edit<T: Eq>(a: &[T], b: &[T], max_edits: usize) -> Vec<(usize, usize)> {
-    let (n, m) = (a.len() as isize, b.len() as isize);
-    if n == 0 || m == 0 {
+/// A length or an index as the signed number the diagonals are counted in.
+fn signed(value: usize) -> isize {
+    isize::try_from(value).unwrap_or(isize::MAX)
+}
+
+/// A coordinate known to be non-negative, as an index.
+fn unsigned(value: isize) -> usize {
+    usize::try_from(value).unwrap_or(0)
+}
+
+/// Myers' algorithm on `old` and `new`, which share no first or last element: the matched pairs, or
+/// none when more than `max_edits` edits are needed.
+///
+/// A point `(col, row)` is `col` elements into `old` and `row` into `new`; the diagonal it is on is
+/// `col - row`. `furthest[diagonal]` is the furthest `col` reached on a diagonal with the edits made so
+/// far, and the trace keeps the array as it stood before each number of edits, for the walk back.
+fn shortest_edit<T: Eq>(old: &[T], new: &[T], max_edits: usize) -> Vec<(usize, usize)> {
+    let (old_len, new_len) = (signed(old.len()), signed(new.len()));
+    if old.is_empty() || new.is_empty() {
         return Vec::new();
     }
-    let limit = max_edits.min((n + m) as usize) as isize;
+    let limit = signed(max_edits).min(old_len + new_len);
     let offset = limit + 1;
-    let at = |k: isize| (offset + k) as usize;
-    // `furthest[at(k)]` is the furthest x reached on diagonal k. The trace keeps the array as it
-    // stood before each number of edits, for the walk back.
-    let mut furthest = vec![0_isize; (2 * limit + 3) as usize];
+    let slot = |diagonal: isize| unsigned(offset + diagonal);
+    let mut furthest = vec![0_isize; unsigned(2 * limit + 3)];
     let mut trace: Vec<Vec<isize>> = Vec::new();
-    for d in 0..=limit {
+    for edits in 0..=limit {
         trace.push(furthest.clone());
-        for k in (-d..=d).step_by(2) {
-            let mut x = if k == -d || (k != d && furthest[at(k - 1)] < furthest[at(k + 1)]) {
-                furthest[at(k + 1)]
+        for diagonal in (-edits..=edits).step_by(2) {
+            let mut col = if diagonal == -edits
+                || (diagonal != edits
+                    && furthest[slot(diagonal - 1)] < furthest[slot(diagonal + 1)])
+            {
+                furthest[slot(diagonal + 1)]
             } else {
-                furthest[at(k - 1)] + 1
+                furthest[slot(diagonal - 1)] + 1
             };
-            let mut y = x - k;
-            while x < n && y < m && a[x as usize] == b[y as usize] {
-                x += 1;
-                y += 1;
+            let mut row = col - diagonal;
+            while col < old_len && row < new_len && old[unsigned(col)] == new[unsigned(row)] {
+                col += 1;
+                row += 1;
             }
-            furthest[at(k)] = x;
-            if x >= n && y >= m {
-                return backtrack(&trace, offset, n, m);
+            furthest[slot(diagonal)] = col;
+            if col >= old_len && row >= new_len {
+                return backtrack(&trace, offset, (old_len, new_len));
             }
         }
     }
@@ -73,28 +88,30 @@ fn shortest_edit<T: Eq>(a: &[T], b: &[T], max_edits: usize) -> Vec<(usize, usize
 }
 
 /// Walks the trace from the end to the start, collecting the diagonal runs: the matched pairs.
-fn backtrack(trace: &[Vec<isize>], offset: isize, n: isize, m: isize) -> Vec<(usize, usize)> {
-    let (mut x, mut y) = (n, m);
+fn backtrack(trace: &[Vec<isize>], offset: isize, end: (isize, isize)) -> Vec<(usize, usize)> {
+    let (mut col, mut row) = end;
     let mut pairs = Vec::new();
-    for d in (0..trace.len() as isize).rev() {
-        let before = &trace[d as usize];
-        let at = |k: isize| (offset + k) as usize;
-        let k = x - y;
-        let previous_k = if k == -d || (k != d && before[at(k - 1)] < before[at(k + 1)]) {
-            k + 1
+    for edits in (0..signed(trace.len())).rev() {
+        let before = &trace[unsigned(edits)];
+        let slot = |diagonal: isize| unsigned(offset + diagonal);
+        let diagonal = col - row;
+        let previous_diagonal = if diagonal == -edits
+            || (diagonal != edits && before[slot(diagonal - 1)] < before[slot(diagonal + 1)])
+        {
+            diagonal + 1
         } else {
-            k - 1
+            diagonal - 1
         };
-        let previous_x = before[at(previous_k)];
-        let previous_y = previous_x - previous_k;
+        let previous_col = before[slot(previous_diagonal)];
+        let previous_row = previous_col - previous_diagonal;
         // The diagonal run after this step's one edit.
-        while x > previous_x && y > previous_y {
-            x -= 1;
-            y -= 1;
-            pairs.push((x as usize, y as usize));
+        while col > previous_col && row > previous_row {
+            col -= 1;
+            row -= 1;
+            pairs.push((unsigned(col), unsigned(row)));
         }
-        x = previous_x;
-        y = previous_y;
+        col = previous_col;
+        row = previous_row;
     }
     pairs.reverse();
     pairs

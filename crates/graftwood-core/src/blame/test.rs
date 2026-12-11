@@ -69,7 +69,7 @@ impl History {
             owners.extend(std::iter::repeat_n(run.changeset, run.lines as usize));
             next += run.lines;
         }
-        assert_eq!(owners.len() as u32, answer.lines);
+        assert_eq!(u32::try_from(owners.len()).unwrap(), answer.lines);
         owners
     }
 }
@@ -176,7 +176,7 @@ fn a_file_with_too_many_lines_and_a_path_with_too_many_versions_are_refused() {
     let exact = h.write("exact.txt", &"\n".repeat(MAX_LINES));
     assert_eq!(
         h.repo.blame(exact, &path("exact.txt")).unwrap().lines,
-        MAX_LINES as u32
+        u32::try_from(MAX_LINES).unwrap()
     );
 
     let mut h = History::new();
@@ -201,7 +201,7 @@ fn random_history(seed: u64) -> (History, Vec<ObjectId>, Vec<Version>) {
     let mut current: Version = Vec::new();
     let mut exists = false;
     let mut counter = 0;
-    for step in 0..(8 + rng.below(8)) {
+    for step in 0..=(7 + rng.below(8)) {
         let id;
         match (exists, rng.below(10)) {
             // Delete the file now and then; the next write re-creates it.
@@ -220,7 +220,7 @@ fn random_history(seed: u64) -> (History, Vec<ObjectId>, Vec<Version>) {
                 } else {
                     current.clear();
                 }
-                for _ in 0..(1 + rng.below(4)) {
+                for _ in 0..=rng.below(4) {
                     let at = rng.below(current.len() + 1);
                     counter += 1;
                     current.insert(at, (format!("line {counter}\n"), step));

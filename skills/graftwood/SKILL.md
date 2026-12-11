@@ -13,7 +13,7 @@ and agent, change at once. You use it through the `gw` command. It is not git: t
 is no staging area, no stash, no local branch, and no `git pull --rebase`. `gw`
 does the equivalent of those for you, as described below.
 
-Requires gw 0.2.7 or later (`gw restore`, `--json`, `--meta`, and `gw show` are newer than 0.2.2). Run `gw version`; if it is older than that, run
+Requires gw 0.2.8 or later (`gw restore`, `--json`, `--meta`, `gw show`, and `gw blame` are newer than 0.2.2). Run `gw version`; if it is older than that, run
 `gw skill print` to read the skill that matches the `gw` you have.
 
 ## Is this a Graftwood working copy?

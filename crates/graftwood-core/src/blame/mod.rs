@@ -144,6 +144,11 @@ fn versions_of(repo: &Repository, changeset: ObjectId, path: &RepoPath) -> Resul
     }
 }
 
+/// A line count as the protocol's `u32`: a file has at most [`MAX_LINES`] lines, so it fits.
+fn count(lines: usize) -> u32 {
+    u32::try_from(lines).unwrap_or(u32::MAX)
+}
+
 /// The runs of consecutive lines with one owner. A line with no owner, which a finished walk does not
 /// leave, is attributed to `fallback`, the changeset blamed.
 fn response(owners: &[Option<ObjectId>], fallback: ObjectId) -> BlameResponse {
@@ -152,10 +157,10 @@ fn response(owners: &[Option<ObjectId>], fallback: ObjectId) -> BlameResponse {
         let owner = owner.unwrap_or(fallback);
         match runs.last_mut() {
             Some(run) if run.changeset == owner => run.lines += 1,
-            _ => runs.push(BlameRun::new(index as u32 + 1, 1, owner)),
+            _ => runs.push(BlameRun::new(count(index) + 1, 1, owner)),
         }
     }
-    BlameResponse::new(owners.len() as u32, runs)
+    BlameResponse::new(count(owners.len()), runs)
 }
 
 #[cfg(test)]

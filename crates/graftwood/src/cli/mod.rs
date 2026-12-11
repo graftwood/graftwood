@@ -3,6 +3,8 @@
 //! [`Cli`] is the parsed command line; [`run`] executes it and writes the
 //! result to any [`Write`], so commands are tested without spawning a process.
 
+mod blame;
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -328,6 +330,17 @@ pub enum Command {
         #[arg(long)]
         path: Option<String>,
     },
+    /// For each line of a file, say which changeset last wrote it: one `<short id> <author>
+    /// <line>) <text>` line per line. With `--json`, the runs of lines, each with its changeset's
+    /// author and metadata (so `agent.model` shows). Follows the first-parent history of the
+    /// path; a rename starts a new history.
+    Blame {
+        /// The file, relative to the repository root.
+        path: String,
+        /// The ref or changeset to blame the file at.
+        #[arg(long = "ref", default_value = DEFAULT_REF)]
+        ref_name: String,
+    },
     /// Print first-parent history, newest first: one `<id> <subject>` line
     /// per changeset.
     Log {
@@ -417,6 +430,7 @@ pub fn run(cli: &Cli, out: &mut impl Write) -> Result<()> {
             meta,
         } => print_commit(cli, dir, author, message, meta, out),
         Command::Show { changeset } => print_show(cli, changeset, out),
+        Command::Blame { path, ref_name } => blame::print_blame(cli, path, ref_name, out),
         Command::Status { dir, verbose } => print_status(cli, dir, *verbose, out),
         Command::Update { dir } => print_update(cli, dir, out),
         Command::Restore { paths, dir } => print_restore(cli, dir, paths, out),
@@ -474,6 +488,7 @@ fn json_unsupported(command: &Command) -> Option<&'static str> {
         | Command::Log { .. }
         | Command::Diff { .. }
         | Command::Show { .. }
+        | Command::Blame { .. }
         | Command::Version
         | Command::ServerInfo
         | Command::Remote { .. }
@@ -487,7 +502,7 @@ fn json_unsupported(command: &Command) -> Option<&'static str> {
 }
 
 /// Writes `value` as one line of JSON.
-fn emit(out: &mut impl Write, value: &serde_json::Value) -> Result<()> {
+pub(super) fn emit(out: &mut impl Write, value: &serde_json::Value) -> Result<()> {
     writeln!(out, "{value}").map_err(Error::Output)
 }
 
