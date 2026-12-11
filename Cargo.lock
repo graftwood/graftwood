@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "clap",
  "graftwood-cache",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-benchmarks"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "clap",
  "graftwood",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-cache"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "axum",
  "clap",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-core"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "blake3",
  "graftwood-proto",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-daemon"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "axum",
  "clap",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-listen"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "thiserror",
  "tokio",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-proto"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-server"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "axum",
  "clap",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-store"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "blake3",
  "graftwood-core",
@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "graftwood-tier"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "axum",
  "graftwood",
