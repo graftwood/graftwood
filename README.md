@@ -89,6 +89,7 @@ single node works without any cloud services.
 | [API](docs/specs/graftwood-api.md) | operations, fetch protocol, rebase and landing, access control, errors |
 | [Background: Scion](docs/research/scion.md) | notes on the system Graftwood is modelled on |
 | [Background: git, GitHub, GitLab](docs/research/README.md) | how git stores and moves data, and how the two largest forges host it |
+| [Running the tiers](docs/tiers.md) | the server, the daemon, and the regional cache: what to run where, and what each refuses |
 | [Roadmap](ROADMAP.md) | what exists, what is next, what is out of scope |
 | [`AGENTS.md`](AGENTS.md) | repository guidelines for humans and coding agents |
 
