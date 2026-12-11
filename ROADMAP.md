@@ -206,6 +206,11 @@ different lines of one file, with `gw show` printing `meta merged: f.txt`.
   and holds none, and the cache takes a read token for its upstream. Not built: recording who landed, rate limits per
   token, and read rules below the repository.
 
+Access control shipped in v0.2.10: its checksums match, an attestation verifies, the server `.deb`s carry
+`graftwood-cache`, and the shipped `graftwood-server` and `gw` refuse a caller with no token (`401`), log in,
+whoami, land a commit with a `read, write, land:main` token, and refuse a read-only token's write (`403`), with
+the credentials file mode 0600 and no token in the tokens file.
+
 ## Next
 
 
