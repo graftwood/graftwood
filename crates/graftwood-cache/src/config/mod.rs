@@ -51,6 +51,12 @@ pub struct CacheConfig {
     /// Allow a plain `http://` upstream on a host that is not this machine.
     #[arg(long)]
     pub allow_insecure_http: bool,
+
+    /// A file holding a token with the `read` scope, which the cache sends to its upstream and to
+    /// nothing else. Needed when the server requires tokens. The cache serves its own clients
+    /// without a token: it is inside the trust boundary, so run it where only your clients reach.
+    #[arg(long, env = "GRAFTWOOD_CACHE_UPSTREAM_TOKEN_FILE")]
+    pub upstream_token_file: Option<PathBuf>,
 }
 
 impl CacheConfig {
@@ -66,6 +72,7 @@ impl CacheConfig {
             upstream_queue: 64,
             ca_file: None,
             allow_insecure_http: false,
+            upstream_token_file: None,
         }
     }
 }

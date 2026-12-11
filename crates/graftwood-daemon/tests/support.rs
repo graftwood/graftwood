@@ -45,6 +45,40 @@ pub(crate) fn real_server() -> String {
     format!("http://{}", receiver.recv().unwrap())
 }
 
+/// Starts a real server that requires tokens, and returns its base URL and its tokens file.
+pub(crate) fn closed_server(name: &str) -> (String, PathBuf) {
+    let file = private_dir(name).join("tokens.json");
+    // The file must exist before the server opens it.
+    make_token(&file, "admin", &["read", "write", "land:*"]);
+    let config = ServerConfig::new("127.0.0.1:0".parse().unwrap()).with_tokens_file(&file);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let server = Server::bind(&config).await.unwrap();
+            sender.send(server.local_addr()).unwrap();
+            server.serve(std::future::pending()).await.unwrap();
+        });
+    });
+    (format!("http://{}", receiver.recv().unwrap()), file)
+}
+
+/// Adds a token to `file` and returns it.
+pub(crate) fn make_token(file: &Path, principal: &str, scopes: &[&str]) -> String {
+    use graftwood_server::{Command, TokenAction, TokenKind, run_command};
+    let action = TokenAction::Create {
+        file: file.to_owned(),
+        principal: principal.to_owned(),
+        kind: TokenKind::Agent,
+        scope: scopes.iter().map(|scope| (*scope).to_owned()).collect(),
+        path: Vec::new(),
+        expires: "1d".to_owned(),
+    };
+    let mut out = Vec::new();
+    run_command(&Command::Tokens { action }, &mut out).unwrap();
+    String::from_utf8(out).unwrap().trim().to_owned()
+}
+
 /// Starts a daemon in front of `upstream` and returns its socket.
 pub(crate) fn daemon(upstream: &str, concurrency: usize, queue: usize) -> PathBuf {
     daemon_configured(upstream, |config| config.with_bounds(concurrency, queue))
@@ -81,10 +115,24 @@ pub(crate) struct Answer {
 
 /// Sends one request over the daemon's socket and reads the whole answer.
 pub(crate) fn ask(socket: &Path, method: &str, target: &str, body: &[u8]) -> Answer {
+    ask_as(socket, method, target, body, None)
+}
+
+/// [`ask`], sending `token` as a bearer token when there is one.
+pub(crate) fn ask_as(
+    socket: &Path,
+    method: &str,
+    target: &str,
+    body: &[u8],
+    token: Option<&str>,
+) -> Answer {
     let mut stream = UnixStream::connect(socket).unwrap();
+    let authorization = token.map_or_else(String::new, |token| {
+        format!("authorization: Bearer {token}\r\n")
+    });
     write!(
         stream,
-        "{method} {target} HTTP/1.1\r\nhost: daemon\r\nconnection: close\r\ncontent-type: {}\r\ncontent-length: {}\r\n\r\n",
+        "{method} {target} HTTP/1.1\r\nhost: daemon\r\nconnection: close\r\n{authorization}content-type: {}\r\ncontent-length: {}\r\n\r\n",
         content_type(body),
         body.len()
     )

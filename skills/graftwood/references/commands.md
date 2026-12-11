@@ -173,6 +173,23 @@ only the `agent.` family, so you cannot write a key the server or the git import
 refused `--meta` commits nothing (`BadMetadata`). With no flag and no variable nothing is recorded.
 The context stays on the changeset when it is rebased onto another writer's work.
 
+### `gw login`, `gw logout`, `gw whoami [--json]`
+
+A server can require a token on every request. The person who runs it gives you one that names what you
+may do and expires; you never make or widen one. `gw login` reads the token from standard input (run it as `gw login < token-file`, so the token is never in an argument), asks the
+server who it is, and stores it for that server only, in a file only you can read; `gw logout` removes it;
+`gw whoami` says who the server thinks you are, your scopes (`read`, `write`, `land:REF`), any path limit,
+and the expiry. `GRAFTWOOD_TOKEN` also works, and is sent only to a server named with `--server` or
+`GRAFTWOOD_SERVER`, never to the remote in a working copy's `.gw/config`. A token is a secret: do not
+put it in an argument, a file in the repository, a commit message, or output you print.
+
+```sh
+gw login
+gw whoami
+gw --json whoami
+gw logout
+```
+
 ### `gw show CHANGESET [--json]`
 
 Prints one changeset (an id or a ref name): its author, creation time, parents, metadata, and

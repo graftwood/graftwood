@@ -38,6 +38,8 @@ pub struct Link {
     backoff: Backoff,
     journal_floor: usize,
     tls: Tls,
+    /// The server the user named, if any: the only one `GRAFTWOOD_TOKEN` is sent to.
+    named: Option<String>,
 }
 
 /// The fewest tracked files for which asking the daemon's journal is worth it,
@@ -62,6 +64,7 @@ impl Link {
             backoff: Backoff::DEFAULT,
             journal_floor: default_journal_floor(),
             tls: Tls::default(),
+            named: None,
         }
     }
 
@@ -73,6 +76,7 @@ impl Link {
             backoff: Backoff::DEFAULT,
             journal_floor: default_journal_floor(),
             tls: Tls::default(),
+            named: None,
         }
     }
 
@@ -93,6 +97,15 @@ impl Link {
     #[must_use]
     pub fn with_tls(mut self, tls: Tls) -> Self {
         self.tls = tls;
+        self
+    }
+
+    /// The same link, told which server the user named with `--server` or `GRAFTWOOD_SERVER`.
+    /// Only to that server is the token in `GRAFTWOOD_TOKEN` sent; a server a working copy's
+    /// `.gw/config` names gets only the token stored for its own origin.
+    #[must_use]
+    pub fn with_named_server(mut self, server: Option<&str>) -> Self {
+        self.named = server.map(str::to_owned);
         self
     }
 
@@ -146,13 +159,18 @@ impl Link {
     /// socket when there is one forwarding to that server, directly otherwise.
     #[must_use]
     pub fn client(&self, server: &str) -> ServerClient {
-        let direct = || ServerClient::new(server).with_tls(&self.tls);
+        let named = self.named.as_deref().is_some_and(|named| named == server);
+        let direct = || {
+            ServerClient::new(server)
+                .with_tls(&self.tls)
+                .with_credentials(named)
+        };
         let Some(socket) = &self.socket else {
             return direct();
         };
         let through = ServerClient::through(server, socket, self.backoff, self.journal_floor);
         match through.daemon_info() {
-            Ok(info) if same_server(&info.upstream, server) => through,
+            Ok(info) if same_server(&info.upstream, server) => through.with_credentials(named),
             _ => direct(),
         }
     }
@@ -166,7 +184,7 @@ fn same_server(a: &str, b: &str) -> bool {
 
 /// `scheme://host:port` in lower case, with the scheme's default port filled
 /// in, or `None` for something that is not an http or https URL.
-fn normalize(url: &str) -> Option<String> {
+pub(crate) fn normalize(url: &str) -> Option<String> {
     if url.starts_with("unix:") {
         // A socket is named by its path, which is its whole address.
         return Some(url.to_owned());

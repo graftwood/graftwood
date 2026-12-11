@@ -26,6 +26,15 @@ pub enum Error {
         /// The address that was requested.
         addr: SocketAddr,
     },
+    /// The file holding the token for the upstream cannot be used: it is missing, empty, or
+    /// readable by other users.
+    #[error("upstream token file {}: {message}", path.display())]
+    UpstreamToken {
+        /// The file.
+        path: std::path::PathBuf,
+        /// What is wrong.
+        message: String,
+    },
     /// A listener failed while serving.
     #[error("cache stopped: {0}")]
     Serve(#[source] std::io::Error),

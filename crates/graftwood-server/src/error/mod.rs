@@ -25,7 +25,7 @@ pub enum Error {
     /// nothing identifies callers yet, so the server will not listen for other machines
     /// unless told so.
     #[error(
-        "{addr} is not a loopback address, and nothing yet identifies callers; pass --allow-remote-clients to listen for other machines anyway"
+        "{addr} is not a loopback address, and nothing yet identifies callers; pass --tokens-file to require tokens, or --allow-remote-clients to listen for other machines anyway"
     )]
     RemoteClientsNotAllowed {
         /// The address that was requested.

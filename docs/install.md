@@ -114,9 +114,9 @@ Two things differ from a native Linux machine:
 
 ## Run it as a service
 
-No package starts or enables anything, because the server has **no authentication** and
-the packages do not decide for you where to listen. The server listens on `127.0.0.1`
-only, by default; put it behind something that authenticates before you change that.
+No package starts or enables anything, because the packages do not decide for you where to listen or who may call. The server listens on `127.0.0.1`
+only, by default, and has no authentication unless you start it with `--tokens-file`; make tokens with
+`graftwood-server tokens create` and put TLS in front before you change that.
 
 ### Linux, from a `.deb` or `.rpm`
 

@@ -35,8 +35,9 @@ availability, and, once the hosting spec lands, callers' credentials.
 - **No unauthenticated network listener by default.** A server or cache told to
   listen on a non-loopback TCP address refuses to start unless given
   `--allow-remote-clients`, and says on startup that nothing yet identifies
-  callers. The flag goes away when the hosting spec's authentication is
-  accepted. A Unix socket and loopback need no flag.
+  callers. A server given `--tokens-file` ([access control](graftwood-access-control.md))
+  does identify them and needs no flag, and says so; a cache has no tokens of its own to check
+  and keeps the flag. A Unix socket and loopback need no flag.
 - **No plain HTTP across a network.** `gw`, the daemon, and the cache refuse an
   `http://` URL whose host is not loopback unless given `--allow-insecure-http`,
   so a typo or a stripped redirect cannot silently turn TLS off. This is separate

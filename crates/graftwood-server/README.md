@@ -24,7 +24,25 @@ GRAFTWOOD_DATA_DIR=/var/lib/graftwood cargo run -p graftwood-server
 `0600` in a directory only its user can enter (a symlink or an open directory is refused), a stale socket file
 is replaced and a live one is not, and a connection from another user is closed on accept. Two servers on one
 machine each get a socket and no port. A TCP address that is not loopback is refused unless
-`--allow-remote-clients`: nothing yet identifies callers, and the server speaks no TLS.
+`--allow-remote-clients` or `--tokens-file`: nothing identifies callers on an open server, and the server speaks no TLS.
+
+## Requiring tokens
+
+```sh
+graftwood-server tokens create --file /etc/graftwood/tokens.json --principal ci-bot --kind agent \
+    --scope read --scope write --scope land:main --path services/api --expires 30d
+graftwood-server --tokens-file /etc/graftwood/tokens.json --data-dir /var/lib/graftwood
+```
+
+With `--tokens-file` every request but `/healthz` and `/v1/version` needs `Authorization: Bearer TOKEN`:
+`401 Unauthenticated` without a valid one, `403 PermissionDenied` when its scopes do not allow the call.
+The scopes are `read`, `write` (blobs, changesets, rebase, revert), and `land:PATTERN` (moving a ref; the
+pattern is a name, `prefix/*`, or `*`). `--path` limits the paths a token may create changesets under, and
+such a token cannot rebase, revert, or land. A token expires (at most 365 days), is printed once and kept only
+as a hash, and is revoked with `tokens revoke`; the server rereads the file each second, so a change needs no
+restart. The file is mode 0600 and refused otherwise. The server records the token's principal as
+`principal` metadata on the changesets it creates. The connection is still plain HTTP: put TLS in front.
+See `docs/specs/graftwood-access-control.md`.
 
 The server bounds the work it accepts: `--max-in-flight` (256) requests at once, `--max-queued` (64)
 waiting, and past that it answers `503` `Unavailable` with `processed: false` before reading the
