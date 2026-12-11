@@ -199,26 +199,24 @@ fn each_landed_once(repo: &Repository, writers: &[Writer]) -> Result<(), (Invari
 /// Checks that each editor's line of the shared file holds its last landed edit: merging by
 /// line, whatever order the landings came in, loses none.
 fn edits_kept(repo: &Repository, writers: &[Writer]) -> Result<(), (Invariant, String)> {
-    let broken = |detail: String| (Invariant::EditsKept, detail);
+    let found = first_lost_edit(repo, writers).map_err(|error| error.to_string());
+    match found {
+        Ok(None) => Ok(()),
+        Ok(Some(detail)) | Err(detail) => Err((Invariant::EditsKept, detail)),
+    }
+}
+
+/// What is wrong with the first editor's line, if anything.
+fn first_lost_edit(repo: &Repository, writers: &[Writer]) -> crate::Result<Option<String>> {
     for writer in writers.iter().filter(|writer| writer.is_editor()) {
-        let tip = repo
-            .get_ref(writer.ref_name())
-            .map_err(|error| broken(error.to_string()))?
-            .target;
-        let text = repo
-            .read_file(
-                tip,
-                &RepoPath::new(writer::SHARED).map_err(|error| broken(error.to_string()))?,
-            )
-            .map_err(|error| broken(error.to_string()))?;
+        let tip = repo.get_ref(writer.ref_name())?.target;
+        let text = repo.read_file(tip, &RepoPath::new(writer::SHARED)?)?;
         let text = String::from_utf8_lossy(&text);
         let line = text.lines().nth(writer.edited_line()).unwrap_or_default();
         let mut last = None;
         for n in 1..=writer.made {
             let tag = format!("w{}-{n}", writer.index());
-            let count = check::landed_count(repo, writer.ref_name(), &tag)
-                .map_err(|error| broken(error.to_string()))?;
-            if count == 1 {
+            if check::landed_count(repo, writer.ref_name(), &tag)? == 1 {
                 last = Some(n);
             }
         }
@@ -227,13 +225,13 @@ fn edits_kept(repo: &Repository, writers: &[Writer]) -> Result<(), (Invariant, S
             |n| writer.edit_text(n),
         );
         if line != expected {
-            return Err(broken(format!(
+            return Ok(Some(format!(
                 "line {} of the shared file is {line:?}, expected {expected:?}",
                 writer.edited_line()
             )));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Writes a root changeset and a ref at it for each distinct ref the writers use, and
