@@ -50,6 +50,10 @@ pub enum WriterKind {
     /// Creates a changeset, rebases it onto the tip, and moves the ref with
     /// `expected`.
     Rebaser,
+    /// Lands, as a [`WriterKind::Lander`] does, a changeset that rewrites one line of a
+    /// file all editors share, a line no other editor writes, so a landing on a moved
+    /// ref must merge by line.
+    Editor,
 }
 
 /// One simulated writer: what it does, and the ref it works on.
@@ -121,6 +125,9 @@ pub enum Invariant {
     Independent,
     /// 6. Log sequence numbers are gapless and rise by one.
     LogOrder,
+    /// 7. Every editor's last landed edit is on its line of the shared file at the end:
+    ///    merging by line loses none.
+    EditsKept,
     /// The engine returned an error no writer expects.
     Unexpected,
 }

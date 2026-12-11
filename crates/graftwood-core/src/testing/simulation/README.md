@@ -22,7 +22,8 @@ interleavings someone thought of, and break on the ones nobody did.
   is looked up in the log by its message, and only repeated if it is not there.
 - **Invariants** ([`check.rs`](check.rs)) run after every step against a model of what the writers
   were told, and return a typed [`Violation`] (the seed, the step, the invariant, what was found)
-  on the first one broken. The six are in `Invariant`.
+  on the first one broken. The seven are in `Invariant`; the seventh, checked at the end of a run, is that
+  merging by line loses no editor's last landed edit (`WriterKind::Editor`).
 - **A seed reproduces.** The generator is [`Rng`](types.rs), SplitMix64, written here rather than
   taken from a crate so that its sequence cannot change under a seed: its first outputs are pinned
   by a test.

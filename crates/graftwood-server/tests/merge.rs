@@ -3,6 +3,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[expect(
+    dead_code,
+    reason = "this file uses a few of the helpers the durable tests share"
+)]
 mod common;
 
 use common::{Scratch, commit, get_bytes, get_json, main_ref, move_ref, post_json, start_on};
@@ -15,7 +19,7 @@ const SIX: &[u8] = b"a\nb\nc\nd\ne\nf\n";
 fn disjoint_edits_to_one_file_land_together_and_survive_a_restart() {
     let scratch = Scratch::new("merge");
     let data = scratch.data();
-    let mut server = start_on(&data);
+    let server = start_on(&data);
     let base = server.base.clone();
     let root = commit(&base, vec![], "f.txt", SIX);
     move_ref(&base, None, root.id);

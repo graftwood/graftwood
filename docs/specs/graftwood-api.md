@@ -32,7 +32,8 @@ it as a stable API.
 - A transport. The wire framing is an open question in the architecture spec.
 - Authentication. The API receives an authenticated principal from its
   transport; how that principal is established is out of scope here.
-- Line-level operations (blame, three-way content merge) in the first phases.
+- Line-level operations (blame, three-way content merge) in the first phases;
+  both came later ([blame](graftwood-blame.md), [text merge](graftwood-text-merge.md)).
 
 ## Conventions
 
@@ -227,7 +228,9 @@ of zero or above the maximum fails with `LimitExceeded`.
 | `Land` | `changeset`, `ref`, `max_attempts?` | `{ landed, ref_version, moved, attempts }` |
 
 **Rebase** replays a changeset's changes onto another changeset, with
-file-level conflict detection, at a cost that tracks the number of changes.
+path-level conflict detection, at a cost that tracks the number of changes. A text
+file that both sides changed is merged by line when the edits do not touch, and
+conflicts otherwise ([text merge](graftwood-text-merge.md)).
 **Revert** rebases a changeset's inverse. **Land** moves a ref to include a
 changeset with a compare-and-swap retry loop, rebasing onto the new tip after
 each lost race, so landing never blocks other writers. A conflict fails the
@@ -345,8 +348,8 @@ Phases 2 and 3 add acceptance criteria for their operations in their own plans,
 including: `Log` with a path returns exactly the changesets that touched it;
 `MergeBase` and `IsAncestor` agree with a brute-force walk on randomized
 histories; two concurrent `Land` calls on disjoint files both succeed with the
-ref ending on a changeset that contains both; and concurrent lands on the same
-file produce exactly one `MergeConflict`. Phase 3's are in
+ref ending on a changeset that contains both; and concurrent lands whose edits to one
+file touch the same lines produce exactly one `MergeConflict`. Phase 3's are in
 [`graftwood-rebase-landing.md`](graftwood-rebase-landing.md#acceptance-criteria).
 
 ## Open questions

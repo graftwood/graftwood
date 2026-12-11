@@ -568,3 +568,38 @@ fn a_changeset_found_twice_in_a_refs_history_is_a_double_landing() {
     let none = Writer::new(WriterSpec::new(WriterKind::Lander, "main"), 0);
     super::each_landed_once(&repo, &[none]).unwrap();
 }
+
+#[test]
+fn editors_of_one_file_land_in_any_order_without_losing_an_edit() {
+    let config = Config::new(
+        vec![
+            WriterSpec::new(WriterKind::Editor, "main"),
+            WriterSpec::new(WriterKind::Editor, "main"),
+            WriterSpec::new(WriterKind::Editor, "main"),
+            WriterSpec::new(WriterKind::Lander, "main"),
+        ],
+        200,
+    );
+    for seed in 0..40 {
+        let report = run(seed, &config).unwrap();
+        assert!(report.moves > 0, "seed {seed}");
+    }
+}
+
+#[test]
+fn editors_keep_their_edits_through_an_injected_storage_failure() {
+    let editors = Config::new(
+        vec![
+            WriterSpec::new(WriterKind::Editor, "main"),
+            WriterSpec::new(WriterKind::Editor, "main"),
+        ],
+        120,
+    );
+    for n in (1..60).step_by(7) {
+        for mode in [FaultMode::BeforeWrite, FaultMode::AfterWrite] {
+            for seed in 0..4 {
+                run(seed, &editors.clone().with_fault(n, mode)).unwrap();
+            }
+        }
+    }
+}

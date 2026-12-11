@@ -35,8 +35,9 @@ without a global lock, a merge queue, or a round trip to the writer.
 
 ## Non-goals
 
-- **Line-level three-way merge.** Two changes to one file conflict, however far
-  apart the lines (see [Open questions](#open-questions)).
+- **Line-level three-way merge.** This phase's rules are file-level: two changes to one file
+  conflict, however far apart the lines. [Phase 20](graftwood-text-merge.md) relaxes that for
+  text files whose edits do not touch.
 - **Access control.** `PermissionDenied` stays specified in the API spec and
   unimplemented until there is authentication.
 - **Persistence.** Phase 4. This phase runs over the in-memory engine.
@@ -70,7 +71,8 @@ path `p`, in path order:
 2. Otherwise, if `entry(o, p)` already equals what the change would leave at
    `p` — the same kind and blob for an `Upsert`, nothing for a `Delete` — the
    change is **dropped**: `o` already has it.
-3. Otherwise `p` **conflicts**.
+3. Otherwise `p` **conflicts**, unless it is a text file both sides changed whose edits do not
+   touch, which the [text merge](graftwood-text-merge.md) keeps as a merged `Upsert`.
 
 Then the kept changes, taken together, must apply cleanly to `o`; every path
 whose change does not (an `Upsert` of `a/b` where `o` added a file `a`) also

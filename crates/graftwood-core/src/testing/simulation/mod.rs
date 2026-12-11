@@ -173,6 +173,8 @@ pub fn run_on(
     }
     each_landed_once(&repo, &writers)
         .map_err(|(invariant, detail)| fail(config.steps, invariant, detail))?;
+    edits_kept(&repo, &writers)
+        .map_err(|(invariant, detail)| fail(config.steps, invariant, detail))?;
     report.changesets = repo.log_len();
     Ok(report)
 }
@@ -194,20 +196,74 @@ fn each_landed_once(repo: &Repository, writers: &[Writer]) -> Result<(), (Invari
     Ok(())
 }
 
+/// Checks that each editor's line of the shared file holds its last landed edit: merging by
+/// line, whatever order the landings came in, loses none.
+fn edits_kept(repo: &Repository, writers: &[Writer]) -> Result<(), (Invariant, String)> {
+    let broken = |detail: String| (Invariant::EditsKept, detail);
+    for writer in writers.iter().filter(|writer| writer.is_editor()) {
+        let tip = repo
+            .get_ref(writer.ref_name())
+            .map_err(|error| broken(error.to_string()))?
+            .target;
+        let text = repo
+            .read_file(
+                tip,
+                &RepoPath::new(writer::SHARED).map_err(|error| broken(error.to_string()))?,
+            )
+            .map_err(|error| broken(error.to_string()))?;
+        let text = String::from_utf8_lossy(&text);
+        let line = text.lines().nth(writer.edited_line()).unwrap_or_default();
+        let mut last = None;
+        for n in 1..=writer.made {
+            let tag = format!("w{}-{n}", writer.index());
+            let count = check::landed_count(repo, writer.ref_name(), &tag)
+                .map_err(|error| broken(error.to_string()))?;
+            if count == 1 {
+                last = Some(n);
+            }
+        }
+        let expected = last.map_or_else(
+            || format!("line {}", writer.edited_line()),
+            |n| writer.edit_text(n),
+        );
+        if line != expected {
+            return Err(broken(format!(
+                "line {} of the shared file is {line:?}, expected {expected:?}",
+                writer.edited_line()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Writes a root changeset and a ref at it for each distinct ref the writers use, and
 /// returns the root.
 fn seed_repository(repo: &mut Repository, config: &Config) -> crate::Result<ObjectId> {
     let blob = repo.put_blob(b"root")?;
-    let root = repo.create_changeset(CreateChangeset::new(
-        vec![],
-        vec![Change::Upsert {
-            path: RepoPath::new("root.txt")?,
+    let mut changes = vec![Change::Upsert {
+        path: RepoPath::new("root.txt")?,
+        kind: EntryKind::File,
+        blob,
+    }];
+    if config
+        .writers
+        .iter()
+        .any(|spec| spec.kind == WriterKind::Editor)
+    {
+        let shared = (0..writer::SHARED_LINES).fold(String::new(), |mut out, n| {
+            out.push_str("line ");
+            out.push_str(&n.to_string());
+            out.push('\n');
+            out
+        });
+        changes.push(Change::Upsert {
+            path: RepoPath::new(writer::SHARED)?,
             kind: EntryKind::File,
-            blob,
-        }],
-        "simulation",
-        "root",
-    ))?;
+            blob: repo.put_blob(shared.as_bytes())?,
+        });
+    }
+    let root =
+        repo.create_changeset(CreateChangeset::new(vec![], changes, "simulation", "root"))?;
     let names: BTreeSet<&str> = config
         .writers
         .iter()

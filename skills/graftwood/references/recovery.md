@@ -11,7 +11,7 @@ recovery, and `gw` has no command to drop a local change to one path, so read
 | It prints | It means | The next step |
 | --- | --- | --- |
 | `cannot update: local changes collide…` (`UpdateConflict`) | the ref changed a path that you also changed; nothing was written | the restore recipe (the fresh-clone recipe also works) |
-| `cannot land <id>: … path conflicts…` (`CommitConflict`) | another writer changed a path you changed; the ref and your files are untouched | the fresh-clone recipe |
+| `cannot land <id>: … path conflicts…` (`CommitConflict`) | another writer changed the same lines of a path you changed, or deleted it, or it is not a text file (edits to different lines of a text file merge on their own); the ref and your files are untouched | the fresh-clone recipe |
 | `… name the same file on this filesystem…` (`PathCollision`) | two paths differ only in case, and this filesystem cannot keep both | clone only the directory you need with `--path`, or ask for one path to be renamed |
 | `nothing to commit` (`NothingToCommit`) | no change since the last commit | you are done; do not create an empty change |
 | `answered 409 RefConflict` | the ref kept moving while landing | run the same `gw commit` again |
