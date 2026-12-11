@@ -169,7 +169,10 @@ protocol 1.6 and prints `gw --json version`.
   `_TASK` record `agent.*` metadata (opt-in; a value is a short identifier, never prompt text; only the
   `agent.` family is accepted), it survives a rebase, and `gw show` reads it back. The skill teaches it.
 
-Phases 16 and 17 shipped in v0.2.6, and the distribution recipes render against its real
+Agent context and the hardening pass (the failed-landing simulation test, the benchmark re-check,
+the tier docs, and CI jobs that run in parallel) shipped in v0.2.7: its checksums match, an
+attestation verifies, and the shipped binaries record `agent.*` context from the environment and
+`--meta` and print it with `gw --json show`. Phases 16 and 17 shipped in v0.2.6, and the distribution recipes render against its real
 `SHA256SUMS`.
 
 ## Next
