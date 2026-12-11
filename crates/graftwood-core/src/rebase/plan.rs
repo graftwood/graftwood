@@ -257,13 +257,12 @@ fn merge_by_line(
     if !(plain(kind) && plain(base_kind) && plain(ours_kind)) {
         return Ok(None);
     }
-    // The kind either side changed wins; a kind changed two ways conflicts.
-    let merged_kind = if ours_kind == kind || ours_kind == base_kind {
+    // The kind either side changed wins. With two kinds to choose from, both sides cannot
+    // have changed it to different values, so there is nothing to conflict.
+    let merged_kind = if ours_kind == base_kind {
         *kind
-    } else if kind == base_kind {
-        *ours_kind
     } else {
-        return Ok(None);
+        *ours_kind
     };
     let ours = source.blob(*ours_blob)?;
     let merged = textmerge::merge(&source.blob(*base_blob)?, &ours, &source.blob(*blob)?);

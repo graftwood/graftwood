@@ -150,7 +150,11 @@ fn a_final_line_without_a_newline_is_a_line_of_its_own() {
 fn a_file_that_is_not_text_or_is_too_big_does_not_merge() {
     assert!(merge(b"a\n", b"a\0\n", b"a\n").is_none());
     assert!(merge(b"a\n", b"a\n", b"\xff\xfe\n").is_none());
-    assert!(merge(b"a\n", b"b\n", &vec![b'x'; MAX_BYTES + 1]).is_none());
+    // A big file on one side only would merge as that side's, were it not over the bound.
+    let big = vec![b'x'; MAX_BYTES + 1];
+    assert!(merge(b"a\n", b"a\n", &big).is_none());
+    assert!(merge(b"a\n", &big, b"a\n").is_none());
+    assert!(merge(&big, b"a\n", &big).is_none());
     let many = "\n".repeat(MAX_LINES + 1).into_bytes();
     assert!(merge(&many, b"x\n", &many).is_none());
     // Exactly at the bounds is still merged.

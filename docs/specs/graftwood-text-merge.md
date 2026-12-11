@@ -55,8 +55,8 @@ A path that [today would conflict](graftwood-rebase-landing.md#rebase) is **merg
 1. the change is an `Upsert` and the base, ours and theirs are all files (a regular or executable
    file; never a symlink or a directory), so the path was modified on both sides;
 2. the three versions are **text**: valid UTF-8 with no NUL byte, each at most 4 MiB and 50,000 lines;
-3. ours and theirs have the **same kind** (both regular, or both executable), unless only one side changed
-   the kind, in which case the changed kind wins. A kind changed to two different values is a conflict.
+3. if either side changed the kind (regular or executable), the changed kind wins. There are only
+   two kinds, so both sides cannot have changed it to different values.
 
 Anything else (a delete against a modify, an add against an add of different content, a binary
 file, an over-bound file) conflicts exactly as before. An add of an identical file is already

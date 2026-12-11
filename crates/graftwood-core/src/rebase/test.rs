@@ -1467,7 +1467,7 @@ fn what_the_text_merge_does_not_handle_conflicts_as_before() {
 }
 
 #[test]
-fn a_kind_changed_on_one_side_wins_and_on_both_sides_conflicts() {
+fn a_kind_changed_on_one_side_wins_and_a_symlink_conflicts() {
     let mut repo = new_repo();
     let base = commit_files(&mut repo, &[], &[("f.txt", SIX)], "root");
     let edit = upsert(&mut repo, "f.txt", "A\nb\nc\nd\ne\nf\n");
@@ -1487,11 +1487,11 @@ fn a_kind_changed_on_one_side_wins_and_on_both_sides_conflicts() {
             ..
         }
     ));
-    // Both changed the kind, to different values: a symlink is not text to merge either.
+    // A symlink is not text to merge, even when its target reads like the base.
     let link = Change::Upsert {
         path: path("f.txt"),
         kind: EntryKind::Symlink,
-        blob: repo.put_blob(b"elsewhere").unwrap(),
+        blob: repo.put_blob(SIX.as_bytes()).unwrap(),
     };
     let relinked = commit(&mut repo, &[base], vec![link], "make it a link");
     assert_eq!(
