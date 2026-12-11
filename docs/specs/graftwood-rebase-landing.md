@@ -239,9 +239,8 @@ Against the in-memory engine and over the HTTP API:
 
 ## Open questions
 
-- **Line-level merge.** A three-way content merge for text files would turn
-  many conflicts into clean rebases, at a cost that grows with file size. Worth
-  measuring once agents' conflict rates are known.
+- **Line-level merge.** Specified separately in [`graftwood-text-merge.md`](graftwood-text-merge.md),
+  which relaxes the file-level conflict rule above for text files whose edits do not overlap.
 - **Idempotent `Land`.** If a `Land` response is lost, a retry lands a second,
   rebased copy (whose changes are then dropped as already present, so it
   returns `moved: false` with `landed` at the tip — safe, but it loses the
