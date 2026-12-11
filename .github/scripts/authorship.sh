@@ -3,10 +3,13 @@
 # (whitespace ignored, moved and copied lines followed). It is the gate of the relicensing plan
 # (docs/plans/graftwood-apache-relicensing.md): the rewrite is done when it reports nothing.
 #
-# usage: authorship.sh AUTHOR_REGEX [--summary] [--ignore PATH_REGEX]
+# usage: authorship.sh AUTHOR_REGEX [--summary] [--all] [--ignore PATH_REGEX]
 #
 #   AUTHOR_REGEX  matched against the author's name; a commit by anyone else is not counted
 #   --summary     print one line per top-level area, then the total, instead of one line per file
+#   --all         count every line. By default only **expressive** lines count: blank lines, lines of only
+#                 closing punctuation, `use`, `mod`, and `extern crate` declarations, and attribute lines
+#                 (`#[derive(..)]`, `#![allow(..)]`) are functional, not creative, and are left out
 #   --ignore RE   skip files whose path matches RE (the license text itself, lockfiles, images)
 #
 # Prints `LINES/TOTAL<TAB>PATH` per file, most lines first, then `total LINES`. Exits 1 when any
@@ -20,10 +23,12 @@ fi
 author="$1"
 shift
 summary=0
+expressive=1
 ignore='(^|/)(Cargo\.lock|pnpm-lock\.yaml|package-lock\.json)$|\.(png|jpe?g|ico|svg|webp)$|^LICENSE$|^coverage\.json$|^worktrees/'
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --summary) summary=1 ;;
+    --all) expressive=0 ;;
     --ignore) ignore="$ignore|$2"; shift ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
@@ -37,9 +42,23 @@ while IFS= read -r file; do
   if [[ "$file" =~ $ignore ]]; then
     continue
   fi
-  names="$(git blame --line-porcelain -w -M -C -- "$file" 2>/dev/null | sed -n 's/^author //p')"
-  total="$(printf '%s\n' "$names" | grep -c '' || true)"
-  mine="$(printf '%s\n' "$names" | grep -Ec -- "$author" || true)"
+  counts="$(git blame --line-porcelain -w -M -C -- "$file" 2>/dev/null | awk -v author="$author" -v expressive="$expressive" '
+    /^author / { who = substr($0, 8); next }
+    /^\t/ {
+      total++
+      if (who !~ author) next
+      line = substr($0, 2)
+      if (expressive) {
+        if (line ~ /^[[:space:]]*$/) next
+        if (line ~ /^[[:space:]]*[})\],;]+[[:space:]]*$/) next
+        if (line ~ /^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?(use|mod|extern[[:space:]]+crate)[[:space:]]/) next
+        if (line ~ /^[[:space:]]*#!?\[/) next
+      }
+      mine++
+    }
+    END { printf "%d %d\n", mine, total }')"
+  mine="${counts% *}"
+  total="${counts#* }"
   if [[ "$mine" -gt 0 ]]; then
     printf '%s\t%s\t%s\n' "$mine" "$total" "$file" >> "$rows"
   fi

@@ -44,6 +44,21 @@ if out="$("$script" 'Alice' --summary 2>&1)"; then fail "summary still fails whi
 grep -q $'^2\t1 files\tcrates/x$' <<< "$out" || fail "summary should group crates/x: $out"
 grep -q $'^2\t1 files\t(root)$' <<< "$out" || fail "summary should group root files: $out"
 
+# Functional lines are not counted by default, and are with --all.
+printf '#![allow(dead_code)]\nuse std::fmt;\n\n}\n' > func.rs
+git add -A
+commit_as "Dave Example" "dave writes functional lines"
+"$script" 'Dave' > /dev/null || fail "an attribute, a use, a blank line and a brace are not expressive"
+if out="$("$script" 'Dave' --all 2>&1)"; then fail "--all counts every line"; fi
+grep -q '^total 4$' <<< "$out" || fail "--all should count all four lines: $out"
+printf '#![allow(dead_code)]\nuse std::fmt;\n\npub fn f() { /* body */ }\n}\n' > func.rs
+git add -A
+commit_as "Dave Example" "dave edits the function"
+if out="$("$script" 'Dave' 2>&1)"; then fail "a function line is expressive"; fi
+grep -q '^total 1$' <<< "$out" || fail "one expressive line should count: $out"
+git rm -q func.rs
+commit_as "Dave Example" "dave removes it"
+
 # --ignore skips a path, and no match is a pass.
 "$script" 'Alice' --ignore '^crates/' --ignore '^one\.txt$' > /dev/null || fail "everything ignored should pass"
 "$script" 'Nobody At All' > /dev/null || fail "an author with no lines should pass"

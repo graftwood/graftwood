@@ -13,7 +13,15 @@ project under Apache-2.0 in one pull request. Nothing about the license changes 
 `docs/relicensing/`. The license text itself (`LICENSE`) is ignored; it is replaced by the Apache-2.0 text in the
 switch.
 
-Baseline on 2026-12-11, from `authorship.sh ... --summary`: **12,648 lines in 220 files.**
+Baseline on 2026-12-11, from `authorship.sh ... --summary`: **9,035 expressive lines in 170 files** (12,648 lines
+in 220 files counting everything, with `--all`).
+
+**What counts.** A blank line, a line of only closing punctuation, a `use`, `mod`, or `extern crate` declaration, and an
+attribute line (`#[derive(..)]`, `#![allow(..)]`) are functional, not creative: two programs that use the same
+types import the same names and derive the same traits. The gate leaves them out by default and the script has
+`--all` to count them. Everything else counts, including every comment and doc comment, a manifest line, and a line of
+prose. A functional line left standing in a file whose expressive lines are all replaced stays as it is; it is not
+re-authored to satisfy the tool.
 
 ## Non-goals
 
@@ -89,20 +97,20 @@ evidence, so it states what was done and does not say more than that.
 
 ## Work packages
 
-Lines are the second contributor's, from the baseline.
+Lines are the second contributor's expressive lines, from the baseline.
 
 | Id | What | Files | Lines | Notes |
 | --- | --- | --- | --- | --- |
 | WP0 | The tools, this plan, the records directory | 4 | 0 | `authorship.sh`, `similarity.py`, their tests |
-| WP1 | `docs/research/` notes | 6 | 2,024 | Delete. Write a short new background note from public sources, never from the originals. |
-| WP3 | `graftwood-proto` | 32 | 1,337 | The pilot: small, foundational, and what Grafthub links first. |
-| WP4 | `graftwood-core` | 30 | 1,912 | Frame, tree, changeset encoding; hashing; root-tree derivation; fragments of the log and errors; tests. |
-| WP5 | store, server, daemon, cache, tier, listen | 49 | 1,083 | Mostly the server's HTTP layer, the API tests, and small fragments. |
-| WP6 | the CLI and client (`crates/graftwood`) | 30 | 1,772 | The client, the working copy, clone and import, the CLI, the error type, and tests. |
-| WP7 | `benchmarks/` | 20 | 1,211 | The harness, both backends, the report, the scenarios. |
-| WP8 | `apps/web` | 20 | 853 | The Next.js pages and `lib/server.ts`; the shadcn components are reviewed and kept. |
-| WP2 | CI, release, and scripts | 8 | 644 | After the code, because they run the checks. Rewritten from a description of the jobs. |
-| WP9 | specs, ADRs, README, CONTRIBUTING, AGENTS.md, root files | 24 | 1,813 | The data-model, architecture, and API specs are the specifier's inputs, so they are rewritten first, in new words, before they are shown to anyone. |
+| WP1 | `docs/research/` notes | 6 | 1,706 | Delete. Write a short new background note from public sources, never from the originals. |
+| WP3 | `graftwood-proto` | 29 | 797 | The pilot: small, foundational, and what Grafthub links first. |
+| WP4 | `graftwood-core` | 25 | 1,288 | Frame, tree, changeset encoding; hashing; root-tree derivation; fragments of the log and errors; tests. |
+| WP5 | store, server, daemon, cache, tier, listen | 22 | 654 | Mostly the server's HTTP layer, the API tests, and small fragments. |
+| WP6 | the CLI and client (`crates/graftwood`) | 21 | 1,152 | The client, the working copy, clone and import, the CLI, the error type, and tests. |
+| WP7 | `benchmarks/` | 18 | 794 | The harness, both backends, the report, the scenarios. |
+| WP8 | `apps/web` | 20 | 662 | The Next.js pages and `lib/server.ts`; the shadcn components are reviewed and kept. |
+| WP2 | CI, release, and scripts | 8 | 544 | After the code, because they run the checks. Rewritten from a description of the jobs. |
+| WP9 | specs, ADRs, README, CONTRIBUTING, AGENTS.md, root files | 23 | 1,438 | The data-model, architecture, and API specs are the specifier's inputs, so they are rewritten first, in new words, before they are shown to anyone. |
 | WP10 | **the switch** | many | 0 | `LICENSE`, `NOTICE`, every `license` field, the packaging metadata, the notices, the recipes, the deny list, the site's footer, the release notes. Only when the gate passes. |
 
 ### Order
@@ -125,7 +133,7 @@ tests passing. WP9's specifications are rewritten before they are used as input.
   specification is a description, checked for transcription by the reviewer, and no code or comment is carried across.
 - **Convergence.** Two honest implementations of one interface are alike where the interface forces it. The
   similarity check is the guard, and flagged runs are read, not only counted.
-- **Cost.** About 12,600 lines, a third tests and a seventh documentation. It runs over many pull requests, and a
+- **Cost.** About 9,000 expressive lines, a third tests and a sixth documentation. It runs over many pull requests, and a
   package is not done until its original is deleted and the gate for it is clean.
 - **What this does not settle.** Whether an employer holds rights in the earlier work, and whether the earlier,
   released GPL versions can be left as they are (they can; they are not recalled). A lawyer decides those.
