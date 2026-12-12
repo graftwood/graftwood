@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Version bump to release
+        description: The version bump to release.
         type: choice
         required: true
         options:
@@ -13,11 +13,12 @@ on:
           - major
           - current
       dry_run:
-        description: Validate, build, and check everything from this branch, and tag and publish nothing
+        description: Validate, build, and check everything from the chosen branch and tag, and publish nothing.
         type: boolean
         required: false
         default: false
 
+# A release in flight is never cancelled.
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
@@ -27,14 +28,13 @@ permissions:
 
 env:
   # The workspace member whose version names the release. Every member inherits
-  # the same `[workspace.package]` version, so any of them would do; this one is
-  # the CLI, `gw`.
+  # the same version; this one is the CLI, `gw`.
   RELEASE_PACKAGE: graftwood
 
 jobs:
   prepare:
     name: Prepare release
-    # A dry run may start from any branch; a real release only from main.
+    # A real release comes only from main; a dry run may start anywhere.
     if: ${{ github.ref == 'refs/heads/main' || inputs.dry_run }}
     runs-on: ubuntu-latest
     outputs:
@@ -45,99 +45,70 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Check formatting
         run: cargo fmt --all -- --check
-
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
-
       - name: Build
         run: cargo build --all-targets --all-features
-
       - name: Test
         run: cargo test --all-features
-
       - name: Require 90% line coverage in every source file
         run: .github/scripts/check-file-coverage.sh 90 target/coverage.json
-
       - name: Build documentation
+        run: cargo doc --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --no-deps --all-features
-
       - name: Compute next version
         id: version
         shell: bash
+        env:
+          BUMP: ${{ inputs.bump }}
         run: |
           set -euo pipefail
-
           metadata="$(cargo metadata --format-version 1 --no-deps)"
-          crate_name="$(jq -r --arg name "$RELEASE_PACKAGE" \
-            '.packages[] | select(.name == $name) | .name' <<< "$metadata")"
-          current_version="$(jq -r --arg name "$RELEASE_PACKAGE" \
-            '.packages[] | select(.name == $name) | .version' <<< "$metadata")"
-          if [[ -z "$crate_name" || "$crate_name" == "null" ]]; then
-            echo "Could not resolve the crate name" >&2
-            exit 1
-          fi
-          if [[ -z "$current_version" || "$current_version" == "null" ]]; then
-            echo "Could not resolve the current crate version" >&2
+          crate_name="$(jq -r --arg pkg "$RELEASE_PACKAGE" '.packages[] | select(.name == $pkg) | .name' <<<"$metadata")"
+          current_version="$(jq -r --arg pkg "$RELEASE_PACKAGE" '.packages[] | select(.name == $pkg) | .version' <<<"$metadata")"
+          if [[ -z "$crate_name" || "$crate_name" == "null" || -z "$current_version" || "$current_version" == "null" ]]; then
+            echo "could not read the name and version of package ${RELEASE_PACKAGE}" >&2
             exit 1
           fi
 
-          IFS=. read -r major minor patch <<< "$current_version"
-          case "${{ inputs.bump }}" in
-            current)
-              ;;
-            major)
-              major=$((major + 1))
-              minor=0
-              patch=0
-              ;;
-            minor)
-              minor=$((minor + 1))
-              patch=0
-              ;;
-            patch)
-              patch=$((patch + 1))
-              ;;
+          IFS=. read -r major minor patch <<<"$current_version"
+          case "$BUMP" in
+            current) ;;
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
             *)
-              echo "Unsupported bump: ${{ inputs.bump }}" >&2
+              echo "unknown bump: ${BUMP}" >&2
               exit 1
               ;;
           esac
-
           next_version="${major}.${minor}.${patch}"
           tag="v${next_version}"
-          git fetch --tags origin
 
-          if git rev-parse --verify --quiet "refs/tags/${tag}"; then
-            if [[ "${{ inputs.bump }}" != "current" ]]; then
-              echo "Tag ${tag} already exists" >&2
+          git fetch --tags origin
+          if git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; then
+            if [[ "$BUMP" != "current" ]]; then
+              echo "tag ${tag} already exists" >&2
               exit 1
             fi
-            tagged_version="$(
-              git show "${tag}:Cargo.toml" \
-                | sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' \
-                | head -n 1
-            )"
+            # Resuming: the tagged commit must carry the version being resumed.
+            tagged_version="$(git show "${tag}:Cargo.toml" | sed -n '/^\[workspace\.package\]/,/^\[/{s/^version *= *"\([^"]*\)".*/\1/p;}' | head -n 1)"
             if [[ "$tagged_version" != "$current_version" ]]; then
-              echo "Tag ${tag} does not contain version ${current_version}" >&2
+              echo "Cargo.toml at ${tag} has workspace version '${tagged_version}', expected '${current_version}'" >&2
               exit 1
             fi
-          elif [[ "${{ inputs.bump }}" == "current" ]]; then
-            echo "Tag ${tag} does not exist; choose a semantic version bump" >&2
+          elif [[ "$BUMP" == "current" ]]; then
+            echo "tag ${tag} does not exist, so there is nothing to resume; choose patch, minor, or major" >&2
             exit 1
           fi
 
@@ -147,34 +118,31 @@ jobs:
             echo "next_version=${next_version}"
             echo "tag=${tag}"
           } >> "$GITHUB_OUTPUT"
-
       - name: Update crate version
         if: ${{ inputs.bump != 'current' }}
+        shell: bash
         env:
           CRATE_NAME: ${{ steps.version.outputs.crate_name }}
           NEXT_VERSION: ${{ steps.version.outputs.next_version }}
         run: |
           set -euo pipefail
-          # One version for the whole workspace: every member inherits it with
-          # `version.workspace = true`, so this is the only edit needed.
-          perl -0pi -e 's/(\[workspace\.package\][\s\S]*?\nversion = ")[^"]+(")/$1$ENV{NEXT_VERSION}$2/' Cargo.toml
-          # The published crates depend on each other by path *and* version,
-          # and those requirements must move with the workspace version.
-          perl -pi -e 's/^(graftwood-(?:proto|core|listen) = \{ path = "[^"]+", version = ")[^"]+(")/$1$ENV{NEXT_VERSION}$2/' Cargo.toml
-          # `--workspace` re-resolves the local packages only, which is what a
-          # version bump changes. `-p <name> --precise` cannot express "and the
-          # other member moved too".
+          # Members inherit the version (`version.workspace = true`), so the
+          # [workspace.package] table is the only place that needs the new number.
+          perl -pi -e '$in = /^\[workspace\.package\]/ ? 1 : /^\[/ ? 0 : $in; s/^version\s*=\s*"[^"]*"/version = "$ENV{NEXT_VERSION}"/ if $in' Cargo.toml
+          # The published crates name each other by path and by version; both must move.
+          perl -pi -e 's{^((graftwood-(?:proto|core|listen)) = \{ path = "crates/\2", version = ")[^"]*"}{$1$ENV{NEXT_VERSION}"}' Cargo.toml
+          # Re-resolve only the local packages, which is all a bump changes.
           cargo update --workspace
-          released="$(cargo metadata --format-version 1 --no-deps \
-            | jq -r --arg name "$CRATE_NAME" \
-              '.packages[] | select(.name == $name) | .version')"
-          if [[ "$released" != "$NEXT_VERSION" ]]; then
-            echo "version bump did not take: expected ${NEXT_VERSION}, got ${released}" >&2
+          written="$(cargo metadata --format-version 1 --no-deps | jq -r --arg pkg "$CRATE_NAME" '.packages[] | select(.name == $pkg) | .version')"
+          if [[ "$written" != "$NEXT_VERSION" ]]; then
+            echo "expected ${CRATE_NAME} at ${NEXT_VERSION} after the edit, found '${written}'" >&2
             exit 1
           fi
-
+      # The tag appears only after every validation step above has passed; the
+      # packaging jobs build from it. Branch first, then tag.
       - name: Commit version bump and tag
         if: ${{ inputs.bump != 'current' && !inputs.dry_run }}
+        shell: bash
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
@@ -187,10 +155,6 @@ jobs:
           git push origin "HEAD:${GITHUB_REF_NAME}"
           git push origin "${RELEASE_TAG}"
 
-  # Builds and checks every package from the tag, one native runner per target, before
-  # the release is created: a leg that fails stops the release here, and
-  # `bump: current` resumes from the tag as it always has.
-  # The build script and the check are the ones `packages.yml` runs on pull requests.
   packages:
     name: Package ${{ matrix.target }}
     needs: prepare
@@ -198,60 +162,67 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
+        # The oldest Ubuntu images on offer, so glibc builds run on every
+        # distribution still supported (glibc 2.35 or later). All runners are
+        # native: no cross compiler is involved.
         include:
-          # The oldest Ubuntu images GitHub offers, so the glibc builds run on every
-          # distribution still supported (glibc 2.35 or later).
-          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
-          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
-          - { target: x86_64-unknown-linux-musl, runner: ubuntu-22.04 }
-          - { target: aarch64-unknown-linux-musl, runner: ubuntu-22.04-arm }
-          - { target: aarch64-apple-darwin, runner: macos-latest }
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-22.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-22.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-latest
     steps:
+      # A dry run has no tag, so it builds the commit it started from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # A dry run has no tag: it builds the commit it was started from.
           ref: ${{ inputs.dry_run && github.sha || needs.prepare.outputs.tag }}
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
-
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
-
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: cargo-deb@3.8.0,cargo-generate-rpm@0.21.1,cargo-about@0.9.3
-
       - name: Install musl-tools
         if: ${{ endsWith(matrix.target, '-musl') }}
         run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
-
+      # build-package.sh needs GNU tar, which a Mac does not ship.
       - name: Install GNU tar
         if: ${{ runner.os == 'macOS' }}
         run: brew install gnu-tar
-
       - name: Build the packages
         run: .github/scripts/build-package.sh "${{ matrix.target }}" target/packages
-
       # Installs each package on a clean system of its kind and uses it.
       - name: Check the packages
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           cd target/packages
-          case "${{ matrix.target }}" in
+          case "$TARGET" in
             *-linux-gnu)
               ../../.github/scripts/check-package.sh graftwood_*.deb graftwood-server_*.deb
               ../../.github/scripts/check-package.sh graftwood-[0-9]*.rpm graftwood-server-[0-9]*.rpm
               ../../.github/scripts/check-package.sh graftwood-*-linux-gnu.tar.gz ;;
-            *-linux-musl) ../../.github/scripts/check-package.sh graftwood-*-linux-musl.tar.gz ;;
+            *-linux-musl)
+              ../../.github/scripts/check-package.sh graftwood-*-linux-musl.tar.gz ;;
             *-apple-darwin)
               ../../.github/scripts/check-package.sh graftwood-*-apple-darwin.tar.gz
               ../../.github/scripts/check-package.sh graftwood-*-apple-darwin.dmg ;;
+            *)
+              echo "no package check is defined for ${TARGET}" >&2
+              exit 1
+              ;;
           esac
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages-${{ matrix.target }}
@@ -262,9 +233,6 @@ jobs:
             target/packages/*.dmg
           if-no-files-found: error
 
-  # What the static server costs against the glibc one: the same benchmark built for each,
-  # run on the same runner, attached as benchmarks-<version>.txt. It reports and never
-  # fails the release.
   libc-benchmark:
     name: Benchmark glibc against musl
     needs: prepare
@@ -272,24 +240,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # A dry run has no tag: it builds the commit it was started from.
           ref: ${{ inputs.dry_run && github.sha || needs.prepare.outputs.tag }}
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: x86_64-unknown-linux-musl
-
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
-
+      # Builds the same benchmark for glibc and musl, runs both here, and
+      # reports. A result never fails the release.
       - name: Measure
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p benchmarks
           .github/scripts/bench-libc.sh "benchmarks/benchmarks-${{ needs.prepare.outputs.next_version }}.txt"
-
+      # Named packages-* so the final jobs collect it with the packages.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages-benchmarks
@@ -302,8 +268,9 @@ jobs:
     needs: [prepare, packages]
     runs-on: ubuntu-latest
     steps:
-      # The packages are attached by the `attach` job, once the release exists.
+      # The packages are attached afterwards by the attach job.
       - name: Create release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
@@ -311,7 +278,7 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            echo "Release ${RELEASE_TAG} already exists."
+            echo "release ${RELEASE_TAG} already exists; nothing to create"
           else
             gh release create "$RELEASE_TAG" \
               --repo "$REPOSITORY" \
@@ -320,10 +287,6 @@ jobs:
               --generate-notes
           fi
 
-  # Gathers every package from `packages`, writes SHA256SUMS, attests where each file
-  # was built (`gh attestation verify FILE --repo ...`), and attaches them all. It
-  # needs the attestation permissions that no other job has. `--clobber` replaces a file
-  # from an earlier attempt, so resuming a release with `bump: current` is clean.
   attach:
     name: Attach packages to the release
     if: ${{ !inputs.dry_run }}
@@ -339,29 +302,29 @@ jobs:
           pattern: packages-*
           path: release-files
           merge-multiple: true
-
       - name: Write SHA256SUMS
         working-directory: release-files
+        shell: bash
         run: |
           set -euo pipefail
+          # The shell expands * before the redirection creates the file, so
+          # SHA256SUMS does not list itself.
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
-
+      # Users verify a download with `gh attestation verify FILE --repo ...`.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: release-files/*
-
+      # --clobber replaces a file left by an earlier attempt, so resuming with
+      # bump: current starts clean.
       - name: Attach to the release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           REPOSITORY: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          gh release upload "$RELEASE_TAG" release-files/* --repo "$REPOSITORY" --clobber
+        run: gh release upload "$RELEASE_TAG" release-files/* --repo "$REPOSITORY" --clobber
 
-  # What a dry run does in place of the release: gathers what `packages` built, writes
-  # `SHA256SUMS`, checks it, and names every file. Nothing is tagged, released, or attested.
   dry-run-summary:
     name: Dry run summary
     if: ${{ inputs.dry_run }}
@@ -373,23 +336,39 @@ jobs:
           pattern: packages-*
           path: release-files
           merge-multiple: true
-
       - name: Check what a release would attach
         working-directory: release-files
+        shell: bash
         run: |
           set -euo pipefail
           sha256sum -- * > SHA256SUMS
           sha256sum -c SHA256SUMS
           ls -l
-          for file in *; do
-            case "$file" in SHA256SUMS|benchmarks-*) continue ;; esac
-            echo "$file"
+          echo "A release would attach:"
+          for f in *; do
+            case "$f" in
+              SHA256SUMS|benchmarks-*) ;;
+              *) echo "  $f" ;;
+            esac
           done
-          # Every kind of file a release carries, and the new binary inside the server package.
-          count() { compgen -G "$1" | wc -l | tr -d ' '; }
-          [[ "$(count '*.deb')" == 4 ]] || { echo "expected 4 .deb files" >&2; exit 1; }
-          [[ "$(count '*.rpm')" == 4 ]] || { echo "expected 4 .rpm files" >&2; exit 1; }
-          [[ "$(count '*.dmg')" == 1 ]] || { echo "expected 1 .dmg file" >&2; exit 1; }
-          [[ "$(count '*.tar.gz')" == 5 ]] || { echo "expected 5 .tar.gz files" >&2; exit 1; }
-          contents="$(dpkg-deb -c graftwood-server_*_amd64.deb)"
-          [[ "$contents" == *usr/bin/graftwood-cache* ]] || { echo "graftwood-cache is not in the server .deb" >&2; exit 1; }
+
+          expect_count() {
+            local kind="$1" glob="$2" want="$3" got=0
+            if compgen -G "$glob" >/dev/null; then
+              got="$(compgen -G "$glob" | wc -l)"
+            fi
+            if [[ "$got" -ne "$want" ]]; then
+              echo "expected ${want} ${kind} files, found ${got}" >&2
+              exit 1
+            fi
+          }
+          expect_count ".deb" "*.deb" 4
+          expect_count ".rpm" "*.rpm" 4
+          expect_count ".dmg" "*.dmg" 1
+          expect_count ".tar.gz" "*.tar.gz" 5
+
+          dpkg-deb -c graftwood-server_*_amd64.deb | tee server-deb-contents.txt
+          if ! grep -q 'usr/bin/graftwood-cache' server-deb-contents.txt; then
+            echo "the server .deb does not contain usr/bin/graftwood-cache" >&2
+            exit 1
+          fi
