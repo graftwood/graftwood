@@ -1,65 +1,62 @@
-# graftwood-web
+# Graftwood web
 
-The Graftwood web interface. It is a Next.js (App Router) application that
-talks to `graftwood-server` over the server's HTTP API. All requests to the
-server are made server-side from React Server Components, so the browser only
-ever talks to this app, never to `graftwood-server` directly.
+A Next.js (App Router) interface for `graftwood-server`. Every call to the
+server is made on the Next.js server side, so the browser only ever talks to
+this app.
 
-Today it has one page, **Overview**, which calls `GET /v1/version` on every
-request and shows whether the server is reachable, the server version, the
-protocol version, and the URL it used.
+Today there is one page, **Overview**, which probes `GET /v1/version` on every
+request and shows whether the server is connected, its version, and the
+protocol version.
 
 ## Running it
 
-Requires Node.js 20 or newer and pnpm (the exact version is pinned in
-`package.json` under `packageManager`; `corepack enable` picks it up).
+Requirements: Node.js 20 or newer, and pnpm at the version pinned in the
+`packageManager` field of `package.json`.
 
 ```sh
-cd apps/web
 pnpm install
 pnpm dev
 ```
 
-Then open <http://localhost:3000>. Start `graftwood-server` first, or the
-Overview page reports the server as unreachable and says why.
+Start `graftwood-server` first, then open <http://localhost:3000>.
 
 ## Configuration
 
-| Variable               | Default                 | Purpose                                  |
-| ---------------------- | ----------------------- | ---------------------------------------- |
-| `GRAFTWOOD_SERVER_URL` | `http://127.0.0.1:7878` | Base URL of the graftwood-server HTTP API |
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GRAFTWOOD_SERVER_URL` | `http://127.0.0.1:7878` | Base URL of the `graftwood-server` HTTP API. |
 
-Copy `.env.example` to `.env.local` to override it in development. The value
-is read at request time, so a single production build can be pointed at a
-different server through the environment of `pnpm start`.
+Copy `.env.example` to `.env.local` to set it. The value is read on the server
+at request time, not at build time, so one production build can be pointed at
+different servers through the environment of `pnpm start`. Blank means the
+default; surrounding whitespace and trailing slashes are removed.
 
 ## Scripts
 
-| Script           | What it does                                              |
-| ---------------- | --------------------------------------------------------- |
-| `pnpm dev`       | Development server with hot reload                        |
-| `pnpm build`     | Production build                                          |
-| `pnpm start`     | Serve the production build                                |
-| `pnpm lint`      | ESLint with the Next.js rules                             |
-| `pnpm typecheck` | Generate Next.js route types, then `tsc --noEmit`         |
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | Development server with hot reload. |
+| `pnpm build` | Production build. |
+| `pnpm start` | Serves the production build. |
+| `pnpm lint` | ESLint with the Next.js rules. |
+| `pnpm typecheck` | `next typegen` followed by `tsc --noEmit`. |
+| `node --test tests/wp8_contract.test.mjs` | Contract test of the Overview page; run it after `pnpm build`. |
 
-## Layout
+## Layout of `src/`
 
-```text
-src/
-├── app/                # routes: root layout and the Overview page
-├── components/
-│   ├── site-nav.tsx    # sidebar navigation
-│   └── ui/             # shadcn/ui components (button, card, badge, separator)
-└── lib/
-    ├── server.ts       # the only module that talks to graftwood-server
-    └── utils.ts        # class name helper used by the shadcn/ui components
-```
+- `app/`: routes, the root layout, and `globals.css` with the theme.
+- `components/site-nav.tsx`: the sidebar navigation.
+- `components/ui/`: shadcn/ui components.
+- `lib/server.ts`: the only module that talks to `graftwood-server`; every
+  server call goes through it.
+- `lib/utils.ts`: the `cn` class-name helper.
 
-Every call to `graftwood-server` goes through `src/lib/server.ts`, which reads
-`GRAFTWOOD_SERVER_URL`, applies a two-second timeout, and validates response
-shapes by hand before the UI uses them.
+## shadcn/ui
 
-UI components come from [shadcn/ui](https://ui.shadcn.com) (configured in
-`components.json`). Add more with `pnpm dlx shadcn@latest add <component>`.
-Light and dark themes follow the operating system's `prefers-color-scheme`.
+Components are configured in `components.json` and added with
+`pnpm dlx shadcn@latest add <component>`.
+
+## Theme
+
+The colour theme follows the operating system through `prefers-color-scheme`;
+there is no manual toggle.

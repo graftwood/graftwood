@@ -17,7 +17,8 @@ Baseline on 2026-12-11, from `authorship.sh ... --summary`: **9,035 expressive l
 in 220 files counting everything, with `--all`).
 
 **What counts.** A blank line, a line of only closing punctuation, a `use`, `mod`, or `extern crate` declaration, and an
-attribute line (`#[derive(..)]`, `#![allow(..)]`) are functional, not creative: two programs that use the same
+attribute line (`#[derive(..)]`, `#![allow(..)]`), and in TypeScript an `import` line or a `"use client"` directive, a closing JSX tag,
+and a Markdown code fence are functional, not creative: two programs that use the same
 types import the same names and derive the same traits. The gate leaves them out by default and the script has
 `--all` to count them. Everything else counts, including every comment and doc comment, a manifest line, and a line of
 prose. A functional line left standing in a file whose expressive lines are all replaced stays as it is; it is not
@@ -146,5 +147,6 @@ tests passing. WP9's specifications are rewritten before they are used as input.
   (`docs/relicensing/exceptions`) and the similarity review is by reading flagged runs; two revision passes were needed.
 - [x] WP1. The research notes: [record](../relicensing/records/WP1-research.md).
 - [x] WP4a. The engine's kernel modules: [record](../relicensing/records/WP4a-core-kernel.md).
-- [ ] WP4b, WP5, WP6, WP7, WP8, WP9, WP2.
+- [x] WP8. The web app: [record](../relicensing/records/WP8-web-app.md).
+- [ ] WP4b, WP5, WP6, WP7, WP9, WP2.
 - [ ] WP10. The switch, when `authorship.sh` reports 0.

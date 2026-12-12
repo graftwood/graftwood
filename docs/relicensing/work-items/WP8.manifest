@@ -1,0 +1,10 @@
+# WP8: apps/web. Files the second contributor wrote that are his own expression (third-party and generated files are in
+# docs/relicensing/third-party.md and are not listed).
+whole apps/web/src/lib/server.ts
+whole apps/web/src/app/page.tsx
+whole apps/web/src/app/globals.css
+whole apps/web/src/app/layout.tsx
+whole apps/web/src/components/site-nav.tsx
+whole apps/web/README.md
+whole apps/web/next.config.ts
+whole apps/web/.env.example

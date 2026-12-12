@@ -2,115 +2,93 @@ import "server-only";
 
 import { connection } from "next/server";
 
-/**
- * Access to the graftwood-server HTTP API.
- *
- * Every call to the server goes through this module so the base URL is read
- * in exactly one place. It runs only on the server: the browser never talks to
- * graftwood-server directly.
- */
-
-/** Base URL used when `GRAFTWOOD_SERVER_URL` is not set. */
+/** Where graftwood-server is expected when `GRAFTWOOD_SERVER_URL` says nothing. */
 export const DEFAULT_SERVER_URL = "http://127.0.0.1:7878";
 
-/** How long a request to the server may take before it counts as unreachable. */
-const REQUEST_TIMEOUT_MS = 2000;
+const PROBE_DEADLINE_MS = 2000;
 
-/** Response body of `GET /v1/version`. */
+/** Body of `GET /v1/version`; the field names are the wire names. */
 export interface VersionInfo {
-  /** Semantic version of the running graftwood-server, e.g. `"0.2.1"`. */
   server_version: string;
-  /** Wire protocol version as `[major, minor]`. */
   protocol_version: [number, number];
 }
 
-/** Outcome of probing the server's version endpoint. */
+/** Outcome of asking the server for its version. */
 export type VersionProbe =
   | { status: "connected"; url: string; version: VersionInfo }
   | { status: "unreachable"; url: string; reason: string };
 
 /**
- * Returns the configured server base URL without a trailing slash.
- *
- * Read at request time, so one build can be pointed at different servers.
+ * The configured base URL, normalised: blank means the default, outer
+ * whitespace is trimmed, and trailing slashes are dropped. Read from the
+ * environment on every call.
  */
 export function serverUrl(): string {
-  const configured = process.env.GRAFTWOOD_SERVER_URL?.trim();
-  const url = configured ? configured : DEFAULT_SERVER_URL;
-  return url.replace(/\/+$/, "");
+  const configured = (process.env.GRAFTWOOD_SERVER_URL ?? "").trim();
+  if (configured === "") return DEFAULT_SERVER_URL;
+  return configured.replace(/\/+$/, "");
 }
 
-function isProtocolVersion(value: unknown): value is [number, number] {
-  return (
-    Array.isArray(value) &&
-    value.length === 2 &&
-    value.every((part) => Number.isInteger(part) && part >= 0)
-  );
+function isCount(n: unknown): n is number {
+  return typeof n === "number" && Number.isInteger(n) && n >= 0;
 }
 
-/**
- * Checks that a decoded JSON value has the `/v1/version` response shape.
- */
+/** Whether `value` has the shape of a `/v1/version` response body. */
 export function isVersionInfo(value: unknown): value is VersionInfo {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const record = value as Record<string, unknown>;
+  if (typeof value !== "object" || value === null) return false;
+  const { server_version: name, protocol_version: proto } = value as Record<
+    string,
+    unknown
+  >;
   return (
-    typeof record.server_version === "string" &&
-    record.server_version.length > 0 &&
-    isProtocolVersion(record.protocol_version)
+    typeof name === "string" &&
+    name.length > 0 &&
+    Array.isArray(proto) &&
+    proto.length === 2 &&
+    proto.every(isCount)
   );
 }
 
-function describeError(error: unknown): string {
+function describeFailure(error: unknown): string {
   if (error instanceof Error) {
-    if (error.name === "TimeoutError") {
-      return `no response within ${REQUEST_TIMEOUT_MS} ms`;
+    if (error.name === "TimeoutError" || error.name === "AbortError") {
+      return `no response within ${PROBE_DEADLINE_MS} ms`;
     }
-    const cause = (error as Error & { cause?: unknown }).cause;
-    if (cause instanceof Error && cause.message) {
-      return cause.message;
-    }
-    return error.message;
+    const cause = error.cause;
+    if (cause instanceof Error && cause.message !== "") return cause.message;
+    return error.message !== "" ? error.message : String(error);
   }
   return String(error);
 }
 
 /**
- * Fetches `GET /v1/version` from graftwood-server.
- *
- * Waits for an incoming request first, so the result (and the configured URL)
- * is always read at request time rather than baked in at build time. Never
- * throws: network failures, timeouts, non-2xx responses, and malformed
- * bodies all come back as `{ status: "unreachable" }` with a reason.
+ * Asks the server for its version. Never throws: every failure comes back as
+ * an `unreachable` result carrying a short reason.
  */
 export async function probeVersion(): Promise<VersionProbe> {
   await connection();
   const url = serverUrl();
+  const unreachable = (reason: string): VersionProbe => ({
+    status: "unreachable",
+    url,
+    reason,
+  });
   try {
     const response = await fetch(`${url}/v1/version`, {
-      cache: "no-store",
       headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      cache: "no-store",
+      signal: AbortSignal.timeout(PROBE_DEADLINE_MS),
     });
-    if (!response.ok) {
-      return {
-        status: "unreachable",
-        url,
-        reason: `server answered HTTP ${response.status}`,
-      };
-    }
+    if (!response.ok) return unreachable(`server answered HTTP ${response.status}`);
     const body: unknown = await response.json();
     if (!isVersionInfo(body)) {
-      return {
-        status: "unreachable",
-        url,
-        reason: "server returned an unexpected /v1/version response",
-      };
+      return unreachable("server returned an unexpected /v1/version response");
     }
     return { status: "connected", url, version: body };
   } catch (error) {
-    return { status: "unreachable", url, reason: describeError(error) };
+    if (error instanceof SyntaxError) {
+      return unreachable("server returned an unexpected /v1/version response");
+    }
+    return unreachable(describeFailure(error));
   }
 }

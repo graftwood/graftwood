@@ -15,5 +15,8 @@ git blame --line-porcelain -w -M -C -- "$2" | awk -v author="$1" '
     if (line ~ /^[[:space:]]*[})\],;]+[[:space:]]*$/) next
     if (line ~ /^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?(use|mod|extern[[:space:]]+crate)[[:space:]]/) next
     if (line ~ /^[[:space:]]*#!?\[/) next
+    if (line ~ /^[[:space:]]*import[[:space:]]/ || line ~ /^[[:space:]]*\}[[:space:]]*from[[:space:]]/) next
+    if (line ~ /^[[:space:]]*"use (client|server)";?[[:space:]]*$/) next
+    if (line ~ /^[[:space:]]*<\/[A-Za-z.]+>[[:space:]]*$/ || line ~ /^[[:space:]]*```[a-z]*[[:space:]]*$/) next
     printf "%d\t%s\n", n, line
   }'

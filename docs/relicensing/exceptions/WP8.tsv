@@ -1,0 +1,132 @@
+# WP8: lines of the second contributor that remain identical in the replaced web app files, accepted as forced.
+apps/web/src/lib/server.ts	export const DEFAULT_SERVER_URL = "http://127.0.0.1:7878";	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	export interface VersionInfo {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  server_version: string;	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  protocol_version: [number, number];	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	export type VersionProbe =	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  | { status: "connected"; url: string; version: VersionInfo }	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  | { status: "unreachable"; url: string; reason: string };	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	/**	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	 */	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	export function serverUrl(): string {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	export function isVersionInfo(value: unknown): value is VersionInfo {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  return (	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  if (error instanceof Error) {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  return String(error);	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	export async function probeVersion(): Promise<VersionProbe> {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  await connection();	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  const url = serverUrl();	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	    status: "unreachable",	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	    url,	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  try {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	    const response = await fetch(`${url}/v1/version`, {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	      headers: { accept: "application/json" },	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	    const body: unknown = await response.json();	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	    if (!isVersionInfo(body)) {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	    return { status: "connected", url, version: body };	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/lib/server.ts	  } catch (error) {	type, signature, or call fixed by the specification (the version payload, the probe result, and the standard server-only and fetch calls)
+apps/web/src/app/page.tsx	  Card,	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  CardAction,	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  CardContent,	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  CardDescription,	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  CardHeader,	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  CardTitle,	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  return (	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	      <dt className="text-muted-foreground">{label}</dt>	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	    <Card aria-busy="true">	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	      <CardHeader>	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	        <CardTitle>Server</CardTitle>	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	async function ServerStatus() {	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  const probe = await probeVersion();	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	  const connected = probe.status === "connected";	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	    <Card>	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	        <CardAction>	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	          <Badge variant={connected ? "default" : "destructive"}>	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	            {connected ? "Connected" : "Unreachable"}	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	      <CardContent>	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	export default function OverviewPage() {	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	        <p className="text-muted-foreground">	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/page.tsx	        <ServerStatus />	markup composed of the shadcn/ui and Next.js components the specification names, with their documented props and utility classes; the component API fixes it
+apps/web/src/app/layout.tsx	const geistMono = Geist_Mono({	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	  variable: "--font-geist-mono",	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	  subsets: ["latin"],	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	export const metadata: Metadata = {	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	export default function RootLayout({ children }: LayoutProps<"/">) {	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	  return (	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	    <html	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	      lang="en"	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	    >	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	          <span className="font-heading text-base font-semibold tracking-tight">	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	        <Separator />	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	        <div className="flex flex-1 flex-col md:flex-row">	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	            <SiteNav />	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/app/layout.tsx	          <main className="flex-1 p-6">{children}</main>	markup and configuration fixed by the Next.js root-layout contract and the shadcn/ui components the specification names
+apps/web/src/components/site-nav.tsx	export function SiteNav() {	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/components/site-nav.tsx	  const pathname = usePathname();	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/components/site-nav.tsx	  return (	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/components/site-nav.tsx	        return (	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/components/site-nav.tsx	          <Link	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/components/site-nav.tsx	            className={cn(	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/components/site-nav.tsx	              "h-9 justify-start px-3",	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/components/site-nav.tsx	          >	markup fixed by the Next.js navigation hooks and the shadcn/ui button variants the specification names
+apps/web/src/app/globals.css	@import "tailwindcss";	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	@import "tw-animate-css";	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	@import "shadcn/tailwind.css";	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	@custom-variant dark (@media (prefers-color-scheme: dark));	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	@theme inline {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --color-background: var(--background);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --color-foreground: var(--foreground);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --font-sans: var(--font-geist-sans);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --font-mono: var(--font-geist-mono);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --font-heading: var(--font-geist-sans);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --radius-sm: calc(var(--radius) * 0.6);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --radius-md: calc(var(--radius) * 0.8);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --radius-xl: calc(var(--radius) * 1.4);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --radius-2xl: calc(var(--radius) * 1.8);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --radius-3xl: calc(var(--radius) * 2.2);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --radius-4xl: calc(var(--radius) * 2.6);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	:root {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --background: oklch(1 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --foreground: oklch(0.145 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --card: oklch(1 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --card-foreground: oklch(0.145 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --popover: oklch(1 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --popover-foreground: oklch(0.145 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --primary-foreground: oklch(0.985 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --destructive: oklch(0.577 0.245 27.325);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --border: oklch(0.922 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --input: oklch(0.922 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --sidebar-foreground: oklch(0.145 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --sidebar-primary-foreground: oklch(0.985 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  --sidebar-border: oklch(0.922 0 0);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	@media (prefers-color-scheme: dark) {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  :root {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    --destructive: oklch(0.704 0.191 22.216);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    --border: oklch(1 0 0 / 10%);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    --input: oklch(1 0 0 / 15%);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    --sidebar-border: oklch(1 0 0 / 10%);	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	@layer base {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  * {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    @apply border-border outline-ring/50;	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  body {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    @apply bg-background text-foreground;	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	  html {	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    @apply font-sans;	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/src/app/globals.css	    color-scheme: light dark;	theme variable of the shadcn/ui stylesheet template (MIT) or the Tailwind configuration: the names and the neutral values are the template's
+apps/web/next.config.ts	const nextConfig: NextConfig = {	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	  cacheComponents: true,	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	  partialPrefetching: true,	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	  turbopack: {	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	    rules: {	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	      "*.css": {	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	        loaders: ["@tailwindcss/turbopack"],	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	        as: "*.css",	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/next.config.ts	export default nextConfig;	framework configuration key and value required by the specification (Next.js cache components and the Tailwind Turbopack loader)
+apps/web/README.md	## Running it	heading, command, or table scaffolding fixed by the specification's required sections
+apps/web/README.md	pnpm install	heading, command, or table scaffolding fixed by the specification's required sections
+apps/web/README.md	pnpm dev	heading, command, or table scaffolding fixed by the specification's required sections
+apps/web/README.md	## Configuration	heading, command, or table scaffolding fixed by the specification's required sections
+apps/web/README.md	| Variable | Default | Purpose |	heading, command, or table scaffolding fixed by the specification's required sections
+apps/web/README.md	## Scripts	heading, command, or table scaffolding fixed by the specification's required sections
