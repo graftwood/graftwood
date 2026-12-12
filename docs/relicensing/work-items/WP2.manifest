@@ -1,0 +1,10 @@
+# WP2, the CI and release automation: every file is the second contributor's by at least half of its lines
+# (or small enough that a hole would be most of it), so all are removed whole.
+whole .github/workflows/ci.yml                      # 174 of 287
+whole .github/workflows/release.yml                 # 179 of 395
+whole .github/scripts/check-file-coverage.sh        # 66 of 77
+whole .github/ISSUE_TEMPLATE/bug_report.yml         # 42
+whole .github/ISSUE_TEMPLATE/feature_request.yml    # 26
+whole .github/ISSUE_TEMPLATE/config.yml             # 4 of 5
+whole .github/dependabot.yml                        # 33
+whole .github/PULL_REQUEST_TEMPLATE.md              # 20 of 34

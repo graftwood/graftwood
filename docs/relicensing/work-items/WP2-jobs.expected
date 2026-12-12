@@ -1,0 +1,343 @@
+ci.yml job benchmarks container=
+ci.yml job benchmarks if=
+ci.yml job benchmarks name=Benchmarks (Linux)
+ci.yml job benchmarks needs=
+ci.yml job benchmarks order Build the harness > Measure, with spreads, and check the budgets > Show the tables on the run's summary > Upload the raw runs
+ci.yml job benchmarks permissions=
+ci.yml job benchmarks runs-on=ubuntu-latest
+ci.yml job benchmarks step (uses actions/checkout) with persist-credentials=false
+ci.yml job benchmarks step Build the harness
+ci.yml job benchmarks step Build the harness run cargo build --release -p graftwood-benchmarks
+ci.yml job benchmarks step Measure, with spreads, and check the budgets
+ci.yml job benchmarks step Show the tables on the run's summary
+ci.yml job benchmarks step Show the tables on the run's summary if=always()
+ci.yml job benchmarks step Upload the raw runs
+ci.yml job benchmarks step Upload the raw runs if=always()
+ci.yml job benchmarks step Upload the raw runs with name=benchmark-results
+ci.yml job benchmarks step Upload the raw runs with path=bench-results
+ci.yml job benchmarks uses Swatinem/rust-cache@v2
+ci.yml job benchmarks uses actions/checkout@v7
+ci.yml job benchmarks uses actions/upload-artifact@v7
+ci.yml job benchmarks uses dtolnay/rust-toolchain@stable
+ci.yml job benchmarks working-directory=
+ci.yml job coverage container=
+ci.yml job coverage if=
+ci.yml job coverage name=Coverage
+ci.yml job coverage needs=
+ci.yml job coverage order Require 90% line coverage in every source file > Upload coverage report
+ci.yml job coverage permissions=
+ci.yml job coverage runs-on=ubuntu-latest
+ci.yml job coverage step (uses actions/checkout) with persist-credentials=false
+ci.yml job coverage step (uses dtolnay/rust-toolchain) with components=llvm-tools-preview
+ci.yml job coverage step (uses taiki-e/install-action) with tool=cargo-llvm-cov
+ci.yml job coverage step Require 90% line coverage in every source file
+ci.yml job coverage step Require 90% line coverage in every source file run .github/scripts/check-file-coverage.sh 90 coverage.json
+ci.yml job coverage step Upload coverage report
+ci.yml job coverage step Upload coverage report if=${{ always() }}
+ci.yml job coverage step Upload coverage report with if-no-files-found=ignore
+ci.yml job coverage step Upload coverage report with name=coverage-json
+ci.yml job coverage step Upload coverage report with path=coverage.json
+ci.yml job coverage uses Swatinem/rust-cache@v2
+ci.yml job coverage uses actions/checkout@v7
+ci.yml job coverage uses actions/upload-artifact@v7
+ci.yml job coverage uses dtolnay/rust-toolchain@stable
+ci.yml job coverage uses taiki-e/install-action@v2
+ci.yml job coverage working-directory=
+ci.yml job docs container=
+ci.yml job docs if=
+ci.yml job docs name=Docs
+ci.yml job docs needs=
+ci.yml job docs order Build documentation
+ci.yml job docs permissions=
+ci.yml job docs runs-on=ubuntu-latest
+ci.yml job docs step (uses actions/checkout) with persist-credentials=false
+ci.yml job docs step Build documentation
+ci.yml job docs step Build documentation env RUSTDOCFLAGS=-D warnings
+ci.yml job docs step Build documentation run cargo doc --no-deps --all-features
+ci.yml job docs uses Swatinem/rust-cache@v2
+ci.yml job docs uses actions/checkout@v7
+ci.yml job docs uses dtolnay/rust-toolchain@stable
+ci.yml job docs working-directory=
+ci.yml job msrv container=
+ci.yml job msrv if=
+ci.yml job msrv name=Minimum supported Rust version
+ci.yml job msrv needs=
+ci.yml job msrv order Read rust-version from Cargo.toml > Build with the declared MSRV
+ci.yml job msrv permissions=
+ci.yml job msrv runs-on=ubuntu-latest
+ci.yml job msrv step (uses actions/checkout) with persist-credentials=false
+ci.yml job msrv step (uses dtolnay/rust-toolchain) with toolchain=${{ steps.msrv.outputs.version }}
+ci.yml job msrv step Build with the declared MSRV
+ci.yml job msrv step Build with the declared MSRV run cargo build --all-targets --all-features
+ci.yml job msrv step Read rust-version from Cargo.toml
+ci.yml job msrv step-id msrv
+ci.yml job msrv uses Swatinem/rust-cache@v2
+ci.yml job msrv uses actions/checkout@v7
+ci.yml job msrv uses dtolnay/rust-toolchain@master
+ci.yml job msrv working-directory=
+ci.yml job rust container=
+ci.yml job rust if=
+ci.yml job rust name=Rust
+ci.yml job rust needs=
+ci.yml job rust order Check formatting > Clippy > Build > Test > Crash test > Run the bundled example > Run the benchmark harness > Assert the contract crate stays transport-free
+ci.yml job rust permissions=
+ci.yml job rust runs-on=ubuntu-latest
+ci.yml job rust step (uses actions/checkout) with persist-credentials=false
+ci.yml job rust step (uses dtolnay/rust-toolchain) with components=rustfmt, clippy
+ci.yml job rust step Assert the contract crate stays transport-free
+ci.yml job rust step Build
+ci.yml job rust step Build run cargo build --all-targets --all-features
+ci.yml job rust step Check formatting
+ci.yml job rust step Check formatting run cargo fmt --all -- --check
+ci.yml job rust step Clippy
+ci.yml job rust step Clippy run cargo clippy --all-targets --all-features -- -D warnings
+ci.yml job rust step Crash test
+ci.yml job rust step Crash test run GRAFTWOOD_LIVE_TESTS=1 cargo test -p graftwood-server --test durable live_
+ci.yml job rust step Run the benchmark harness
+ci.yml job rust step Run the benchmark harness run cargo run -p graftwood-benchmarks -- --directories 2 --files-per-directory 10 --runs 1
+ci.yml job rust step Run the bundled example
+ci.yml job rust step Run the bundled example run cargo run -p graftwood-core --example basic
+ci.yml job rust step Test
+ci.yml job rust step Test run cargo test --all-features
+ci.yml job rust uses Swatinem/rust-cache@v2
+ci.yml job rust uses actions/checkout@v7
+ci.yml job rust uses dtolnay/rust-toolchain@stable
+ci.yml job rust working-directory=
+ci.yml job skill container=
+ci.yml job skill if=
+ci.yml job skill name=Agent skill layout
+ci.yml job skill needs=
+ci.yml job skill order Check the skill layout
+ci.yml job skill permissions=
+ci.yml job skill runs-on=ubuntu-latest
+ci.yml job skill step (uses actions/checkout) with persist-credentials=false
+ci.yml job skill step Check the skill layout
+ci.yml job skill step Check the skill layout run .github/scripts/check-skill-layout.sh
+ci.yml job skill uses actions/checkout@v7
+ci.yml job skill uses dtolnay/rust-toolchain@stable
+ci.yml job skill working-directory=
+ci.yml job supply-chain container=
+ci.yml job supply-chain if=
+ci.yml job supply-chain name=Supply chain
+ci.yml job supply-chain needs=
+ci.yml job supply-chain order Check advisories, licenses, bans, and sources
+ci.yml job supply-chain permissions=
+ci.yml job supply-chain runs-on=ubuntu-latest
+ci.yml job supply-chain step (uses actions/checkout) with persist-credentials=false
+ci.yml job supply-chain step Check advisories, licenses, bans, and sources
+ci.yml job supply-chain step Check advisories, licenses, bans, and sources with command=check all
+ci.yml job supply-chain uses EmbarkStudios/cargo-deny-action@v2
+ci.yml job supply-chain uses actions/checkout@v7
+ci.yml job supply-chain working-directory=
+ci.yml job test-default-features container=
+ci.yml job test-default-features if=
+ci.yml job test-default-features name=Test default features
+ci.yml job test-default-features needs=
+ci.yml job test-default-features order 
+ci.yml job test-default-features permissions=
+ci.yml job test-default-features runs-on=ubuntu-latest
+ci.yml job test-default-features step (run cargo test) run cargo test
+ci.yml job test-default-features step (uses actions/checkout) with persist-credentials=false
+ci.yml job test-default-features uses Swatinem/rust-cache@v2
+ci.yml job test-default-features uses actions/checkout@v7
+ci.yml job test-default-features uses dtolnay/rust-toolchain@stable
+ci.yml job test-default-features working-directory=
+ci.yml job web container=
+ci.yml job web if=
+ci.yml job web name=Web GUI
+ci.yml job web needs=
+ci.yml job web order Install dependencies > Lint > Typecheck > Build
+ci.yml job web permissions=
+ci.yml job web runs-on=ubuntu-latest
+ci.yml job web step (uses actions/checkout) with persist-credentials=false
+ci.yml job web step (uses actions/setup-node) with cache-dependency-path=apps/web/pnpm-lock.yaml
+ci.yml job web step (uses actions/setup-node) with cache=pnpm
+ci.yml job web step (uses actions/setup-node) with node-version=24
+ci.yml job web step (uses pnpm/action-setup) with package_json_file=apps/web/package.json
+ci.yml job web step Build
+ci.yml job web step Build run pnpm build
+ci.yml job web step Install dependencies
+ci.yml job web step Install dependencies run pnpm install --frozen-lockfile
+ci.yml job web step Lint
+ci.yml job web step Lint run pnpm lint
+ci.yml job web step Typecheck
+ci.yml job web step Typecheck run pnpm typecheck
+ci.yml job web uses actions/checkout@v7
+ci.yml job web uses actions/setup-node@v7
+ci.yml job web uses pnpm/action-setup@v6
+ci.yml job web working-directory=apps/web
+ci.yml trigger pull_request
+ci.yml trigger push
+ci.yml workflow-concurrency cancel-in-progress=true,group=${{ github.workflow }}-${{ github.ref }}
+ci.yml workflow-env CARGO_TERM_COLOR=always
+ci.yml workflow-name CI
+ci.yml workflow-permissions contents=read
+release.yml input bump type=choice required=true default=nil options=patch|minor|major|current
+release.yml input dry_run type=boolean required=false default=false options=
+release.yml job attach container=
+release.yml job attach if=${{ !inputs.dry_run }}
+release.yml job attach name=Attach packages to the release
+release.yml job attach needs=github-release,libc-benchmark,packages,prepare
+release.yml job attach order Write SHA256SUMS > Attach to the release
+release.yml job attach permissions=attestations=write,contents=write,id-token=write
+release.yml job attach runs-on=ubuntu-latest
+release.yml job attach step (uses actions/attest-build-provenance) with subject-path=release-files/*
+release.yml job attach step (uses actions/download-artifact) with merge-multiple=true
+release.yml job attach step (uses actions/download-artifact) with path=release-files
+release.yml job attach step (uses actions/download-artifact) with pattern=packages-*
+release.yml job attach step Attach to the release
+release.yml job attach step Attach to the release env GH_TOKEN=${{ github.token }}
+release.yml job attach step Attach to the release env RELEASE_TAG=${{ needs.prepare.outputs.tag }}
+release.yml job attach step Attach to the release env REPOSITORY=${{ github.repository }}
+release.yml job attach step Attach to the release run gh release upload "$RELEASE_TAG" release-files/* --repo "$REPOSITORY" --clobber
+release.yml job attach step Write SHA256SUMS
+release.yml job attach step Write SHA256SUMS run sha256sum -- * > SHA256SUMS
+release.yml job attach step Write SHA256SUMS working-directory=release-files
+release.yml job attach uses actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+release.yml job attach uses actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+release.yml job attach working-directory=
+release.yml job dry-run-summary container=
+release.yml job dry-run-summary if=${{ inputs.dry_run }}
+release.yml job dry-run-summary name=Dry run summary
+release.yml job dry-run-summary needs=libc-benchmark,packages
+release.yml job dry-run-summary order Check what a release would attach
+release.yml job dry-run-summary permissions=
+release.yml job dry-run-summary runs-on=ubuntu-latest
+release.yml job dry-run-summary step (uses actions/download-artifact) with merge-multiple=true
+release.yml job dry-run-summary step (uses actions/download-artifact) with path=release-files
+release.yml job dry-run-summary step (uses actions/download-artifact) with pattern=packages-*
+release.yml job dry-run-summary step Check what a release would attach
+release.yml job dry-run-summary step Check what a release would attach run sha256sum -- * > SHA256SUMS
+release.yml job dry-run-summary step Check what a release would attach run sha256sum -c SHA256SUMS
+release.yml job dry-run-summary step Check what a release would attach working-directory=release-files
+release.yml job dry-run-summary uses actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+release.yml job dry-run-summary working-directory=
+release.yml job github-release container=
+release.yml job github-release if=${{ !inputs.dry_run }}
+release.yml job github-release name=Create GitHub release
+release.yml job github-release needs=packages,prepare
+release.yml job github-release order Create release
+release.yml job github-release permissions=
+release.yml job github-release runs-on=ubuntu-latest
+release.yml job github-release step Create release
+release.yml job github-release step Create release env GH_TOKEN=${{ github.token }}
+release.yml job github-release step Create release env RELEASE_TAG=${{ needs.prepare.outputs.tag }}
+release.yml job github-release step Create release env REPOSITORY=${{ github.repository }}
+release.yml job github-release step Create release run gh release create "$RELEASE_TAG"
+release.yml job github-release working-directory=
+release.yml job libc-benchmark container=
+release.yml job libc-benchmark if=
+release.yml job libc-benchmark name=Benchmark glibc against musl
+release.yml job libc-benchmark needs=prepare
+release.yml job libc-benchmark order Measure
+release.yml job libc-benchmark permissions=
+release.yml job libc-benchmark runs-on=ubuntu-22.04
+release.yml job libc-benchmark step (run sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools) run sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+release.yml job libc-benchmark step (uses actions/checkout) with persist-credentials=false
+release.yml job libc-benchmark step (uses actions/checkout) with ref=${{ inputs.dry_run && github.sha || needs.prepare.outputs.tag }}
+release.yml job libc-benchmark step (uses actions/upload-artifact) with if-no-files-found=error
+release.yml job libc-benchmark step (uses actions/upload-artifact) with name=packages-benchmarks
+release.yml job libc-benchmark step (uses actions/upload-artifact) with path=benchmarks/*.txt
+release.yml job libc-benchmark step (uses dtolnay/rust-toolchain) with targets=x86_64-unknown-linux-musl
+release.yml job libc-benchmark step Measure
+release.yml job libc-benchmark step Measure run .github/scripts/bench-libc.sh "benchmarks/benchmarks-${{ needs.prepare.outputs.next_version }}.txt"
+release.yml job libc-benchmark uses Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+release.yml job libc-benchmark uses actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+release.yml job libc-benchmark uses actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+release.yml job libc-benchmark uses dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+release.yml job libc-benchmark working-directory=
+release.yml job packages container=
+release.yml job packages fail-fast=true
+release.yml job packages if=
+release.yml job packages matrix runner=macos-latest,target=aarch64-apple-darwin
+release.yml job packages matrix runner=ubuntu-22.04,target=x86_64-unknown-linux-gnu
+release.yml job packages matrix runner=ubuntu-22.04,target=x86_64-unknown-linux-musl
+release.yml job packages matrix runner=ubuntu-22.04-arm,target=aarch64-unknown-linux-gnu
+release.yml job packages matrix runner=ubuntu-22.04-arm,target=aarch64-unknown-linux-musl
+release.yml job packages name=Package ${{ matrix.target }}
+release.yml job packages needs=prepare
+release.yml job packages order Install musl-tools > Install GNU tar > Build the packages > Check the packages
+release.yml job packages permissions=
+release.yml job packages runs-on=${{ matrix.runner }}
+release.yml job packages step (uses Swatinem/rust-cache) with key=${{ matrix.target }}
+release.yml job packages step (uses actions/checkout) with persist-credentials=false
+release.yml job packages step (uses actions/checkout) with ref=${{ inputs.dry_run && github.sha || needs.prepare.outputs.tag }}
+release.yml job packages step (uses actions/upload-artifact) with if-no-files-found=error
+release.yml job packages step (uses actions/upload-artifact) with name=packages-${{ matrix.target }}
+release.yml job packages step (uses actions/upload-artifact) with path=target/packages/*.tar.gz target/packages/*.deb target/packages/*.rpm target/packages/*.dmg
+release.yml job packages step (uses dtolnay/rust-toolchain) with targets=${{ matrix.target }}
+release.yml job packages step (uses taiki-e/install-action) with tool=cargo-deb@3.8.0,cargo-generate-rpm@0.21.1,cargo-about@0.9.3
+release.yml job packages step Build the packages
+release.yml job packages step Build the packages run .github/scripts/build-package.sh "${{ matrix.target }}" target/packages
+release.yml job packages step Check the packages
+release.yml job packages step Check the packages run ../../.github/scripts/check-package.sh graftwood-*-apple-darwin.dmg ;;
+release.yml job packages step Check the packages run ../../.github/scripts/check-package.sh graftwood-*-apple-darwin.tar.gz
+release.yml job packages step Check the packages run ../../.github/scripts/check-package.sh graftwood-*-linux-gnu.tar.gz ;;
+release.yml job packages step Check the packages run ../../.github/scripts/check-package.sh graftwood-[0-9]*.rpm graftwood-server-[0-9]*.rpm
+release.yml job packages step Check the packages run ../../.github/scripts/check-package.sh graftwood_*.deb graftwood-server_*.deb
+release.yml job packages step Install GNU tar
+release.yml job packages step Install GNU tar if=${{ runner.os == 'macOS' }}
+release.yml job packages step Install GNU tar run brew install gnu-tar
+release.yml job packages step Install musl-tools
+release.yml job packages step Install musl-tools if=${{ endsWith(matrix.target, '-musl') }}
+release.yml job packages step Install musl-tools run sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+release.yml job packages uses Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+release.yml job packages uses actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+release.yml job packages uses actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+release.yml job packages uses dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+release.yml job packages uses taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6
+release.yml job packages working-directory=
+release.yml job prepare container=
+release.yml job prepare if=${{ github.ref == 'refs/heads/main' || inputs.dry_run }}
+release.yml job prepare name=Prepare release
+release.yml job prepare needs=
+release.yml job prepare order Check formatting > Clippy > Build > Test > Require 90% line coverage in every source file > Build documentation > Compute next version > Update crate version > Commit version bump and tag
+release.yml job prepare output crate_name=${{ steps.version.outputs.crate_name }}
+release.yml job prepare output next_version=${{ steps.version.outputs.next_version }}
+release.yml job prepare output tag=${{ steps.version.outputs.tag }}
+release.yml job prepare permissions=
+release.yml job prepare runs-on=ubuntu-latest
+release.yml job prepare step (uses actions/checkout) with fetch-depth=0
+release.yml job prepare step (uses dtolnay/rust-toolchain) with components=rustfmt, clippy
+release.yml job prepare step (uses taiki-e/install-action) with tool=cargo-llvm-cov
+release.yml job prepare step Build
+release.yml job prepare step Build documentation
+release.yml job prepare step Build documentation env RUSTDOCFLAGS=-D warnings
+release.yml job prepare step Build documentation run cargo doc --no-deps --all-features
+release.yml job prepare step Build run cargo build --all-targets --all-features
+release.yml job prepare step Check formatting
+release.yml job prepare step Check formatting run cargo fmt --all -- --check
+release.yml job prepare step Clippy
+release.yml job prepare step Clippy run cargo clippy --all-targets --all-features -- -D warnings
+release.yml job prepare step Commit version bump and tag
+release.yml job prepare step Commit version bump and tag env RELEASE_TAG=${{ steps.version.outputs.tag }}
+release.yml job prepare step Commit version bump and tag if=${{ inputs.bump != 'current' && !inputs.dry_run }}
+release.yml job prepare step Commit version bump and tag run git add Cargo.toml Cargo.lock
+release.yml job prepare step Commit version bump and tag run git commit -m "Release ${RELEASE_TAG}"
+release.yml job prepare step Commit version bump and tag run git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+release.yml job prepare step Commit version bump and tag run git config user.name "github-actions[bot]"
+release.yml job prepare step Commit version bump and tag run git push origin "${RELEASE_TAG}"
+release.yml job prepare step Commit version bump and tag run git push origin "HEAD:${GITHUB_REF_NAME}"
+release.yml job prepare step Commit version bump and tag run git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
+release.yml job prepare step Compute next version
+release.yml job prepare step Compute next version run git fetch --tags origin
+release.yml job prepare step Require 90% line coverage in every source file
+release.yml job prepare step Require 90% line coverage in every source file run .github/scripts/check-file-coverage.sh 90 target/coverage.json
+release.yml job prepare step Test
+release.yml job prepare step Test run cargo test --all-features
+release.yml job prepare step Update crate version
+release.yml job prepare step Update crate version env CRATE_NAME=${{ steps.version.outputs.crate_name }}
+release.yml job prepare step Update crate version env NEXT_VERSION=${{ steps.version.outputs.next_version }}
+release.yml job prepare step Update crate version if=${{ inputs.bump != 'current' }}
+release.yml job prepare step Update crate version run cargo update --workspace
+release.yml job prepare step-id version
+release.yml job prepare uses Swatinem/rust-cache@v2
+release.yml job prepare uses actions/checkout@v7
+release.yml job prepare uses dtolnay/rust-toolchain@stable
+release.yml job prepare uses taiki-e/install-action@v2
+release.yml job prepare working-directory=
+release.yml trigger workflow_dispatch
+release.yml workflow-concurrency cancel-in-progress=false,group=release-${{ github.ref_name }}
+release.yml workflow-env RELEASE_PACKAGE=graftwood
+release.yml workflow-name Release
+release.yml workflow-permissions contents=write
