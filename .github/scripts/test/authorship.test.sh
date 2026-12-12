@@ -78,6 +78,15 @@ printf 'accepted.txt\tkeep two\tinterface\n' > "$work/exc/b.tsv"
 git rm -q accepted.txt
 commit_as "Erin Example" "erin removes it"
 
+# TypeScript imports, directives, closing tags, and code fences are functional too.
+rm -rf "$work/exceptions.tsv" "$work/exc"
+printf '"use client";\nimport x from "y";\n} from "z";\n</div>\n```sh\n' > view.tsx
+git add -A
+commit_as "Frank Example" "frank writes functional lines"
+"$script" 'Frank' > /dev/null || fail "imports, directives, closing tags and fences are not expressive"
+git rm -q view.tsx
+commit_as "Frank Example" "frank removes it"
+
 # --ignore skips a path, and no match is a pass.
 "$script" 'Alice' --ignore '^crates/' --ignore '^one\.txt$' > /dev/null || fail "everything ignored should pass"
 "$script" 'Nobody At All' > /dev/null || fail "an author with no lines should pass"

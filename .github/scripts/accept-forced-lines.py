@@ -17,6 +17,11 @@ FUNCTIONAL = [
     r"^\s*[})\],;]+\s*$",
     r"^\s*(pub(\([a-z]+\))?\s+)?(use|mod|extern\s+crate)\s",
     r"^\s*#!?\[",
+    r"^\s*import\s",
+    r"^\s*\}\s*from\s",
+    r'^\s*"use (client|server)";?\s*$',
+    r"^\s*</[A-Za-z.]+>\s*$",
+    r"^\s*```[a-z]*\s*$",
 ]
 
 
