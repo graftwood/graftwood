@@ -145,5 +145,6 @@ tests passing. WP9's specifications are rewritten before they are used as input.
   the interface by necessity, so the gate takes an exceptions list of interface-forced lines
   (`docs/relicensing/exceptions.tsv`) and the similarity review is by reading flagged runs; two revision passes were needed.
 - [x] WP1. The research notes: [record](../relicensing/records/WP1-research.md).
-- [ ] WP4, WP5, WP6, WP7, WP8, WP9, WP2.
+- [x] WP4a. The engine's kernel modules: [record](../relicensing/records/WP4a-core-kernel.md).
+- [ ] WP4b, WP5, WP6, WP7, WP8, WP9, WP2.
 - [ ] WP10. The switch, when `authorship.sh` reports 0.

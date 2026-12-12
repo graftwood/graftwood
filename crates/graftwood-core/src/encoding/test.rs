@@ -1,322 +1,213 @@
-//! Unit tests for the canonical encodings and the frame stream.
+//! Checks the tree and frame byte layouts and each way decoding can fail.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeMap;
+use graftwood_proto::{EntryKind, ObjectId, TreeEntry};
 
-use graftwood_proto::{
-    Change, Changeset, CreateChangeset, EntryKind, ObjectId, RepoPath, TreeEntry,
-};
-
-use super::{
-    FrameWriter, decode_changeset, decode_frames, decode_tree, encode_changeset, encode_tree,
-};
+use super::tree::{kind_byte, kind_from_byte};
+use super::{FrameWriter, decode_frames, decode_tree, encode_tree};
 use crate::Error;
 
-fn id(byte: u8) -> ObjectId {
-    ObjectId::from_bytes([byte; 32])
+fn id(fill: u8) -> ObjectId {
+    ObjectId::from_bytes([fill; 32])
 }
 
-fn reason(result: crate::Result<impl std::fmt::Debug>) -> &'static str {
-    match result.unwrap_err() {
-        Error::Malformed { reason, .. } => reason,
-        other => panic!("unexpected error {other:?}"),
+fn reason(error: Error) -> (&'static str, &'static str) {
+    match error {
+        Error::Malformed { what, reason } => (what, reason),
+        other => panic!("not a malformed error: {other:?}"),
     }
 }
 
+fn entry_bytes(letter: u8, name: &[u8], id_bytes: &[u8]) -> Vec<u8> {
+    let mut out = vec![letter];
+    out.extend_from_slice(name);
+    out.push(0);
+    out.extend_from_slice(id_bytes);
+    out
+}
+
 #[test]
-fn tree_encoding_matches_the_spec_layout() {
-    let entries = vec![
-        TreeEntry::new("a", EntryKind::File, id(1)),
-        TreeEntry::new("b", EntryKind::Executable, id(2)),
-        TreeEntry::new("c", EntryKind::Symlink, id(3)),
-        TreeEntry::new("d", EntryKind::Tree, id(4)),
-    ];
-    let bytes = encode_tree(&entries);
-    let mut expected = Vec::new();
-    for (kind, name, byte) in [
-        (b'f', b'a', 1),
-        (b'x', b'b', 2),
-        (b'l', b'c', 3),
-        (b'd', b'd', 4),
+fn kind_letters_round_trip_and_others_are_refused() {
+    for kind in [
+        EntryKind::File,
+        EntryKind::Executable,
+        EntryKind::Symlink,
+        EntryKind::Tree,
     ] {
-        expected.extend_from_slice(&[kind, name, 0]);
-        expected.extend_from_slice(&[byte; 32]);
+        assert_eq!(kind_from_byte(kind_byte(kind)).unwrap(), kind);
     }
-    assert_eq!(bytes, expected);
-    assert_eq!(decode_tree(&bytes).unwrap(), entries);
-}
-
-#[test]
-fn the_empty_tree_encodes_to_nothing() {
-    assert_eq!(encode_tree(&[]).len(), 0);
-    assert_eq!(decode_tree(&[]).unwrap().len(), 0);
-}
-
-#[test]
-fn tree_decoding_rejects_malformed_input() {
-    let good = encode_tree(&[TreeEntry::new("a", EntryKind::File, id(1))]);
-    assert_eq!(reason(decode_tree(b"za\0")), "unknown entry kind");
-    assert_eq!(reason(decode_tree(b"fabc")), "unterminated name");
-    assert_eq!(reason(decode_tree(b"f\xff\0")), "name is not UTF-8");
-    assert_eq!(reason(decode_tree(b"f..\0")), "invalid entry name");
-    assert_eq!(reason(decode_tree(&good[..10])), "truncated id");
-    let twice = [good.clone(), good].concat();
-    assert_eq!(reason(decode_tree(&twice)), "entries out of order");
-}
-
-#[test]
-fn changeset_encoding_matches_the_spec_layout() {
-    let mut request = CreateChangeset::new(
-        vec![id(9)],
-        vec![
-            Change::Delete {
-                path: RepoPath::new("z").unwrap(),
-            },
-            Change::Upsert {
-                path: RepoPath::new("a").unwrap(),
-                kind: EntryKind::File,
-                blob: id(1),
-            },
-        ],
-        "me",
-        "hi",
-    );
-    request.metadata = BTreeMap::from([("k".to_owned(), "v".to_owned())]);
-    let bytes = encode_changeset(&Changeset::from_request(request, 0x0102));
-
-    let mut expected = vec![1, 0, 0, 0, 1];
-    expected.extend_from_slice(&[9; 32]);
-    expected.extend_from_slice(&[0, 0, 0, 2]);
-    expected.extend_from_slice(&[b'u', 0, 0, 0, 1, b'a', b'f']);
-    expected.extend_from_slice(&[1; 32]);
-    expected.extend_from_slice(&[b'd', 0, 0, 0, 1, b'z']);
-    expected.extend_from_slice(&[0, 0, 0, 2, b'm', b'e', 0, 0, 0, 2, b'h', b'i']);
-    expected.extend_from_slice(&[0, 0, 0, 0, 0, 0, 1, 2]);
-    expected.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1, b'k', 0, 0, 0, 1, b'v']);
-    assert_eq!(bytes, expected);
-}
-
-#[test]
-fn frames_round_trip() {
-    let mut writer = FrameWriter::new();
-    assert!(writer.is_empty());
-    writer.push(id(1), b"one");
-    writer.push(id(2), b"");
-    assert_eq!(writer.len(), 2 * 40 + 3);
-    let bytes = writer.finish();
     assert_eq!(
-        decode_frames(&bytes).unwrap(),
-        vec![(id(1), &b"one"[..]), (id(2), &b""[..])]
+        reason(kind_from_byte(b'?').unwrap_err()),
+        ("tree", "unknown entry kind")
     );
 }
 
 #[test]
-fn frame_decoding_rejects_truncation() {
-    let mut writer = FrameWriter::new();
-    writer.push(id(1), b"body");
-    let bytes = writer.finish();
-    assert_eq!(reason(decode_frames(&bytes[..10])), "truncated id");
-    assert_eq!(reason(decode_frames(&bytes[..36])), "truncated length");
-    assert_eq!(reason(decode_frames(&bytes[..42])), "truncated body");
-    let mut huge = bytes[..32].to_vec();
-    huge.extend_from_slice(&u64::MAX.to_be_bytes());
-    let expected = if usize::BITS < 64 {
-        "length out of range"
-    } else {
-        "truncated body"
-    };
-    assert_eq!(reason(decode_frames(&huge)), expected);
-}
-
-/// The fixture the spec-layout test pins, as a changeset.
-fn fixture() -> Changeset {
-    let mut request = CreateChangeset::new(
-        vec![id(9)],
-        vec![
-            Change::Delete {
-                path: RepoPath::new("z").unwrap(),
-            },
-            Change::Upsert {
-                path: RepoPath::new("a").unwrap(),
-                kind: EntryKind::Executable,
-                blob: id(1),
-            },
-        ],
-        "me",
-        "hi",
-    );
-    request.metadata = BTreeMap::from([
-        ("k".to_owned(), "v".to_owned()),
-        ("z".to_owned(), String::new()),
-    ]);
-    Changeset::from_request(request, 0x0102)
+fn a_tree_survives_a_round_trip_in_order() {
+    let entries = vec![
+        TreeEntry::new(".hidden", EntryKind::File, id(1)),
+        TreeEntry::new("bin", EntryKind::Executable, id(2)),
+        TreeEntry::new("link", EntryKind::Symlink, id(3)),
+        TreeEntry::new("src", EntryKind::Tree, id(4)),
+    ];
+    assert_eq!(decode_tree(&encode_tree(&entries)).unwrap(), entries);
 }
 
 #[test]
-fn a_changeset_decodes_to_what_was_encoded() {
-    let changeset = fixture();
+fn an_empty_tree_is_no_bytes() {
+    assert_eq!(encode_tree(&[]), Vec::<u8>::new());
+    assert_eq!(decode_tree(b"").unwrap(), vec![]);
+}
+
+#[test]
+fn encoding_lays_out_letter_name_nul_id() {
+    let bytes = encode_tree(&[TreeEntry::new("ab", EntryKind::Symlink, id(9))]);
+    assert_eq!(bytes, entry_bytes(b'l', b"ab", &[9; 32]));
+}
+
+#[test]
+fn decoding_rejects_an_unknown_kind_letter() {
+    let bytes = entry_bytes(b'z', b"a", &[0; 32]);
     assert_eq!(
-        decode_changeset(&encode_changeset(&changeset)).unwrap(),
-        changeset
+        reason(decode_tree(&bytes).unwrap_err()),
+        ("tree", "unknown entry kind")
     );
 }
 
 #[test]
-fn the_pinned_bytes_decode_to_the_fixture() {
-    // The same bytes the spec-layout test pins for encoding, with the
-    // executable kind byte and the second metadata entry added.
-    let mut bytes = vec![1, 0, 0, 0, 1];
-    bytes.extend_from_slice(&[9; 32]);
-    bytes.extend_from_slice(&[0, 0, 0, 2]);
-    bytes.extend_from_slice(&[b'u', 0, 0, 0, 1, b'a', b'x']);
-    bytes.extend_from_slice(&[1; 32]);
-    bytes.extend_from_slice(&[b'd', 0, 0, 0, 1, b'z']);
-    bytes.extend_from_slice(&[0, 0, 0, 2, b'm', b'e', 0, 0, 0, 2, b'h', b'i']);
-    bytes.extend_from_slice(&[0, 0, 0, 0, 0, 0, 1, 2]);
-    bytes.extend_from_slice(&[0, 0, 0, 2]);
-    bytes.extend_from_slice(&[0, 0, 0, 1, b'k', 0, 0, 0, 1, b'v']);
-    bytes.extend_from_slice(&[0, 0, 0, 1, b'z', 0, 0, 0, 0]);
-    assert_eq!(decode_changeset(&bytes).unwrap(), fixture());
-    assert_eq!(encode_changeset(&fixture()), bytes);
-}
-
-#[test]
-fn every_truncation_of_a_changeset_is_malformed() {
-    let bytes = encode_changeset(&fixture());
-    for len in 0..bytes.len() {
-        assert!(
-            matches!(
-                decode_changeset(&bytes[..len]),
-                Err(Error::Malformed { .. })
-            ),
-            "a prefix of {len} bytes decoded"
-        );
-    }
-}
-
-#[test]
-fn changeset_decoding_rejects_non_canonical_and_invalid_input() {
-    let good = encode_changeset(&fixture());
-    let mut with_trailing = good.clone();
-    with_trailing.push(0);
-    assert_eq!(reason(decode_changeset(&with_trailing)), "trailing bytes");
-
-    let mut bad_version = good.clone();
-    bad_version[0] = 2;
+fn decoding_rejects_a_name_with_no_terminator() {
     assert_eq!(
-        reason(decode_changeset(&bad_version)),
-        "unknown format version"
+        reason(decode_tree(b"fname").unwrap_err()),
+        ("tree", "unterminated name")
     );
-
-    // Offsets in the fixture: version 1, parents 4 + 32, change count 4.
-    let first_change = 1 + 4 + 32 + 4;
-    let mut bad_tag = good.clone();
-    bad_tag[first_change] = b'q';
-    assert_eq!(reason(decode_changeset(&bad_tag)), "unknown change tag");
-
-    let mut tree_upsert = good.clone();
-    tree_upsert[first_change + 1 + 4 + 1] = b'd';
-    assert_eq!(reason(decode_changeset(&tree_upsert)), "upsert of a tree");
-
-    let mut bad_kind = good.clone();
-    bad_kind[first_change + 1 + 4 + 1] = b'?';
-    assert_eq!(reason(decode_changeset(&bad_kind)), "unknown entry kind");
-
-    let mut bad_path = good.clone();
-    bad_path[first_change + 1 + 4] = b'/';
-    assert_eq!(reason(decode_changeset(&bad_path)), "invalid path");
-
-    // Two changes in the wrong order, and the same path twice.
-    for (first, second) in [("b", "a"), ("a", "a")] {
-        let mut out = vec![1, 0, 0, 0, 0, 0, 0, 0, 2];
-        for path in [first, second] {
-            out.extend_from_slice(&[b'd', 0, 0, 0, 1]);
-            out.extend_from_slice(path.as_bytes());
-        }
-        assert_eq!(reason(decode_changeset(&out)), "changes out of order");
-    }
-
-    let mut bad_text = vec![1, 0, 0, 0, 0, 0, 0, 0, 0];
-    bad_text.extend_from_slice(&[0, 0, 0, 1, 0xff]);
-    assert_eq!(reason(decode_changeset(&bad_text)), "text is not UTF-8");
-
-    let mut metadata = vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    metadata.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
-    metadata.extend_from_slice(&[0, 0, 0, 2]);
-    for key in ["b", "a"] {
-        metadata.extend_from_slice(&[0, 0, 0, 1]);
-        metadata.extend_from_slice(key.as_bytes());
-        metadata.extend_from_slice(&[0, 0, 0, 0]);
-    }
-    assert_eq!(reason(decode_changeset(&metadata)), "metadata out of order");
+    assert_eq!(
+        reason(decode_tree(b"f").unwrap_err()),
+        ("tree", "unterminated name")
+    );
 }
 
 #[test]
-fn a_forged_count_cannot_demand_more_than_the_input_holds() {
-    // A parent count of four billion in a nine-byte input.
-    let mut forged = vec![1];
-    forged.extend_from_slice(&u32::MAX.to_be_bytes());
-    forged.extend_from_slice(&[0; 4]);
-    assert_eq!(reason(decode_changeset(&forged)), "truncated");
-}
-
-/// A small deterministic generator, so the round trip needs no dependency.
-fn next(state: &mut u64) -> u64 {
-    *state = state
-        .wrapping_mul(6_364_136_223_846_793_005)
-        .wrapping_add(1);
-    *state >> 33
-}
-
-/// A value below `bound`.
-fn below(state: &mut u64, bound: u8) -> u8 {
-    u8::try_from(next(state) % u64::from(bound)).unwrap()
+fn decoding_rejects_a_name_that_is_not_utf8() {
+    let bytes = entry_bytes(b'f', &[0xc3, 0x28], &[0; 32]);
+    assert_eq!(
+        reason(decode_tree(&bytes).unwrap_err()),
+        ("tree", "name is not UTF-8")
+    );
 }
 
 #[test]
-fn random_changesets_round_trip() {
-    let mut state = 0x6772_6166_7477_6f6f_u64;
-    for round in 0..300 {
-        let parent_count = below(&mut state, 3);
-        let parents = (1..=parent_count).map(id).collect();
-        let path_count = below(&mut state, 6);
-        let mut paths: Vec<String> = (0..path_count)
-            .map(|n| format!("d{}/f{}-{n}", below(&mut state, 4), below(&mut state, 9)))
-            .collect();
-        paths.sort();
-        paths.dedup();
-        let changes = paths
-            .iter()
-            .map(|path| {
-                let path = RepoPath::new(path).unwrap();
-                let roll = below(&mut state, 3);
-                if roll == 0 {
-                    Change::Delete { path }
-                } else {
-                    let kinds = [EntryKind::File, EntryKind::Executable, EntryKind::Symlink];
-                    Change::Upsert {
-                        path,
-                        kind: kinds[usize::from(below(&mut state, 3))],
-                        blob: id(below(&mut state, 250)),
-                    }
-                }
-            })
-            .collect();
-        let mut request =
-            CreateChangeset::new(parents, changes, "agent é", format!("round {round}\n"));
-        for n in 0..below(&mut state, 3) {
-            request
-                .metadata
-                .insert(format!("key{n}"), format!("value {}", next(&mut state)));
-        }
-        let changeset = Changeset::from_request(request, next(&mut state));
-        let bytes = encode_changeset(&changeset);
+fn decoding_rejects_names_that_are_not_single_components() {
+    let too_long = vec![b'n'; 256];
+    for name in [&b"a/b"[..], b"", b".", b"..", &too_long] {
+        let bytes = entry_bytes(b'f', name, &[0; 32]);
         assert_eq!(
-            decode_changeset(&bytes).unwrap(),
-            changeset,
-            "round {round}"
+            reason(decode_tree(&bytes).unwrap_err()),
+            ("tree", "invalid entry name")
         );
-        assert_eq!(encode_changeset(&decode_changeset(&bytes).unwrap()), bytes);
     }
+}
+
+#[test]
+fn decoding_rejects_repeated_and_descending_names() {
+    let mut repeated = entry_bytes(b'f', b"a", &[1; 32]);
+    repeated.extend(entry_bytes(b'f', b"a", &[2; 32]));
+    assert_eq!(
+        reason(decode_tree(&repeated).unwrap_err()),
+        ("tree", "entries out of order")
+    );
+    let mut descending = entry_bytes(b'f', b"b", &[1; 32]);
+    descending.extend(entry_bytes(b'f', b"a", &[2; 32]));
+    assert_eq!(
+        reason(decode_tree(&descending).unwrap_err()),
+        ("tree", "entries out of order")
+    );
+}
+
+#[test]
+fn decoding_rejects_a_short_id_but_checks_order_first() {
+    let short = entry_bytes(b'f', b"a", &[1; 31]);
+    assert_eq!(
+        reason(decode_tree(&short).unwrap_err()),
+        ("tree", "truncated id")
+    );
+    let mut misordered = entry_bytes(b'f', b"b", &[1; 32]);
+    misordered.extend(entry_bytes(b'f', b"a", &[1; 3]));
+    assert_eq!(
+        reason(decode_tree(&misordered).unwrap_err()),
+        ("tree", "entries out of order")
+    );
+}
+
+/// A stream holding one frame per `(fill, body)` pair, the id being `fill` repeated.
+fn stream_of(frames: &[(u8, &[u8])]) -> Vec<u8> {
+    frames
+        .iter()
+        .fold(FrameWriter::new(), |mut acc, &(fill, body)| {
+            acc.push(id(fill), body);
+            acc
+        })
+        .finish()
+}
+
+#[test]
+fn a_writer_reports_its_size_as_frames_are_pushed() {
+    let mut writer = FrameWriter::default();
+    assert_eq!((writer.len(), writer.is_empty()), (0, true));
+    writer.push(id(1), b"abc");
+    assert_eq!((writer.len(), writer.is_empty()), (43, false));
+    writer.push(id(2), b"");
+    assert_eq!(writer.len(), 83);
+}
+
+#[test]
+fn frames_are_id_big_endian_length_and_body() {
+    let stream = stream_of(&[(1, b"abc"), (2, b"")]);
+    assert_eq!(&stream[32..40], &[0, 0, 0, 0, 0, 0, 0, 3]);
+    let frames = decode_frames(&stream).unwrap();
+    assert_eq!(frames, vec![(id(1), &b"abc"[..]), (id(2), &b""[..])]);
+}
+
+#[test]
+fn an_empty_stream_has_no_frames() {
+    assert_eq!(decode_frames(b"").unwrap(), vec![]);
+    assert_eq!(FrameWriter::new().finish(), Vec::<u8>::new());
+}
+
+#[test]
+fn frame_decoding_names_where_the_stream_was_cut() {
+    let cases: [(Vec<u8>, &str); 4] = [
+        (vec![0; 10], "truncated id"),
+        (vec![0; 32 + 7], "truncated length"),
+        (
+            {
+                let mut v = vec![0; 32];
+                v.extend_from_slice(&4_u64.to_be_bytes());
+                v.extend_from_slice(b"abc");
+                v
+            },
+            "truncated body",
+        ),
+        (
+            {
+                let mut v = vec![0; 32];
+                v.extend_from_slice(&u64::MAX.to_be_bytes());
+                v
+            },
+            "truncated body",
+        ),
+    ];
+    for (bytes, expected) in cases {
+        assert_eq!(
+            reason(decode_frames(&bytes).unwrap_err()),
+            ("frame", expected)
+        );
+    }
+}
+
+#[test]
+fn a_bad_frame_after_a_good_one_fails_the_whole_stream() {
+    let mut stream = stream_of(&[(1, b"x")]);
+    stream.push(1);
+    assert!(decode_frames(&stream).is_err());
 }

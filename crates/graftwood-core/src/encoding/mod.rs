@@ -1,16 +1,19 @@
-//! Canonical byte encodings: what an id is computed over, and how objects
-//! travel in bulk.
+//! The byte formats the engine stores and ships.
 //!
-//! - Trees encode as their entries sorted by name, each
-//!   `kind-byte ‖ name ‖ 0x00 ‖ id`, with kind bytes `f`, `x`, `l`, `d`
-//!   (`docs/specs/graftwood-data-model.md#trees`).
-//! - Changesets encode in format version 1: big-endian integers and
-//!   length-prefixed strings (`docs/specs/graftwood-data-model.md#canonical-encoding`).
-//! - Batches of objects travel as a stream of frames, `id ‖ u64 length ‖ bytes`,
-//!   which the server and the client both read and write.
+//! Three formats live here, and all of them are deterministic, because ids
+//! are hashes of the bytes.
 //!
-//! Decoders validate everything they read, so a malformed or non-canonical
-//! encoding is rejected rather than half-read.
+//! - **Trees** are a flat run of entries. Each entry is one letter for its
+//!   kind, its name, a NUL, and the 32 bytes of the id it points at. Entries
+//!   appear in ascending name order, and decoding rejects anything else.
+//! - **Changesets** use format version 1: a version byte, then fields in a
+//!   fixed order. Integers are big-endian and every string is a 32-bit
+//!   length followed by its UTF-8 bytes.
+//! - **Frames** carry many objects in one stream. Each frame is an id, a
+//!   big-endian 64-bit length, and that many bytes, back to back.
+//!
+//! None of this touches storage: the functions turn values into bytes and
+//! back, and report malformed input as [`crate::Error::Malformed`].
 
 mod changeset;
 mod frame;

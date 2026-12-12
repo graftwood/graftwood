@@ -1,147 +1,134 @@
-//! Crate-wide error and result types.
-//!
-//! Every fallible public function in this crate returns [`Result`], and every
-//! failure mode is a distinct [`Error`] variant. Add a variant rather than
-//! encoding new context into an existing message: callers match on variants,
-//! and message text is not a stable API.
-//!
-//! Variants carry the data a caller needs to react, keep their `#[error]`
-//! message lowercase and free of trailing punctuation, and are documented so
-//! the rendered rustdoc explains when each one occurs. [`Error::code`] gives
-//! the stable name a server puts on the wire.
+//! The engine's error type.
 
 use graftwood_proto::{ObjectId, PathError, RepoPath};
 
-/// Errors returned by this crate.
+/// What fallible engine calls return.
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Everything that can go wrong in the engine.
+///
+/// [`Error::code`] gives each failure the stable name a server puts on the
+/// wire.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// A path or ref name breaks the path rules.
+    /// A path, ref name, or other text was not a valid repository path.
     #[error(transparent)]
     InvalidPath(#[from] PathError),
-    /// A changeset breaks one of the validity rules.
+
+    /// A change broke one of the rules for changes, such as deleting a file
+    /// that is not there.
     #[error("invalid change at {path:?}: {rule}")]
     InvalidChange {
-        /// The offending path, or empty when the rule is about the whole
-        /// changeset.
+        /// The path the offending change names.
         path: String,
-        /// The rule it breaks.
+        /// The rule it broke, in words.
         rule: &'static str,
     },
-    /// No object or changeset has this id.
+
+    /// No stored object, or no changeset, has this id.
     #[error("object {0} not found")]
     NotFound(ObjectId),
-    /// No ref has this name.
+
+    /// A lookup named a ref that does not exist.
     #[error("ref {0:?} not found")]
     NoSuchRef(String),
-    /// A ref did not hold the value a compare-and-swap expected.
-    #[error("ref {name:?} conflict: it points at {}", display_target(*.current))]
+
+    /// A ref could not be moved because it did not hold the expected value.
+    #[error("ref {name:?} conflict: it points at {}", target_text(.current.as_ref()))]
     RefConflict {
-        /// The ref's name.
+        /// The ref that was being moved.
         name: String,
-        /// What it actually points at, or `None` if it does not exist.
+        /// What the ref actually pointed at, if it exists.
         current: Option<ObjectId>,
     },
-    /// Uploaded bytes do not hash to the id they were sent with.
+
+    /// Stored bytes do not hash to the id they are filed under.
     #[error("object {expected} hashes to {actual}")]
     CorruptObject {
-        /// The id the bytes were sent with.
+        /// The id the object was asked for or filed under.
         expected: ObjectId,
-        /// The id they actually hash to.
+        /// The id its bytes really hash to.
         actual: ObjectId,
     },
-    /// Bytes are not a valid encoding of what they claim to be.
+
+    /// Bytes could not be decoded as the format they claim to be.
     #[error("malformed {what}: {reason}")]
     Malformed {
-        /// What was being decoded, such as `tree` or `frame`.
+        /// The format being decoded, such as `tree` or `frame`.
         what: &'static str,
-        /// What is wrong with it.
+        /// What is wrong with the bytes.
         reason: &'static str,
     },
-    /// A changeset's snapshot has nothing of the requested kind at a path:
-    /// the path is absent, passes through a file, or names a file where a
-    /// directory is wanted or the reverse.
-    #[error("path {:?} not found in changeset {changeset}", path.as_str())]
+
+    /// A path does not exist in the snapshot a changeset records.
+    #[error("path {:?} not found in changeset {changeset}", .path.as_str())]
     NoSuchPath {
-        /// The changeset whose snapshot was read.
+        /// The changeset whose snapshot was searched.
         changeset: ObjectId,
-        /// The path that was looked up.
+        /// The path that was not found.
         path: RepoPath,
     },
-    /// A request is past the operation's maximum: a page size of zero or above
-    /// it, an object fetch past its bounds, or an object too large to store.
+
+    /// A request was larger than the engine allows.
     #[error("limit exceeded: at most {limit}")]
     LimitExceeded {
-        /// The largest value the request may ask for.
+        /// The largest value the engine accepts.
         limit: u64,
     },
-    /// One changeset of a chain failed; the changesets before it were created. `source` is
-    /// the error it failed with, and this error has its code.
+
+    /// One changeset of a chain failed; the inner error says why.
     #[error("changeset {index} of the chain: {source}")]
     InChain {
-        /// The failing item's position, counting from 0.
+        /// The position of the failing changeset within the chain.
         index: usize,
-        /// What it failed with.
+        /// The failure itself.
         source: Box<Error>,
     },
-    /// A request names something that cannot be what it asks for, such as a
-    /// page cursor outside the listing's prefix.
+
+    /// A request carried an argument that makes no sense.
     #[error("invalid argument: {reason}")]
     InvalidArgument {
-        /// What is wrong with it.
+        /// What is wrong with the argument.
         reason: String,
     },
-    /// `Log`'s `until` is not on `from`'s first-parent line, so the walk
-    /// would never reach it.
+
+    /// A walk along first parents was asked to stop at a changeset it never
+    /// reaches.
     #[error("{until} is not on the first-parent line being walked")]
     NotOnFirstParentLine {
-        /// The changeset the walk was asked to stop at.
+        /// The changeset the walk was supposed to stop at.
         until: ObjectId,
     },
-    /// A store failed to read or write: an I/O error, a full disk, a database
-    /// error, or a caller that broke a store's rules. Whether a write that
-    /// failed reached the store may be unknown.
+
+    /// A storage backend failed.
     #[error("storage failed during {operation}: {message}")]
     Storage {
-        /// What was being done, such as `append` or `put_all`.
+        /// The storage operation that failed.
         operation: &'static str,
-        /// What went wrong.
+        /// The backend's description of the failure.
         message: String,
     },
-    /// Opening a store found it inconsistent: a gap in the log, a changeset
-    /// that does not hash to its id, a missing parent, a missing root tree, or
-    /// a ref to an unknown changeset.
+
+    /// A store holds data that breaks its own invariants.
     #[error("corrupt store: {reason}")]
     CorruptStore {
-        /// What is wrong, naming the record or ref.
+        /// Which invariant is broken.
         reason: String,
     },
-    /// A rebase, revert, or land found paths whose changes cannot be replayed
-    /// onto the target. Every conflicting path is listed, in path order, and
-    /// nothing was created.
-    #[error("{}", display_conflict(.paths))]
+
+    /// Replaying changes found paths that cannot be combined automatically.
+    #[error("{}", conflict_text(.paths))]
     MergeConflict {
-        /// The conflicting paths, in path order.
+        /// Every path in conflict.
         paths: Vec<RepoPath>,
     },
 }
 
-fn display_conflict(paths: &[RepoPath]) -> String {
-    let names: Vec<_> = paths.iter().map(RepoPath::as_str).collect();
-    let verb = if paths.len() == 1 {
-        "path conflicts"
-    } else {
-        "paths conflict"
-    };
-    format!("{} {verb}: {}", paths.len(), names.join(", "))
-}
-
-fn display_target(current: Option<ObjectId>) -> String {
-    current.map_or_else(|| "nothing".to_owned(), |id| id.to_string())
-}
-
 impl Error {
-    /// The variant's stable name, used as the `code` in an error body.
+    /// The stable name of this failure, as a server reports it on the wire.
+    ///
+    /// A chain failure reports the code of the error inside it.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -152,21 +139,33 @@ impl Error {
             Self::CorruptObject { .. } => "CorruptObject",
             Self::Malformed { .. } => "Malformed",
             Self::LimitExceeded { .. } => "LimitExceeded",
-            Self::InvalidArgument { .. } => "InvalidArgument",
             Self::InChain { source, .. } => source.code(),
+            Self::InvalidArgument { .. } => "InvalidArgument",
             Self::NotOnFirstParentLine { .. } => "NotOnFirstParentLine",
-            Self::MergeConflict { .. } => "MergeConflict",
             Self::Storage { .. } => "StorageError",
             Self::CorruptStore { .. } => "CorruptStore",
+            Self::MergeConflict { .. } => "MergeConflict",
         }
     }
 }
 
-/// The crate's standard result type.
-///
-/// Use this alias in public signatures instead of spelling out
-/// `std::result::Result<T, Error>`.
-pub type Result<T> = std::result::Result<T, Error>;
+fn target_text(current: Option<&ObjectId>) -> String {
+    current.map_or_else(|| "nothing".to_owned(), ToString::to_string)
+}
+
+fn conflict_text(paths: &[RepoPath]) -> String {
+    let list = paths
+        .iter()
+        .map(RepoPath::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let verb = if paths.len() == 1 {
+        "path conflicts"
+    } else {
+        "paths conflict"
+    };
+    format!("{} {verb}: {list}", paths.len())
+}
 
 #[cfg(test)]
 mod test;

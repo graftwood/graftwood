@@ -1,33 +1,44 @@
-//! Unit tests for object hashing.
+//! Checks that ids are built from exactly the bytes the format prescribes.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::object_id;
 use graftwood_proto::ObjectKind;
 
+use super::object_id;
+
+fn digest(input: &[u8]) -> [u8; 32] {
+    *blake3::hash(input).as_bytes()
+}
+
 #[test]
-fn hashes_the_header_and_payload() {
-    let expected = blake3::hash(b"blob 5\0hello");
+fn hashes_the_kind_name_length_nul_and_payload() {
+    let id = object_id(ObjectKind::Blob, b"hello\n");
+    assert_eq!(id.as_bytes(), &digest(b"blob 6\0hello\n"));
+}
+
+#[test]
+fn an_empty_payload_still_carries_a_header() {
+    let id = object_id(ObjectKind::Tree, b"");
+    assert_eq!(id.as_bytes(), &digest(b"tree 0\0"));
+}
+
+#[test]
+fn lengths_are_written_without_padding() {
+    let payload = vec![7_u8; 1234];
+    let mut input = b"changeset 1234\0".to_vec();
+    input.extend_from_slice(&payload);
     assert_eq!(
-        object_id(ObjectKind::Blob, b"hello").as_bytes(),
-        expected.as_bytes()
+        object_id(ObjectKind::Changeset, &payload).as_bytes(),
+        &digest(&input)
     );
 }
 
 #[test]
-fn the_empty_tree_has_a_fixed_id() {
-    let expected = blake3::hash(b"tree 0\0");
-    assert_eq!(
-        object_id(ObjectKind::Tree, b"").as_bytes(),
-        expected.as_bytes()
-    );
-}
-
-#[test]
-fn kind_changes_the_id() {
-    let payload = b"same bytes";
-    assert_ne!(
-        object_id(ObjectKind::Blob, payload),
-        object_id(ObjectKind::Changeset, payload)
-    );
+fn different_kinds_never_share_an_id_for_the_same_bytes() {
+    let blob = object_id(ObjectKind::Blob, b"same");
+    let tree = object_id(ObjectKind::Tree, b"same");
+    let changeset = object_id(ObjectKind::Changeset, b"same");
+    assert_ne!(blob, tree);
+    assert_ne!(tree, changeset);
+    assert_ne!(blob, changeset);
 }

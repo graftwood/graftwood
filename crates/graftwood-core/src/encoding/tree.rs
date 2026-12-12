@@ -1,11 +1,16 @@
-//! The canonical tree encoding.
+//! Encoding of a directory listing.
 
 use graftwood_proto::{EntryKind, ObjectId, RepoPath, TreeEntry};
 
 use crate::{Error, Result};
 
-const WHAT: &str = "tree";
+const TREE: &str = "tree";
 
+fn bad(reason: &'static str) -> Error {
+    Error::Malformed { what: TREE, reason }
+}
+
+/// The letter that stands for an entry kind in encoded bytes.
 pub(crate) fn kind_byte(kind: EntryKind) -> u8 {
     match kind {
         EntryKind::File => b'f',
@@ -15,41 +20,44 @@ pub(crate) fn kind_byte(kind: EntryKind) -> u8 {
     }
 }
 
+/// The entry kind a letter stands for.
+///
+/// # Errors
+///
+/// Returns [`Error::Malformed`] for any other byte.
 pub(crate) fn kind_from_byte(byte: u8) -> Result<EntryKind> {
     match byte {
         b'f' => Ok(EntryKind::File),
         b'x' => Ok(EntryKind::Executable),
         b'l' => Ok(EntryKind::Symlink),
         b'd' => Ok(EntryKind::Tree),
-        _ => Err(malformed("unknown entry kind")),
+        _ => Err(bad("unknown entry kind")),
     }
 }
 
-fn malformed(reason: &'static str) -> Error {
-    Error::Malformed { what: WHAT, reason }
-}
-
-/// Encodes `entries` canonically. The entries must already be sorted by name
-/// with unique, valid names, as the engine's own trees always are.
+/// Writes entries as a tree payload, in the order given.
 ///
-/// # Examples
+/// Each entry becomes its kind letter, its name, a NUL byte, and its id. The
+/// caller is responsible for passing valid, unique names in ascending order;
+/// nothing is sorted or checked here, but [`decode_tree`] will refuse the
+/// result if they are not.
 ///
 /// ```
 /// use graftwood_core::{EntryKind, ObjectId, TreeEntry, decode_tree, encode_tree};
 ///
-/// let entries = vec![TreeEntry::new("a.txt", EntryKind::File, ObjectId::from_bytes([7; 32]))];
-/// let bytes = encode_tree(&entries);
-/// assert_eq!(bytes.len(), 1 + 5 + 1 + 32);
-/// assert_eq!(decode_tree(&bytes)?, entries);
-/// # Ok::<(), graftwood_core::Error>(())
+/// let target = ObjectId::from_bytes([0x5a; 32]);
+/// let listing = [
+///     TreeEntry::new("run.sh", EntryKind::Executable, target),
+///     TreeEntry::new("tool", EntryKind::Symlink, target),
+/// ];
+/// let bytes = encode_tree(&listing);
+/// assert_eq!(bytes[0], b'x');
+/// assert_eq!(bytes.len(), 2 * (1 + 1 + 32) + "run.sh".len() + "tool".len());
+/// assert_eq!(decode_tree(&bytes).unwrap(), listing);
 /// ```
 #[must_use]
 pub fn encode_tree(entries: &[TreeEntry]) -> Vec<u8> {
-    let size = entries
-        .iter()
-        .map(|entry| entry.name.len() + 2 + ObjectId::LEN)
-        .sum();
-    let mut out = Vec::with_capacity(size);
+    let mut out = Vec::new();
     for entry in entries {
         out.push(kind_byte(entry.kind));
         out.extend_from_slice(entry.name.as_bytes());
@@ -59,37 +67,63 @@ pub fn encode_tree(entries: &[TreeEntry]) -> Vec<u8> {
     out
 }
 
-/// Decodes a canonical tree encoding.
+/// Reads a tree payload back into its entries.
+///
+/// Every entry is checked, in this order: its kind letter, that its name is
+/// terminated, that the name is UTF-8 and a single valid path component, that
+/// it sorts strictly after the entry before it, and that a full id follows.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Malformed`] when the bytes are truncated, hold an unknown
-/// kind byte or an invalid name, or list names out of order or twice.
-pub fn decode_tree(mut bytes: &[u8]) -> Result<Vec<TreeEntry>> {
-    let mut entries: Vec<TreeEntry> = Vec::new();
-    while let Some((&kind, rest)) = bytes.split_first() {
-        let kind = kind_from_byte(kind)?;
-        let nul = rest
-            .iter()
-            .position(|&byte| byte == 0)
-            .ok_or_else(|| malformed("unterminated name"))?;
-        let name = std::str::from_utf8(&rest[..nul]).map_err(|_| malformed("name is not UTF-8"))?;
-        if name.contains('/') || RepoPath::new(name).is_err() {
-            return Err(malformed("invalid entry name"));
+/// Returns [`Error::Malformed`] with `what` set to `tree` when any check
+/// fails.
+pub fn decode_tree(bytes: &[u8]) -> Result<Vec<TreeEntry>> {
+    let mut rest = bytes;
+    let mut previous: Option<String> = None;
+    std::iter::from_fn(|| {
+        if rest.is_empty() {
+            return None;
         }
-        if entries
-            .last()
-            .is_some_and(|last| last.name.as_str() >= name)
-        {
-            return Err(malformed("entries out of order"));
-        }
-        let rest = &rest[nul + 1..];
-        let id: [u8; ObjectId::LEN] = rest
-            .get(..ObjectId::LEN)
-            .and_then(|slice| slice.try_into().ok())
-            .ok_or_else(|| malformed("truncated id"))?;
-        entries.push(TreeEntry::new(name, kind, ObjectId::from_bytes(id)));
-        bytes = &rest[ObjectId::LEN..];
+        let step = (|| {
+            let (kind, name, tail) = read_head(rest)?;
+            if previous.as_deref().is_some_and(|before| before >= name) {
+                return Err(bad("entries out of order"));
+            }
+            let (id, after) = read_id(tail)?;
+            Ok((TreeEntry::new(name, kind, id), after))
+        })();
+        Some(step.map(|(entry, after)| {
+            rest = after;
+            previous = Some(entry.name.clone());
+            entry
+        }))
+    })
+    .collect()
+}
+
+/// Reads an entry's kind letter and name from the front of `bytes`, and
+/// returns them with what follows the name's terminator.
+fn read_head(bytes: &[u8]) -> Result<(EntryKind, &str, &[u8])> {
+    let kind = kind_from_byte(bytes[0])?;
+    let body = &bytes[1..];
+    let end = body
+        .iter()
+        .position(|&b| b == 0)
+        .ok_or_else(|| bad("unterminated name"))?;
+    let name = std::str::from_utf8(&body[..end]).map_err(|_| bad("name is not UTF-8"))?;
+    if name.contains('/') || RepoPath::new(name).is_err() {
+        return Err(bad("invalid entry name"));
     }
-    Ok(entries)
+    Ok((kind, name, &body[end + 1..]))
+}
+
+/// Reads a 32-byte id from the front of `bytes`, and returns it with the rest.
+fn read_id(bytes: &[u8]) -> Result<(ObjectId, &[u8])> {
+    if bytes.len() < ObjectId::LEN {
+        return Err(bad("truncated id"));
+    }
+    let (raw, rest) = bytes.split_at(ObjectId::LEN);
+    let mut id = [0_u8; ObjectId::LEN];
+    id.copy_from_slice(raw);
+    Ok((ObjectId::from_bytes(id), rest))
 }

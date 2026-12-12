@@ -2,7 +2,15 @@
 //! and root-tree derivation (through `Repository`). Written from `docs/relicensing/specs/WP4a-core-kernel.md`;
 //! nothing here reaches into a module's internals.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::too_many_lines,
+    clippy::len_zero,
+    clippy::assert_is_empty,
+    clippy::default_constructed_unit_structs
+)]
 
 // Every name the crate root must export.
 #[allow(unused_imports)]
