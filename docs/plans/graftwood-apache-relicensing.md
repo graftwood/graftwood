@@ -17,7 +17,8 @@ Baseline on 2026-12-11, from `authorship.sh ... --summary`: **9,035 expressive l
 in 220 files counting everything, with `--all`).
 
 **What counts.** A blank line, a line of only closing punctuation, a `use`, `mod`, or `extern crate` declaration, and an
-attribute line (`#[derive(..)]`, `#![allow(..)]`) are functional, not creative: two programs that use the same
+attribute line (`#[derive(..)]`, `#![allow(..)]`), and in TypeScript an `import` line or a `"use client"` directive, a closing JSX tag,
+and a Markdown code fence are functional, not creative: two programs that use the same
 types import the same names and derive the same traits. The gate leaves them out by default and the script has
 `--all` to count them. Everything else counts, including every comment and doc comment, a manifest line, and a line of
 prose. A functional line left standing in a file whose expressive lines are all replaced stays as it is; it is not
