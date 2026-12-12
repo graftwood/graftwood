@@ -12,8 +12,8 @@ monorepos where most clients are always-online agents and CI jobs rather than
 humans with laptops. It follows the design Anthropic described for its internal
 system, Scion, in
 [*Redesigning source control*](https://www.anthropic.com/engineering/redesigning-source-control),
-and adapts it to open-source building blocks. Background notes on the original
-system are in [`../research/scion.md`](../research/scion.md).
+and adapts it to open-source building blocks. [`../research/README.md`](../research/README.md)
+links that post and the git documentation.
 
 This document covers the problem, the principles, the components, and how the
 work is sequenced. The data model and the RPC surface each have their own spec.

@@ -8,7 +8,7 @@ Graftwood is a server-centric, content-addressed source control system for
 agent-scale monorepos. The design lives in [`docs/specs/`](docs/specs/README.md);
 read [`docs/specs/graftwood-architecture.md`](docs/specs/graftwood-architecture.md)
 before changing behavior, and background on the system it is modelled on in
-[`docs/research/scion.md`](docs/research/scion.md).
+[`docs/research/README.md`](docs/research/README.md), which links the public post it follows.
 
 ## Remaining Setup
 

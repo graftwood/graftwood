@@ -1,15 +1,24 @@
 # Research
 
-Source material the Graftwood design draws on. These notes describe other
-systems as they are; what Graftwood does is defined in
-[`../specs/`](../specs/README.md). Each note ends with a section on what it
-means for Graftwood.
+Source material the design draws on. It is background, not requirements: what Graftwood must do is in
+[`../specs/`](../specs/README.md).
 
-| Note | What it covers |
-| --- | --- |
-| [Scion](scion.md) | Anthropic's internal system Graftwood is modelled on: principles, changesets, tiers, results |
-| [git internals](git-internals.md) | objects and hashing, packfiles, bitmaps, commit-graph, refs and reftable, the index, history algorithms |
-| [git transfer and scaling](git-transfer-and-scaling.md) | protocol v2, negotiation, shallow and partial clone, Scalar and VFS for Git, Piper, Sapling and Mononoke |
-| [GitHub](github.md) | Spokes replication, fork networks, maintenance, pull requests, merge queue, the git database API |
-| [GitLab](gitlab.md) | Gitaly and Praefect, object pools, merge requests, merge trains, the Commits API |
-| [OpenAI Pando](openai-pando.md) | OpenAI's server for a Git monorepo: per-ref causal consistency, constant-cost pushes, compaction, pack redirection |
+## In this repository
+
+- [`openai-pando.md`](openai-pando.md) — notes on how another large-scale system approaches the same problem, written for the
+  scale-hardening work.
+
+## Outside, and where to read it
+
+- **The design Graftwood follows.** Anthropic's engineering post
+  [*Redesigning source control*](https://www.anthropic.com/engineering/redesigning-source-control) describes the system the
+  architecture is modelled on: server-side history and merging, changesets that list only what changed, content-addressed
+  objects, and clients that fetch only what they name. The architecture spec says where Graftwood follows it and where it
+  adapts it to open-source building blocks.
+- **How git stores and moves data.** The Pro Git book's chapter on git internals
+  ([git-scm.com/book/en/v2/Git-Internals-Plumbing-and-Porcelain](https://git-scm.com/book/en/v2/Git-Internals-Plumbing-and-Porcelain)),
+  and git's own format and protocol documents (`gitformat-pack`, `gitprotocol-v2`, `git-fast-import`) in its repository, which
+  `gw git import` and `gw git export` rely on.
+- **Why the design differs from git's.** The architecture spec's problem statement is the short version: git assumes every client
+  is offline and keeps a full history, and thousands of short-lived, always-online clients that each want a small slice of a large
+  tree pay for the whole repository.
