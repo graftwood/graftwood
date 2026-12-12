@@ -7,11 +7,7 @@ import { Separator } from "@/components/ui/separator";
 
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
+const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
@@ -29,8 +25,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2.5 px-6">
+      <body className="flex min-h-screen flex-col">
+        <header className="flex h-14 items-center gap-2 px-4">
           <Image
             src="/brand/graftwood-icon.png"
             alt=""
@@ -44,7 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </header>
         <Separator />
         <div className="flex flex-1 flex-col md:flex-row">
-          <aside className="shrink-0 border-b p-4 md:w-56 md:border-r md:border-b-0">
+          <aside className="border-b md:w-56 md:border-r md:border-b-0">
             <SiteNav />
           </aside>
           <main className="flex-1 p-6">{children}</main>

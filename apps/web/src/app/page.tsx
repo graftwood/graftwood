@@ -10,52 +10,43 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { probeVersion, type VersionProbe } from "@/lib/server";
+import { probeVersion } from "@/lib/server";
 
-/** One labelled value in the connection card. */
-function Field({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+    <div className="flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-mono break-all">{value}</dd>
+      <dd className="font-mono break-all sm:text-right">{value}</dd>
     </div>
   );
 }
 
-function ConnectionDetails({ probe }: { probe: VersionProbe }) {
-  if (probe.status === "connected") {
-    const [major, minor] = probe.version.protocol_version;
-    return (
-      <dl className="flex flex-col gap-3">
-        <Field label="Server version" value={probe.version.server_version} />
-        <Separator />
-        <Field label="Protocol version" value={`${major}.${minor}`} />
-        <Separator />
-        <Field label="Server URL" value={probe.url} />
-      </dl>
-    );
-  }
+function Rows({ rows }: { rows: [string, string][] }) {
   return (
-    <div className="flex flex-col gap-4">
-      <div role="alert" className="flex flex-col gap-1">
-        <p className="font-medium">Graftwood could not reach the server.</p>
-        <p className="text-muted-foreground">
-          Start <code className="font-mono text-foreground">graftwood-server</code>{" "}
-          or set <code className="font-mono text-foreground">GRAFTWOOD_SERVER_URL</code>{" "}
-          to the address it listens on, then reload this page.
-        </p>
-      </div>
-      <Separator />
-      <dl className="flex flex-col gap-3">
-        <Field label="Server URL" value={probe.url} />
-        <Separator />
-        <Field label="Reason" value={probe.reason} />
-      </dl>
-    </div>
+    <dl className="flex flex-col gap-3 text-sm">
+      {rows.map(([label, value], i) => (
+        <div key={label} className="flex flex-col gap-3">
+          {i > 0 && <Separator />}
+          <Row label={label} value={value} />
+        </div>
+      ))}
+    </dl>
   );
 }
 
-/** Probes the server at request time and renders the result. */
+function StatusFallback() {
+  return (
+    <Card aria-busy="true">
+      <CardHeader>
+        <CardTitle>Server</CardTitle>
+        <CardDescription>
+          Checking the connection to graftwood-server.
+        </CardDescription>
+      </CardHeader>
+    </Card>
+  );
+}
+
 async function ServerStatus() {
   const probe = await probeVersion();
   const connected = probe.status === "connected";
@@ -63,7 +54,9 @@ async function ServerStatus() {
     <Card>
       <CardHeader>
         <CardTitle>Server</CardTitle>
-        <CardDescription>The graftwood-server this interface talks to.</CardDescription>
+        <CardDescription>
+          The graftwood-server this interface talks to.
+        </CardDescription>
         <CardAction>
           <Badge variant={connected ? "default" : "destructive"}>
             {connected ? "Connected" : "Unreachable"}
@@ -71,19 +64,37 @@ async function ServerStatus() {
         </CardAction>
       </CardHeader>
       <CardContent>
-        <ConnectionDetails probe={probe} />
+        {probe.status === "connected" ? (
+          <Rows
+            rows={[
+              ["Server version", probe.version.server_version],
+              [
+                "Protocol version",
+                `${probe.version.protocol_version[0]}.${probe.version.protocol_version[1]}`,
+              ],
+              ["Server URL", probe.url],
+            ]}
+          />
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div role="alert">
+              <p className="font-medium">Graftwood could not reach the server.</p>
+              <p className="text-sm text-muted-foreground">
+                Start <code className="font-mono">graftwood-server</code>, or
+                set <code className="font-mono">GRAFTWOOD_SERVER_URL</code> to
+                the address it listens on, then reload the page.
+              </p>
+            </div>
+            <Separator />
+            <Rows
+              rows={[
+                ["Server URL", probe.url],
+                ["Reason", probe.reason],
+              ]}
+            />
+          </div>
+        )}
       </CardContent>
-    </Card>
-  );
-}
-
-function ServerStatusPending() {
-  return (
-    <Card aria-busy="true">
-      <CardHeader>
-        <CardTitle>Server</CardTitle>
-        <CardDescription>Checking the connection to graftwood-server.</CardDescription>
-      </CardHeader>
     </Card>
   );
 }
@@ -91,13 +102,15 @@ function ServerStatusPending() {
 export default function OverviewPage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Overview</h1>
+      <div>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight">
+          Overview
+        </h1>
         <p className="text-muted-foreground">
           Connection status of the Graftwood server.
         </p>
       </div>
-      <Suspense fallback={<ServerStatusPending />}>
+      <Suspense fallback={<StatusFallback />}>
         <ServerStatus />
       </Suspense>
     </div>
