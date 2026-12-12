@@ -11,9 +11,10 @@
 #                 closing punctuation, `use`, `mod`, and `extern crate` declarations, and attribute lines
 #                 (`#[derive(..)]`, `#![allow(..)]`) are functional, not creative, and are left out
 #   --ignore RE   skip files whose path matches RE (the license text itself, lockfiles, images)
-#   --exceptions FILE
+#   --exceptions FILE|DIR
 #                 lines of the author that a reviewer has accepted as forced by an interface, one per line of
-#                 FILE as `PATH<TAB>EXACT LINE TEXT<TAB>REASON` (lines starting with # are comments). Every
+#                 FILE (or of every `*.tsv` in DIR) as `PATH<TAB>EXACT LINE TEXT<TAB>REASON` (lines starting with
+#                 # are comments). Every
 #                 line of that text in that file is left out of the count. The list is part of the evidence:
 #                 each entry says why the text could not have been written differently.
 #
@@ -43,7 +44,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 rows="$(mktemp)"
-trap 'rm -f "$rows"' EXIT
+trap 'rm -f "$rows" "${merged:-}"' EXIT
+if [[ -n "$exceptions" && -d "$exceptions" ]]; then
+  merged="$(mktemp)"
+  cat "$exceptions"/*.tsv > "$merged"
+  exceptions="$merged"
+fi
 while IFS= read -r file; do
   [[ -f "$file" ]] || continue
   if [[ "$file" =~ $ignore ]]; then

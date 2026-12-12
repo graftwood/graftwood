@@ -70,6 +70,11 @@ printf 'accepted.txt\tkeep one\tinterface\naccepted.txt\tkeep two\tinterface\n' 
 "$script" 'Erin' --exceptions "$work/exceptions.tsv" > /dev/null || fail "both lines accepted should pass"
 printf 'other.txt\tkeep one\tinterface\n' > "$work/exceptions.tsv"
 if "$script" 'Erin' --exceptions "$work/exceptions.tsv" > /dev/null 2>&1; then fail "an exception names a file"; fi
+# A directory of exception files is read as one list.
+mkdir -p "$work/exc"
+printf 'accepted.txt\tkeep one\tinterface\n' > "$work/exc/a.tsv"
+printf 'accepted.txt\tkeep two\tinterface\n' > "$work/exc/b.tsv"
+"$script" 'Erin' --exceptions "$work/exc" > /dev/null || fail "a directory of exceptions should pass"
 git rm -q accepted.txt
 commit_as "Erin Example" "erin removes it"
 

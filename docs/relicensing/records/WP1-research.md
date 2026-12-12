@@ -19,5 +19,5 @@ notes**: they were never opened in the session that did this work, so there was 
 
 ## Result
 
-`authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions.tsv` reports no line under `docs/research/`. The
+`authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions` reports no line under `docs/research/`. The
 repository total falls to about 6,500 expressive lines.

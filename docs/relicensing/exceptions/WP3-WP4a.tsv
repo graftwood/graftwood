@@ -1,7 +1,7 @@
 # Lines written by the second contributor that remain after a replacement, accepted by the reviewer as
 # forced by an interface: the same text could not have been written differently by anyone implementing the
 # specification. PATH<TAB>EXACT LINE<TAB>REASON. Every line of that text in that file is accepted.
-# Used as: .github/scripts/authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions.tsv
+# Used as: .github/scripts/authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions
 crates/graftwood-proto/Cargo.toml	[package]	manifest line fixed by the specification and the workspace conventions
 crates/graftwood-proto/Cargo.toml	readme = "README.md"	manifest line fixed by the specification and the workspace conventions
 crates/graftwood-proto/Cargo.toml	keywords = ["vcs", "source-control", "monorepo", "protocol"]	manifest line fixed by the specification and the workspace conventions

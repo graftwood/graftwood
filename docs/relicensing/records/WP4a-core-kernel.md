@@ -76,7 +76,7 @@
 - `repo/derive.rs` (19%): the substantive algorithm was written independently.
 - The test files share imports and scaffolding only.
 
-The lines of the second contributor that remain identical (160, of 128 distinct texts here) are in [`../exceptions.tsv`](../exceptions.tsv)
+The lines of the second contributor that remain identical (160, of 128 distinct texts here) are in [`../exceptions/`](../exceptions/)
 with the reason for each.
 
 ## Limits of this record
@@ -87,5 +87,5 @@ protected expression is a legal question. In addition, the implementer could see
 
 ## Result
 
-`authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions.tsv` reports no line in the replaced files (the repository total falls
+`authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions` reports no line in the replaced files (the repository total falls
 from 6,525 to 5,891 expressive lines). The four contract commands pass for the whole workspace, and the example runs.
