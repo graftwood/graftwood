@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
 
+# A newer push to the same ref makes the older run obsolete.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -11,9 +12,9 @@ concurrency:
 permissions:
   contents: read
 
+# RUSTFLAGS is deliberately not set anywhere: lint levels come from
+# [workspace.lints] in the root Cargo.toml, so local and CI runs agree.
 env:
-  # Lint levels live in `[workspace.lints]` in the root Cargo.toml so local and
-  # CI runs agree; don't add a blanket RUSTFLAGS here.
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -23,71 +24,49 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # This job executes repository code (cargo build/test); don't persist
-          # the token in git config.
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Check formatting
         run: cargo fmt --all -- --check
-
       - name: Clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
-
       - name: Build
         run: cargo build --all-targets --all-features
-
       - name: Test
         run: cargo test --all-features
-
-      # Runs the server binary over a data directory, kills it with SIGKILL
-      # while a client is writing, restarts it, and checks that everything it
-      # acknowledged is still there, round after round. Where each kill lands
-      # varies with timing, so the test runs only when asked for.
+      # Starts the server binary on a data directory, SIGKILLs it while a client
+      # is writing, restarts it, and checks that every acknowledged write
+      # survived. Where the kill lands depends on timing, so the test file skips
+      # itself unless this variable is set.
       - name: Crash test
         run: GRAFTWOOD_LIVE_TESTS=1 cargo test -p graftwood-server --test durable live_
-
-      # `cargo build --all-targets` only *compiles* an example. `AGENTS.md`
-      # promises `cargo run -p graftwood-core --example basic` works, and a compiled
-      # example can still fail on its first line.
+      # An example that compiles can still fail on its first line, and AGENTS.md
+      # promises that this command works.
       - name: Run the bundled example
         run: cargo run -p graftwood-core --example basic
-
-      # A tiny fixture keeps this a smoke test of the harness and both
-      # backends, not a measurement; CI runners are too noisy for numbers.
+      # A tiny fixture: this smoke-tests the harness and both backends and
+      # measures nothing.
       - name: Run the benchmark harness
         run: cargo run -p graftwood-benchmarks -- --directories 2 --files-per-directory 10 --runs 1
-
-      # `crates/graftwood-proto` exists so a host can name the payload types
-      # without compiling the module. That promise is invisible in a diff,
-      # because a forbidden dependency arrives transitively through a feature
-      # someone enabled one crate away — so it is asserted rather than
-      # documented.
-      #
-      # The FORWARD form is required. `cargo tree -i <crate> -p graftwood-proto`
-      # discards the `-p` scope, prints the whole-workspace inverse tree, and
-      # exits 0 looking clean even when this crate is the one at fault.
       - name: Assert the contract crate stays transport-free
+        shell: bash
         run: |
           set -euo pipefail
-          forbidden="$(cargo tree -p graftwood-proto -e normal,build --prefix none \
-            | grep -Ei 'tokio|tonic|reqwest|ureq|hyper|rusqlite|git2' || true)"
-          if [ -n "$forbidden" ]; then
+          # Walk the dependency tree forward from the protocol crate. The inverse
+          # form (`cargo tree -i`) drops the package scope, lists the whole
+          # workspace, and exits 0 even when this crate is the one at fault.
+          forbidden='tokio|tonic|reqwest|ureq|hyper|rusqlite|git2'
+          offenders="$(cargo tree -p graftwood-proto -e normal,build --prefix none | grep -Ei "$forbidden" || true)"
+          if [[ -n "$offenders" ]]; then
             echo "graftwood-proto pulled in a dependency its manifest forbids:" >&2
-            echo "$forbidden" >&2
-            echo >&2
-            echo "The contract is what a host compiles against. It must stay free" >&2
-            echo "of transports, async runtimes, HTTP clients and native libraries." >&2
+            echo "$offenders" >&2
+            echo "The protocol crate must stay free of transports, async runtimes, HTTP clients, and native libraries." >&2
             exit 1
           fi
 
-  # The same tests with only the default features, so a crate that builds only because another
-  # one turned a feature on is found. A job of its own, so it runs beside `Rust` and not after it.
   test-default-features:
     name: Test default features
     runs-on: ubuntu-latest
@@ -95,15 +74,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
-
+      # Default features only: finds a crate that builds solely because another
+      # crate switched a feature on. Its own job, so it runs beside Rust.
       - run: cargo test
 
-  # Every source file needs 90% line coverage. The instrumented run executes the whole suite
-  # again, so it is a job of its own, beside `Rust`.
   coverage:
     name: Coverage
     runs-on: ubuntu-latest
@@ -111,20 +87,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
-
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
-
       - uses: Swatinem/rust-cache@v2
-
+      # The instrumented run executes the whole suite again, hence a job of its own.
       - name: Require 90% line coverage in every source file
         run: .github/scripts/check-file-coverage.sh 90 coverage.json
-
       - name: Upload coverage report
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
@@ -133,12 +105,6 @@ jobs:
           path: coverage.json
           if-no-files-found: ignore
 
-  # Measures Graftwood against git on a Linux runner, where a flush costs far less
-  # than on the laptop the committed numbers come from, and fails if a budget on
-  # *relative* cost is exceeded (`benchmarks/src/check`). The budgets compare two
-  # cells of the same run, take each cell's fastest run, and are loose, because a
-  # shared runner is noisy: it catches losing an optimization, not 10% of drift.
-  # The tables and the raw runs are kept with the run.
   benchmarks:
     name: Benchmarks (Linux)
     runs-on: ubuntu-latest
@@ -146,28 +112,30 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Build the harness
         run: cargo build --release -p graftwood-benchmarks
-
+      # --check enforces budgets on relative cost: two cells of one run are
+      # compared, each by its fastest run. The budgets are loose because shared
+      # runners are noisy; this catches a lost optimization, not 10% drift.
       - name: Measure, with spreads, and check the budgets
+        shell: bash
         run: |
           set -o pipefail
           mkdir -p bench-results
           ./target/release/graftwood-bench --runs 5 --spread --check --json bench-results/1k.json | tee bench-results/1k.md
           ./target/release/graftwood-bench --files-per-directory 1000 --runs 3 --spread --check --json bench-results/10k.json | tee bench-results/10k.md
-
       - name: Show the tables on the run's summary
         if: always()
         run: |
-          for file in bench-results/*.md; do
-            { echo "### ${file}"; cat "${file}"; echo; } >> "${GITHUB_STEP_SUMMARY}"
+          for table in bench-results/*.md; do
+            {
+              echo "### ${table}"
+              cat "$table"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
           done
-
       - name: Upload the raw runs
         if: always()
         uses: actions/upload-artifact@v7
@@ -185,27 +153,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      # pnpm's version comes from `packageManager` in apps/web/package.json.
+      # The pnpm version comes from packageManager in package.json.
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: apps/web/package.json
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
       - name: Lint
         run: pnpm lint
-
       - name: Typecheck
         run: pnpm typecheck
-
       - name: Build
         run: pnpm build
 
@@ -216,15 +178,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Build documentation
+        run: cargo doc --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --no-deps --all-features
 
   skill:
     name: Agent skill layout
@@ -233,10 +192,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - uses: dtolnay/rust-toolchain@stable
-
-      # What `npx skills add` and the `graftwood` crate both depend on. The tool
+      # `npx skills add` and the graftwood crate rely on this layout. The tool
       # itself is run by hand before a release (see CONTRIBUTING.md).
       - name: Check the skill layout
         run: .github/scripts/check-skill-layout.sh
@@ -248,28 +205,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      # `rust-version` is inherited from `[workspace.package]`, so every member
-      # reports the same value. Read it off the package the module ships as
-      # rather than off `packages[0]`, whose order cargo does not promise.
       - name: Read rust-version from Cargo.toml
         id: msrv
+        shell: bash
         run: |
           set -euo pipefail
-          msrv="$(cargo metadata --format-version 1 --no-deps \
-            | jq -r '.packages[] | select(.name == "graftwood") | .rust_version')"
-          if [[ -z "$msrv" || "$msrv" == "null" ]]; then
-            echo "workspace.package.rust-version is not set in Cargo.toml" >&2
+          # Select by package name: cargo does not promise an order for
+          # `packages`. Every member inherits [workspace.package] rust-version.
+          version="$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[] | select(.name == "graftwood") | .rust_version')"
+          if [[ -z "$version" || "$version" == "null" ]]; then
+            echo "the workspace rust-version is not set in Cargo.toml" >&2
             exit 1
           fi
-          echo "version=$msrv" >> "$GITHUB_OUTPUT"
-
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
-
       - uses: Swatinem/rust-cache@v2
-
       - name: Build with the declared MSRV
         run: cargo build --all-targets --all-features
 
@@ -280,7 +232,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
+      # Configuration lives in deny.toml.
       - name: Check advisories, licenses, bans, and sources
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

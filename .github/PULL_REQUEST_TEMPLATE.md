@@ -1,18 +1,18 @@
 ## Summary
 
-<!-- What changed and why? Keep it to a few sentences. -->
+<!-- What changed, and why? A few sentences. -->
 
 ## Related issue
 
-<!-- Closes #123, or "None". -->
+<!-- The issue this closes (for example "Closes #123"), or "None". -->
 
 ## API or behavior changes
 
-<!-- Note public API or behavior changes, and whether they are breaking. Write "None" if there are none. -->
+<!-- Any public API or behavior change, and whether it is breaking. Write "None" if there is none. -->
 
 ## Validation
 
-Commands actually run, with their outcome:
+<!-- Tick only the commands you actually ran, and note each outcome. -->
 
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo clippy --all-targets --all-features -- -D warnings`
@@ -21,14 +21,14 @@ Commands actually run, with their outcome:
 
 ## Tests
 
-<!-- What tests were added or updated? Note any deliberately untested edge case and why. -->
+<!-- What tests were added or updated? Name any edge case left untested on purpose, and why. -->
 
 ## Documentation
 
-<!-- Link updated docs, or explain why documentation was not needed. -->
+<!-- Which docs were updated, or why none needed to change. -->
 
 ## Checklist
 
-- [ ] The change is focused on one logical change
-- [ ] No new `#[allow(...)]`, `#[ignore]`, or relaxed lints
-- [ ] No secrets, tokens, or `.env` contents in the diff or the description
+- [ ] This is one focused, logical change.
+- [ ] It adds no new `#[allow(...)]`, `#[ignore]`, or relaxed lints.
+- [ ] No secrets, tokens, or `.env` contents appear in the diff or this description.

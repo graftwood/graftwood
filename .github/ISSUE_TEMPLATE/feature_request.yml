@@ -1,5 +1,5 @@
 name: Feature Request
-description: Propose a capability, API, or workflow.
+description: Suggest a new capability, API, or way of working.
 title: "Feature: "
 labels: ["enhancement"]
 body:
@@ -7,7 +7,7 @@ body:
     id: problem
     attributes:
       label: Problem
-      description: What problem or workflow should this address?
+      description: Which problem or part of your workflow would this improve?
     validations:
       required: true
   - type: textarea
@@ -20,7 +20,11 @@ body:
     id: alternatives
     attributes:
       label: Alternatives considered
+    validations:
+      required: false
   - type: textarea
     id: context
     attributes:
       label: Additional context
+    validations:
+      required: false
