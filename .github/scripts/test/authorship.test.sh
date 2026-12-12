@@ -70,8 +70,22 @@ printf 'accepted.txt\tkeep one\tinterface\naccepted.txt\tkeep two\tinterface\n' 
 "$script" 'Erin' --exceptions "$work/exceptions.tsv" > /dev/null || fail "both lines accepted should pass"
 printf 'other.txt\tkeep one\tinterface\n' > "$work/exceptions.tsv"
 if "$script" 'Erin' --exceptions "$work/exceptions.tsv" > /dev/null 2>&1; then fail "an exception names a file"; fi
+# A directory of exception files is read as one list.
+mkdir -p "$work/exc"
+printf 'accepted.txt\tkeep one\tinterface\n' > "$work/exc/a.tsv"
+printf 'accepted.txt\tkeep two\tinterface\n' > "$work/exc/b.tsv"
+"$script" 'Erin' --exceptions "$work/exc" > /dev/null || fail "a directory of exceptions should pass"
 git rm -q accepted.txt
 commit_as "Erin Example" "erin removes it"
+
+# TypeScript imports, directives, closing tags, and code fences are functional too.
+rm -rf "$work/exceptions.tsv" "$work/exc"
+printf '"use client";\nimport x from "y";\n} from "z";\n</div>\n```sh\n' > view.tsx
+git add -A
+commit_as "Frank Example" "frank writes functional lines"
+"$script" 'Frank' > /dev/null || fail "imports, directives, closing tags and fences are not expressive"
+git rm -q view.tsx
+commit_as "Frank Example" "frank removes it"
 
 # --ignore skips a path, and no match is a pass.
 "$script" 'Alice' --ignore '^crates/' --ignore '^one\.txt$' > /dev/null || fail "everything ignored should pass"

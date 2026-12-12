@@ -35,7 +35,7 @@
 3. **Residual identical lines.** Counting the lines that were still identical to the original showed about 25 that the
    specification did not dictate: one-line documentation captions, a few documentation examples, and test helpers. They were
    sent back by their text and reworded or restructured. The remaining identical lines (240 of the original contributor's
-   expressive lines, 199 distinct texts) are in [`../exceptions.tsv`](../exceptions.tsv), each with the reason it is forced.
+   expressive lines, 199 distinct texts) are in [`../exceptions/`](../exceptions/), each with the reason it is forced.
 
 ## Similarity
 
@@ -102,5 +102,5 @@ are the share of the replacement's 8-token sequences that also occur in the orig
 
 ## Result
 
-`authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions.tsv` reports no line in `crates/graftwood-proto`
+`authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions` reports no line in `crates/graftwood-proto`
 (the repository total fell from 9,035 to 8,238 expressive lines). The four contract commands pass for the whole workspace.

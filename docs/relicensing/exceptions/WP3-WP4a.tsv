@@ -1,7 +1,7 @@
 # Lines written by the second contributor that remain after a replacement, accepted by the reviewer as
 # forced by an interface: the same text could not have been written differently by anyone implementing the
 # specification. PATH<TAB>EXACT LINE<TAB>REASON. Every line of that text in that file is accepted.
-# Used as: .github/scripts/authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions.tsv
+# Used as: .github/scripts/authorship.sh 'Steven Enamakel' --exceptions docs/relicensing/exceptions
 crates/graftwood-proto/Cargo.toml	[package]	manifest line fixed by the specification and the workspace conventions
 crates/graftwood-proto/Cargo.toml	readme = "README.md"	manifest line fixed by the specification and the workspace conventions
 crates/graftwood-proto/Cargo.toml	keywords = ["vcs", "source-control", "monorepo", "protocol"]	manifest line fixed by the specification and the workspace conventions
@@ -201,3 +201,131 @@ crates/graftwood-proto/src/tree/types.rs	            id,	interface: a field, a s
 crates/graftwood-proto/src/version/mod.rs	///	documentation scaffolding: an empty doc line or a code fence, not prose
 crates/graftwood-proto/src/version/mod.rs	/// ```	documentation scaffolding: an empty doc line or a code fence, not prose
 crates/graftwood-proto/src/version/mod.rs	pub fn is_compatible(server: (u32, u32)) -> bool {	interface: a field, a signature, a constructor body, or a trait-method signature forced by the specification
+crates/graftwood-core/src/hash/mod.rs	///	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/hash/mod.rs	/// ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/hash/mod.rs	pub fn object_id(kind: ObjectKind, payload: &[u8]) -> ObjectId {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/hash/mod.rs	    let mut hasher = blake3::Hasher::new();	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/hash/mod.rs	    ObjectId::from_bytes(*hasher.finalize().as_bytes())	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/hash/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-core/src/clock/mod.rs	//!	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/clock/mod.rs	    fn now_millis(&self) -> u64;	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/clock/mod.rs	pub struct SystemClock;	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/clock/mod.rs	impl Clock for SystemClock {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/clock/mod.rs	    fn now_millis(&self) -> u64 {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/clock/mod.rs	            .duration_since(UNIX_EPOCH)	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/clock/mod.rs	pub struct FixedClock(pub u64);	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/clock/mod.rs	impl Clock for FixedClock {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/clock/mod.rs	        self.0	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	pub type Result<T> = std::result::Result<T, Error>;	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	pub enum Error {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    InvalidPath(#[from] PathError),	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    InvalidChange {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        path: String,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        rule: &'static str,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    NotFound(ObjectId),	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    NoSuchRef(String),	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    RefConflict {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        name: String,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        current: Option<ObjectId>,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    CorruptObject {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        expected: ObjectId,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        actual: ObjectId,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    Malformed {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        what: &'static str,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        reason: &'static str,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	impl Error {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	    pub fn code(&self) -> &'static str {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	        match self {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/error/mod.rs	            Self::InvalidPath(_) => "InvalidPath",	the wire code of an error variant, fixed by the specification
+crates/graftwood-core/src/error/mod.rs	            Self::InvalidChange { .. } => "InvalidChange",	the wire code of an error variant, fixed by the specification
+crates/graftwood-core/src/error/mod.rs	            Self::RefConflict { .. } => "RefConflict",	the wire code of an error variant, fixed by the specification
+crates/graftwood-core/src/error/mod.rs	            Self::CorruptObject { .. } => "CorruptObject",	the wire code of an error variant, fixed by the specification
+crates/graftwood-core/src/error/mod.rs	            Self::Malformed { .. } => "Malformed",	the wire code of an error variant, fixed by the specification
+crates/graftwood-core/src/error/test.rs	            Error::InvalidChange {	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-core/src/error/test.rs	            Error::CorruptObject {	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-core/src/error/test.rs	            Error::Malformed {	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-core/src/encoding/mod.rs	//!	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/encoding/tree.rs	pub(crate) fn kind_byte(kind: EntryKind) -> u8 {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	    match kind {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	        EntryKind::File => b'f',	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	        EntryKind::Executable => b'x',	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	        EntryKind::Symlink => b'l',	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	        EntryKind::Tree => b'd',	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	    match byte {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	        b'f' => Ok(EntryKind::File),	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	        b'x' => Ok(EntryKind::Executable),	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	        b'l' => Ok(EntryKind::Symlink),	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	        b'd' => Ok(EntryKind::Tree),	the kind letters of the tree encoding, fixed by the specification
+crates/graftwood-core/src/encoding/tree.rs	///	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/encoding/tree.rs	/// ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/encoding/tree.rs	pub fn encode_tree(entries: &[TreeEntry]) -> Vec<u8> {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	    for entry in entries {	loop header whose subject is fixed by the specification (the entries to encode, the changes to apply)
+crates/graftwood-core/src/encoding/tree.rs	        out.push(kind_byte(entry.kind));	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	        out.extend_from_slice(entry.name.as_bytes());	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	        out.push(0);	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	        out.extend_from_slice(entry.id.as_bytes());	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	    out	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	/// # Errors	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	        .iter()	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/tree.rs	    if name.contains('/') || RepoPath::new(name).is_err() {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	///	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/encoding/frame.rs	/// ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/encoding/frame.rs	pub struct FrameWriter {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    out: Vec<u8>,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	impl FrameWriter {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    pub fn new() -> Self {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	        Self::default()	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    pub fn push(&mut self, id: ObjectId, bytes: &[u8]) {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	        self.out.extend_from_slice(id.as_bytes());	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	        self.out	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	            .extend_from_slice(&(bytes.len() as u64).to_be_bytes());	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	        self.out.extend_from_slice(bytes);	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    pub fn len(&self) -> usize {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	        self.out.len()	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    pub fn is_empty(&self) -> bool {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	        self.out.is_empty()	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    pub fn finish(self) -> Vec<u8> {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	/// # Errors	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    let mut frames = Vec::new();	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/frame.rs	    Ok(frames)	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/encoding/test.rs	    ] {	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-core/src/encoding/test.rs	    assert_eq!(	single-statement test scaffolding (a macro opening or a one-line call), no expression
+crates/graftwood-core/src/repo/derive.rs	//!	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/repo/derive.rs	        Error::InvalidChange {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	            rule,	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	    ) -> Result<()> {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	                    Ok(())	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	        Ok(())	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	        if entries.is_empty() {	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	            return None;	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	pub(super) fn derive_root_tree(	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	    changes: &[Change],	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/repo/derive.rs	    for change in changes {	loop header whose subject is fixed by the specification (the entries to encode, the changes to apply)
+crates/graftwood-core/src/repo/derive.rs	        if let Change::Delete { path } = change {	loop header whose subject is fixed by the specification (the entries to encode, the changes to apply)
+crates/graftwood-core/src/repo/derive.rs	        if let Change::Upsert { path, kind, blob } = change {	loop header whose subject is fixed by the specification (the entries to encode, the changes to apply)
+crates/graftwood-core/src/lib.rs	//!	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/lib.rs	//! # Example	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/src/lib.rs	//! ```	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/src/lib.rs	//! let mut repo = Repository::new();	interface: a field, a signature, a constructor or trait-method body, or a variant forced by the specification
+crates/graftwood-core/examples/basic.rs	//!	documentation scaffolding: an empty doc line or a code fence, not prose
+crates/graftwood-core/examples/basic.rs	fn main() -> Result<()> {	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	    let mut repo = Repository::new();	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	        vec![],	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	        vec![	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	        "example",	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	    ))?;	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	        println!("{:?} {} {}", entry.kind, entry.id, entry.name);	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	        println!("expected failure: {error}");	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/examples/basic.rs	    Ok(())	line of the example program fixed by the specification (its steps and the output lines it prints)
+crates/graftwood-core/Cargo.toml	[package]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	readme = "../../README.md"	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	categories = ["development-tools"]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	version.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	edition.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	rust-version.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	license.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	repository.workspace = true	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	[features]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	thiserror = { workspace = true }	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	[lints]	manifest line fixed by the specification and the workspace conventions
+crates/graftwood-core/Cargo.toml	workspace = true	manifest line fixed by the specification and the workspace conventions

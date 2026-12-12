@@ -1,37 +1,33 @@
 [package]
 name = "graftwood-core"
+description = "The Graftwood engine: content-addressed objects, changesets, refs, history queries, and rebase, usable in-process"
+documentation = "https://docs.rs/graftwood"
+readme = "../../README.md"
+keywords = ["vcs", "source-control", "monorepo"]
+categories = ["development-tools"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "A server-centric, content-addressed source control engine for agent-scale monorepos."
-documentation = "https://docs.rs/graftwood"
-readme = "../../README.md"
-keywords = ["vcs", "source-control", "monorepo", "changeset"]
-categories = ["development-tools"]
-
-[dependencies]
-# The protocol: payload types and the protocol version. Re-exported wholesale
-# from `src/lib.rs` so a consumer takes one dependency rather than two, and so
-# `graftwood_core::ObjectId` and `graftwood_proto::ObjectId` are the same
-# type.
-graftwood-proto = { workspace = true }
-thiserror = { workspace = true }
-# Hashes canonical encodings into object ids.
-blake3 = { workspace = true }
 
 [features]
-default = []
-# Conformance suites for the storage ports (`graftwood_core::testing`), for the
-# tests of any `ObjectStore` or `MetadataStore` implementation. Off by default:
-# nothing in a build of the engine needs them.
+# Conformance suites for the storage ports, for the tests of any store
+# implementation.
 testing = []
 
-# The seeded concurrency runs use the simulation, which is behind `testing`.
 [[test]]
+# The seeded concurrency runs.
 name = "simulation"
 required-features = ["testing"]
+
+[dependencies]
+# The protocol; the engine re-exports it so both crates share one set of types.
+graftwood-proto = { workspace = true }
+# Derives the engine's error type.
+thiserror = { workspace = true }
+# Hashes objects into their ids.
+blake3 = { workspace = true }
 
 [lints]
 workspace = true

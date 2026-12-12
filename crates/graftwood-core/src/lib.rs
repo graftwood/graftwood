@@ -1,75 +1,70 @@
-//! The Graftwood engine: a server-centric, content-addressed source control
-//! system for monorepos whose clients are mostly always-online agents and jobs.
+//! The Graftwood engine: a content-addressed source-control core for
+//! monorepos whose clients are mostly always-online agents and jobs.
 //!
-//! The design is specified in `docs/specs/`: the architecture, the data model
-//! (objects, changesets, the log, refs, derived data), and the API. This crate
-//! is the engine those specs describe, as a plain library usable in-process
-//! with no transport. Today it holds:
+//! The engine runs in-process and needs no transport. A [`Repository`] keeps
+//! blobs, trees, and changesets by id, records history as an append-only log,
+//! and moves named refs with compare-and-swap.
 //!
-//! - [`object_id`] — BLAKE3 ids over canonical encodings.
-//! - [`encode_tree`], [`decode_tree`], [`encode_changeset`],
-//!   [`decode_changeset`] — the canonical
-//!   encodings, and [`FrameWriter`] / [`decode_frames`] for batched transfer.
-//! - [`ObjectStore`] and [`MetadataStore`] — the storage ports: blobs and
-//!   trees by id, and the changeset log with its compare-and-swap refs. The
-//!   in-memory implementations are [`MemoryObjectStore`] and
-//!   [`MemoryMetadataStore`]; the `testing` feature adds conformance suites
-//!   any implementation must pass.
-//! - [`Repository`] — over those ports (in memory by default, or through
-//!   [`Repository::open`] over durable stores): validation, root-tree
-//!   derivation by path copying,
-//!   generation numbers and first-parent skip lists, ancestry and merge
-//!   bases, first-parent history by range or by path, path-addressed snapshot
-//!   reads and diffs, the append-only log, and compare-and-swap refs.
-//!   It also replays changesets: [`Repository::plan_rebase`] and
-//!   [`Repository::rebase`] with file-level conflicts, [`Repository::revert`],
-//!   and [`land`], which moves a ref to include a changeset and rebases it
-//!   after every lost race.
-//! - [`Clock`] — the time port, with [`SystemClock`] and [`FixedClock`].
+//! # What is here
 //!
-//! # What is deliberately not here
+//! - [`object_id`], which names an object by hashing its kind and bytes.
+//! - The byte formats: [`encode_tree`] and [`decode_tree`], [`encode_changeset`]
+//!   and [`decode_changeset`], and frame streams ([`FrameWriter`],
+//!   [`decode_frames`]).
+//! - The storage ports [`ObjectStore`] and [`MetadataStore`], with the
+//!   in-memory [`MemoryObjectStore`] and [`MemoryMetadataStore`].
+//! - [`Repository`], which creates changesets, derives their trees, answers
+//!   history queries, and rebases and lands work.
+//! - The time port: [`Clock`], [`SystemClock`], and [`FixedClock`].
 //!
-//! Durable storage is in `graftwood-store`, which implements the two ports
-//! with a filesystem object store and a SQLite metadata store, so this crate
-//! carries no native code. There is no transport: `graftwood-server` puts this
-//! engine behind HTTP.
+//! # What is not here
 //!
-//! # Layout
+//! Durable storage lives in `graftwood-store`, which is why this crate holds
+//! no native code. Serving the engine over a network is the job of
+//! `graftwood-server`, so there is no transport here either.
 //!
-//! This is the engine half of a two-crate pair:
+//! # Relation to `graftwood-proto`
 //!
-//! - [`graftwood_proto`] — the protocol. Payload types and the protocol
-//!   version, with no transport and no behavior. A client that only makes calls
-//!   depends on that crate alone.
-//! - `graftwood-core` — this crate. The behavior and the crate-wide error type.
-//!
-//! Every public item is re-exported from here — including all of
-//! [`graftwood_proto`] — so `graftwood_core::ObjectId` is the *same type* as
-//! `graftwood_proto::ObjectId`.
+//! Every item of [`graftwood_proto`] is re-exported from this crate rather
+//! than mirrored, so `graftwood_core::ObjectId` and
+//! `graftwood_proto::ObjectId` are the same type.
 //!
 //! # Example
 //!
-//! ```
-//! use graftwood_core::{Change, CreateChangeset, EntryKind, Repository, RepoPath, UpdateRef};
+//! Add two files, change one of them in a second changeset, move `main`, and
+//! read the listing back:
 //!
+//! ```
+//! use graftwood_core::{
+//!     Change, CreateChangeset, EntryKind, RepoPath, Repository, UpdateRef,
+//! };
+//!
+//! # fn main() -> graftwood_core::Result<()> {
 //! let mut repo = Repository::new();
-//! let blob = repo.put_blob(b"hello\n")?;
-//! let path = RepoPath::new("docs/hello.txt")?;
-//! let first = repo.create_changeset(CreateChangeset::new(
-//!     vec![],
-//!     vec![Change::Upsert { path: path.clone(), kind: EntryKind::File, blob }],
-//!     "agent",
-//!     "add hello",
-//! ))?;
-//! let second = repo.create_changeset(CreateChangeset::new(
-//!     vec![first.id],
-//!     vec![Change::Delete { path }],
-//!     "agent",
-//!     "remove hello",
-//! ))?;
-//! repo.update_ref("main", UpdateRef::new(None, second.id))?;
-//! assert!(repo.tree(second.root_tree)?.is_empty());
-//! # Ok::<(), graftwood_core::Error>(())
+//! let write = |repo: &mut Repository, at: &str, text: &str| -> graftwood_core::Result<Change> {
+//!     Ok(Change::Upsert {
+//!         path: RepoPath::new(at)?,
+//!         kind: EntryKind::File,
+//!         blob: repo.put_blob(text.as_bytes())?,
+//!     })
+//! };
+//!
+//! let setup = vec![write(&mut repo, "a.txt", "alpha")?, write(&mut repo, "b.txt", "beta")?];
+//! let v1 = repo.create_changeset(CreateChangeset::new(vec![], setup, "ci", "seed"))?;
+//!
+//! let edit = vec![write(&mut repo, "b.txt", "beta, revised")?];
+//! let v2 = repo.create_changeset(CreateChangeset::new(vec![v1.id], edit, "ci", "revise b"))?;
+//!
+//! let head = repo.update_ref("main", UpdateRef::new(None, v2.id))?;
+//! assert_eq!(head.target, v2.id);
+//!
+//! let listing = repo.tree(v2.root_tree)?;
+//! let names: Vec<&str> = listing.iter().map(|e| e.name.as_str()).collect();
+//! assert_eq!(names, ["a.txt", "b.txt"]);
+//! assert_eq!(listing[0].id, repo.tree(v1.root_tree)?[0].id);
+//! assert_ne!(listing[1].id, repo.tree(v1.root_tree)?[1].id);
+//! # Ok(())
+//! # }
 //! ```
 
 mod blame;
@@ -91,18 +86,6 @@ pub use encoding::{
     FrameWriter, decode_changeset, decode_frames, decode_tree, encode_changeset, encode_tree,
 };
 pub use error::{Error, Result};
-pub use hash::object_id;
-pub use rebase::{RebasePlan, land};
-pub use repo::{MAX_CHAIN, MAX_CHANGES, MAX_FETCH_BYTES, MAX_FETCH_OBJECTS, MAX_TEXT, Repository};
-pub use store::{
-    LogRecord, MemoryMetadataStore, MemoryObjectStore, MetadataStore, NewObject, ObjectStore,
-    Replayed, check_batch,
-};
-
-// The protocol, re-exported by module rather than by item so every path
-// through this crate resolves to the same definitions the protocol crate
-// publishes. A client may depend on `graftwood-proto` directly and get exactly
-// these types; nothing here redefines them.
 pub use graftwood_proto;
 pub use graftwood_proto::{
     BlameResponse, BlameRun, ChainCreated, ChainItem, Change, ChangesRequest, ChangesResponse,
@@ -114,4 +97,11 @@ pub use graftwood_proto::{
     RefPage, RefValue, RepoPath, Rescan, RevertRequest, ServerInfo, StatEntry, StatRequest,
     StoredObjects, Token, TreeEntry, TreePage, UpdateRef, WatchRequest, WatchResponse, WhoAmI,
     daemon, is_compatible, server, version,
+};
+pub use hash::object_id;
+pub use rebase::{RebasePlan, land};
+pub use repo::{MAX_CHAIN, MAX_CHANGES, MAX_FETCH_BYTES, MAX_FETCH_OBJECTS, MAX_TEXT, Repository};
+pub use store::{
+    LogRecord, MemoryMetadataStore, MemoryObjectStore, MetadataStore, NewObject, ObjectStore,
+    Replayed, check_batch,
 };

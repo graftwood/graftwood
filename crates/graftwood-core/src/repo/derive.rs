@@ -1,204 +1,218 @@
-//! Root-tree derivation by path copying.
+//! Computing a new root tree from a base tree and a list of changes.
 //!
-//! A changeset's root tree is its first parent's root tree with the changes
-//! applied. Only the trees on the path from each changed file to the root are
-//! loaded and rewritten; every other subtree stays an unloaded
-//! `(kind, id)` entry and keeps its id, so deriving costs the number of
-//! changes times their depth, never the size of the repository
-//! (`docs/specs/graftwood-data-model.md#root-trees`).
-//!
-//! Derivation only reads. The trees it makes are returned as a batch for the
-//! caller to store, so nothing is written until the whole root tree is known.
-//!
-//! Deletes are applied before upserts. Changes arrive sorted by path, and
-//! applying every delete first lets one changeset replace a file with a
-//! directory, or a directory with a file, in either order.
+//! The changed paths are applied to an in-memory sketch of the directories
+//! they pass through. A directory is only read from the object store when a
+//! change goes through it, so the work follows the number and depth of the
+//! changes and not the size of the repository.
 
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
 use graftwood_proto::{Change, EntryKind, ObjectId, ObjectKind, TreeEntry};
 
 use crate::store::ObjectStore;
 use crate::{Error, Result, decode_tree, encode_tree, object_id};
 
-/// One directory while it is being rewritten.
-#[derive(Debug, Default)]
-struct Node {
-    entries: BTreeMap<String, Slot>,
-}
-
-/// A directory entry: untouched (only its kind and id are known), or a loaded
-/// subdirectory that changes pass through.
-#[derive(Debug)]
-enum Slot {
-    Entry(EntryKind, ObjectId),
-    Dir(Node),
-}
-
-/// A root tree and every tree that had to be made to build it.
+/// A new root tree, and every tree that had to be made to build it.
 #[derive(Debug)]
 pub(super) struct Derived {
-    /// The root tree's id.
+    /// The id of the new root tree.
     pub(super) root: ObjectId,
-    /// The new trees, bottom up, each with its id and canonical payload.
+    /// Each new tree as `(id, payload)`, children before their parent and
+    /// siblings by ascending name, so the root comes last.
     pub(super) trees: Vec<(ObjectId, Vec<u8>)>,
 }
 
-/// Applies `changes` to the tree `base` (`None` is the empty tree) and
-/// returns the new root tree and the trees to store for it.
+/// One name inside a directory being edited.
+enum Slot {
+    /// An entry exactly as stored. When its kind is `Tree` it is a directory
+    /// that has not been read.
+    Stored(EntryKind, ObjectId),
+    /// A directory that was read, or created, and may have been edited.
+    Open(Dir),
+}
+
+/// A directory being edited, keyed by entry name.
+#[derive(Default)]
+struct Dir {
+    slots: BTreeMap<String, Slot>,
+}
+
+/// Why a change cannot be applied, and where.
+struct Refusal<'a> {
+    path: &'a str,
+}
+
+impl Refusal<'_> {
+    fn because(&self, rule: &'static str) -> Error {
+        Error::InvalidChange {
+            path: self.path.to_owned(),
+            rule,
+        }
+    }
+}
+
+impl Dir {
+    fn read(objects: &dyn ObjectStore, id: ObjectId) -> Result<Self> {
+        let slots = decode_tree(&objects.get(id)?)?
+            .into_iter()
+            .map(|entry| (entry.name, Slot::Stored(entry.kind, entry.id)))
+            .collect();
+        Ok(Self { slots })
+    }
+
+    /// Makes sure `name`, if it is a stored directory, has been read.
+    fn open(&mut self, objects: &dyn ObjectStore, name: &str) -> Result<()> {
+        if let Some(&Slot::Stored(EntryKind::Tree, id)) = self.slots.get(name) {
+            self.slots
+                .insert(name.to_owned(), Slot::Open(Dir::read(objects, id)?));
+        }
+        Ok(())
+    }
+
+    fn remove(
+        &mut self,
+        objects: &dyn ObjectStore,
+        names: &[&str],
+        refusal: &Refusal<'_>,
+    ) -> Result<()> {
+        let Some((&name, below)) = names.split_first() else {
+            return Err(refusal.because("empty path"));
+        };
+        if below.is_empty() {
+            return match self.slots.get(name) {
+                None => Err(refusal.because("deletes a missing file")),
+                Some(Slot::Open(_) | Slot::Stored(EntryKind::Tree, _)) => {
+                    Err(refusal.because("deletes a directory"))
+                }
+                Some(Slot::Stored(..)) => {
+                    self.slots.remove(name);
+                    Ok(())
+                }
+            };
+        }
+        self.open(objects, name)?;
+        let Some(Slot::Open(child)) = self.slots.get_mut(name) else {
+            return Err(refusal.because("deletes a missing file"));
+        };
+        child.remove(objects, below, refusal)?;
+        if child.slots.is_empty() {
+            self.slots.remove(name);
+        }
+        Ok(())
+    }
+
+    fn put(
+        &mut self,
+        objects: &dyn ObjectStore,
+        names: &[&str],
+        file: (EntryKind, ObjectId),
+        refusal: &Refusal<'_>,
+    ) -> Result<()> {
+        let Some((&name, below)) = names.split_first() else {
+            return Err(refusal.because("empty path"));
+        };
+        if below.is_empty() {
+            return match self.slots.get(name) {
+                Some(Slot::Open(_) | Slot::Stored(EntryKind::Tree, _)) => {
+                    Err(refusal.because("path is a directory"))
+                }
+                Some(&Slot::Stored(kind, blob)) if (kind, blob) == file => {
+                    Err(refusal.because("upsert does not change the file"))
+                }
+                _ => {
+                    self.slots
+                        .insert(name.to_owned(), Slot::Stored(file.0, file.1));
+                    Ok(())
+                }
+            };
+        }
+        match self.slots.get(name) {
+            None => {
+                self.slots
+                    .insert(name.to_owned(), Slot::Open(Dir::default()));
+            }
+            Some(Slot::Stored(EntryKind::Tree, _) | Slot::Open(_)) => self.open(objects, name)?,
+            Some(Slot::Stored(..)) => return Err(refusal.because("a parent is a file")),
+        }
+        match self.slots.get_mut(name) {
+            Some(Slot::Open(child)) => child.put(objects, below, file, refusal),
+            _ => Err(refusal.because("a parent is a file")),
+        }
+    }
+
+    /// Records every non-empty directory under (and including) this one in
+    /// `out`, children first, and returns this directory's id, or `None`
+    /// when it ends up empty.
+    fn seal(&self, out: &mut Vec<(ObjectId, Vec<u8>)>) -> Option<ObjectId> {
+        let mut entries = Vec::with_capacity(self.slots.len());
+        for (name, slot) in &self.slots {
+            match slot {
+                Slot::Stored(kind, id) => entries.push(TreeEntry::new(name, *kind, *id)),
+                Slot::Open(child) => {
+                    if let Some(id) = child.seal(out) {
+                        entries.push(TreeEntry::new(name, EntryKind::Tree, id));
+                    }
+                }
+            }
+        }
+        if entries.is_empty() {
+            return None;
+        }
+        let payload = encode_tree(&entries);
+        let id = object_id(ObjectKind::Tree, &payload);
+        out.push((id, payload));
+        Some(id)
+    }
+}
+
+/// Applies `changes` to the tree `base` (or the empty tree) and returns the
+/// resulting root and the trees that must be stored for it.
+///
+/// Deletes are applied before upserts, so a file can give way to a directory
+/// of the same name, or the reverse, within one set of changes. Nothing is
+/// written to `objects`.
 pub(super) fn derive_root_tree(
     objects: &dyn ObjectStore,
     base: Option<ObjectId>,
     changes: &[Change],
 ) -> Result<Derived> {
     let mut root = match base {
-        Some(id) => load(objects, id)?,
-        None => Node::default(),
+        Some(id) => Dir::read(objects, id)?,
+        None => Dir::default(),
     };
     for change in changes {
         if let Change::Delete { path } = change {
-            let components: Vec<_> = path.components().collect();
-            delete(objects, &mut root, &components, path.as_str())?;
+            let names: Vec<&str> = path.components().collect();
+            root.remove(
+                objects,
+                &names,
+                &Refusal {
+                    path: path.as_str(),
+                },
+            )?;
         }
     }
     for change in changes {
         if let Change::Upsert { path, kind, blob } = change {
-            let components: Vec<_> = path.components().collect();
-            upsert(
+            let names: Vec<&str> = path.components().collect();
+            root.put(
                 objects,
-                &mut root,
-                &components,
+                &names,
                 (*kind, *blob),
-                path.as_str(),
+                &Refusal {
+                    path: path.as_str(),
+                },
             )?;
         }
     }
     let mut trees = Vec::new();
-    let root = write(root, &mut trees).unwrap_or_else(|| tree(&mut trees, Vec::new()));
-    Ok(Derived { root, trees })
+    let id = root.seal(&mut trees).unwrap_or_else(|| {
+        let empty = object_id(ObjectKind::Tree, &[]);
+        trees.push((empty, Vec::new()));
+        empty
+    });
+    Ok(Derived { root: id, trees })
 }
 
-/// Records a tree's payload for storage and returns its id.
-fn tree(trees: &mut Vec<(ObjectId, Vec<u8>)>, payload: Vec<u8>) -> ObjectId {
-    let id = object_id(ObjectKind::Tree, &payload);
-    trees.push((id, payload));
-    id
-}
-
-fn load(objects: &dyn ObjectStore, id: ObjectId) -> Result<Node> {
-    let entries = decode_tree(&objects.get(id)?)?
-        .into_iter()
-        .map(|entry| (entry.name, Slot::Entry(entry.kind, entry.id)))
-        .collect();
-    Ok(Node { entries })
-}
-
-fn invalid(path: &str, rule: &'static str) -> Error {
-    Error::InvalidChange {
-        path: path.to_owned(),
-        rule,
-    }
-}
-
-/// Returns the loaded subdirectory `name` of `node`, loading it if it is still
-/// an untouched tree entry, or `None` if `name` is absent or not a directory.
-fn subdir<'a>(
-    objects: &dyn ObjectStore,
-    node: &'a mut Node,
-    name: &str,
-) -> Result<Option<&'a mut Node>> {
-    let Some(slot) = node.entries.get_mut(name) else {
-        return Ok(None);
-    };
-    if let Slot::Entry(EntryKind::Tree, id) = *slot {
-        *slot = Slot::Dir(load(objects, id)?);
-    }
-    Ok(match slot {
-        Slot::Dir(child) => Some(child),
-        Slot::Entry(..) => None,
-    })
-}
-
-fn delete(
-    objects: &dyn ObjectStore,
-    node: &mut Node,
-    components: &[&str],
-    path: &str,
-) -> Result<()> {
-    let (name, rest) = components
-        .split_first()
-        .ok_or_else(|| invalid(path, "empty path"))?;
-    if rest.is_empty() {
-        return match node.entries.get(*name) {
-            Some(Slot::Entry(kind, _)) if *kind != EntryKind::Tree => {
-                node.entries.remove(*name);
-                Ok(())
-            }
-            Some(_) => Err(invalid(path, "deletes a directory")),
-            None => Err(invalid(path, "deletes a missing file")),
-        };
-    }
-    let child =
-        subdir(objects, node, name)?.ok_or_else(|| invalid(path, "deletes a missing file"))?;
-    delete(objects, child, rest, path)?;
-    if child.entries.is_empty() {
-        node.entries.remove(*name);
-    }
-    Ok(())
-}
-
-fn upsert(
-    objects: &dyn ObjectStore,
-    node: &mut Node,
-    components: &[&str],
-    target: (EntryKind, ObjectId),
-    path: &str,
-) -> Result<()> {
-    let (name, rest) = components
-        .split_first()
-        .ok_or_else(|| invalid(path, "empty path"))?;
-    if rest.is_empty() {
-        return match node.entries.entry((*name).to_owned()) {
-            Entry::Vacant(vacant) => {
-                vacant.insert(Slot::Entry(target.0, target.1));
-                Ok(())
-            }
-            Entry::Occupied(mut occupied) => match occupied.get() {
-                Slot::Entry(kind, id) if (*kind, *id) == target => {
-                    Err(invalid(path, "upsert does not change the file"))
-                }
-                Slot::Entry(kind, _) if *kind != EntryKind::Tree => {
-                    occupied.insert(Slot::Entry(target.0, target.1));
-                    Ok(())
-                }
-                _ => Err(invalid(path, "path is a directory")),
-            },
-        };
-    }
-    if !node.entries.contains_key(*name) {
-        node.entries
-            .insert((*name).to_owned(), Slot::Dir(Node::default()));
-    }
-    let child = subdir(objects, node, name)?.ok_or_else(|| invalid(path, "a parent is a file"))?;
-    upsert(objects, child, rest, target, path)
-}
-
-/// Collects every loaded directory under `node` into `trees`, bottom up, and
-/// returns the tree id, or `None` if the directory ended up empty.
-fn write(node: Node, trees: &mut Vec<(ObjectId, Vec<u8>)>) -> Option<ObjectId> {
-    let entries: Vec<_> = node
-        .entries
-        .into_iter()
-        .filter_map(|(name, slot)| match slot {
-            Slot::Entry(kind, id) => Some(TreeEntry::new(name, kind, id)),
-            Slot::Dir(child) => {
-                write(child, trees).map(|id| TreeEntry::new(name, EntryKind::Tree, id))
-            }
-        })
-        .collect();
-    if entries.is_empty() {
-        return None;
-    }
-    Some(tree(trees, encode_tree(&entries)))
-}
+#[cfg(test)]
+mod test;
