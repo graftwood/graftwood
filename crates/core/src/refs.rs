@@ -9,10 +9,23 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::changeset::ChangesetId;
 use crate::path::{PathError, RepoPath};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RefName(String);
+
+/// One entry in a repository's ref-update log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefUpdate {
+    /// Position in the log, starting at 1 and increasing by 1 per update.
+    pub seq: u64,
+    pub name: RefName,
+    /// The value before the update, or `None` if the ref was created.
+    pub old: Option<ChangesetId>,
+    /// The value after the update, or `None` if the ref was deleted.
+    pub new: Option<ChangesetId>,
+}
 
 impl RefName {
     pub fn new(name: &str) -> Result<Self, PathError> {

@@ -23,19 +23,12 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
-use graftwood_core::{
-    BlobId, Change, ChangesetId, FileMode, Name, RepoId, RepoPath, Tree, TreeEntry, TreeId,
-};
+use graftwood_core::{Change, ChangesetId, Name, RepoId, RepoPath, Tree, TreeEntry, TreeId};
 use graftwood_store::{BlobStore, DerivedStore, MetaStore};
 
 use crate::{Server, ServerError};
 
-/// A file in a tree: what a client needs to check it out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FileEntry {
-    pub blob: BlobId,
-    pub mode: FileMode,
-}
+pub use graftwood_proto::FileEntry;
 
 /// Why a set of changes cannot be applied to a tree.
 #[derive(Clone, Debug, PartialEq, Eq)]

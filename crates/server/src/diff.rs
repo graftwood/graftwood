@@ -20,44 +20,7 @@ use graftwood_store::{BlobStore, MetaStore};
 use crate::tree_ops::FileEntry;
 use crate::{Server, ServerError};
 
-/// One file that differs between two trees.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DiffEntry {
-    Added {
-        path: RepoPath,
-        new: FileEntry,
-    },
-    Removed {
-        path: RepoPath,
-        old: FileEntry,
-    },
-    /// The content or the mode changed.
-    Modified {
-        path: RepoPath,
-        old: FileEntry,
-        new: FileEntry,
-    },
-}
-
-impl DiffEntry {
-    pub fn path(&self) -> &RepoPath {
-        match self {
-            Self::Added { path, .. } | Self::Removed { path, .. } | Self::Modified { path, .. } => {
-                path
-            }
-        }
-    }
-}
-
-/// A changeset's differences from the best common ancestor it shares with
-/// another changeset.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MergeBaseDiff {
-    /// The common ancestor compared against, or `None` if the histories are
-    /// unrelated and the comparison is against an empty tree.
-    pub base: Option<ChangesetId>,
-    pub entries: Vec<DiffEntry>,
-}
+pub use graftwood_proto::{DiffEntry, MergeBaseDiff};
 
 fn path_of(text: &str) -> RepoPath {
     RepoPath::new(text).expect("paths built from valid names are valid")

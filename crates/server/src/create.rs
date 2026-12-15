@@ -17,35 +17,12 @@
 //! client supplies, so creating the same request twice is a no-op that returns
 //! the same ID (task 3.3).
 
-use graftwood_core::{Change, Changeset, ChangesetId, RepoId};
+use graftwood_core::{Change, Changeset, RepoId};
 use graftwood_store::{BlobStore, ChangesetLog, MetaStore};
 
 use crate::{Server, ServerError};
 
-/// What a client sends to create a changeset.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NewChangeset {
-    /// The first parent is the diff base. Further parents are merge parents.
-    pub parents: Vec<ChangesetId>,
-    /// The paths this changeset touches, relative to the first parent.
-    pub changes: Vec<Change>,
-    pub author: String,
-    pub message: String,
-    /// Seconds since the Unix epoch, chosen by the client. It is part of the
-    /// changeset's identity, so a client that retries a request must send the
-    /// same value.
-    pub timestamp_secs: i64,
-}
-
-/// The result of creating a changeset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CreatedChangeset {
-    pub id: ChangesetId,
-    /// Position in the repository's changeset log.
-    pub seq: u64,
-    /// False if an identical changeset already existed.
-    pub is_new: bool,
-}
+pub use graftwood_proto::{CreatedChangeset, NewChangeset};
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     fn check_new_changeset_limits(&self, new: &NewChangeset) -> Result<(), ServerError> {
@@ -153,6 +130,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
 
 #[cfg(test)]
 mod tests {
+    use graftwood_core::ChangesetId;
     use graftwood_core::{BlobId, ChangesetError, FileMode};
     use graftwood_store::{AncestryIndex, ChangesetLog};
 

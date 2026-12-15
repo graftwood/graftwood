@@ -16,59 +16,12 @@
 
 use std::collections::{BinaryHeap, HashSet};
 
-use graftwood_core::{Changeset, ChangesetId, RepoId};
+use graftwood_core::{ChangesetId, RepoId};
 use graftwood_store::{BlobStore, MetaStore};
 
 use crate::{Server, ServerError};
 
-/// Which ancestors to list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HistoryMode {
-    /// Follow only first parents.
-    FirstParent,
-    /// Every ancestor, newest first.
-    All,
-}
-
-/// Where to resume a listing. Opaque to callers, who get one from a page and
-/// hand it back unchanged. It can be turned into bytes for storage or the
-/// wire.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HistoryCursor {
-    frontier: Vec<ChangesetId>,
-}
-
-impl HistoryCursor {
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.frontier
-            .iter()
-            .flat_map(|id| id.as_bytes().iter().copied())
-            .collect()
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ServerError> {
-        let (chunks, rest) = bytes.as_chunks::<32>();
-        if !rest.is_empty() || chunks.is_empty() {
-            return Err(ServerError::BadCursor);
-        }
-        Ok(Self {
-            frontier: chunks.iter().map(|c| ChangesetId::from_bytes(*c)).collect(),
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HistoryEntry {
-    pub id: ChangesetId,
-    pub changeset: Changeset,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HistoryPage {
-    pub entries: Vec<HistoryEntry>,
-    /// Where to continue, or `None` when the listing is complete.
-    pub next: Option<HistoryCursor>,
-}
+pub use graftwood_proto::{HistoryCursor, HistoryEntry, HistoryMode, HistoryPage};
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// A page of history reachable from `start`, or from `cursor` when
@@ -84,7 +37,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
     ) -> Result<HistoryPage, ServerError> {
         let limit = limit.clamp(1, self.limits().max_history_page.max(1));
         let frontier = match cursor {
-            Some(cursor) => cursor.frontier.clone(),
+            Some(cursor) => cursor.frontier().to_vec(),
             None => vec![*start],
         };
         match mode {
@@ -120,9 +73,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
                 Some(parent) if entries.len() == limit => {
                     return Ok(HistoryPage {
                         entries,
-                        next: Some(HistoryCursor {
-                            frontier: vec![parent],
-                        }),
+                        next: Some(HistoryCursor::new(vec![parent])),
                     });
                 }
                 Some(parent) => cursor = parent,
@@ -161,9 +112,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         } else {
             let mut remaining: Vec<ChangesetId> = heap.into_iter().map(|(_, id)| id).collect();
             remaining.sort();
-            Some(HistoryCursor {
-                frontier: remaining,
-            })
+            Some(HistoryCursor::new(remaining))
         };
         Ok(HistoryPage { entries, next })
     }
@@ -350,31 +299,27 @@ mod tests {
     fn invalid_cursors_are_rejected() {
         assert!(matches!(
             HistoryCursor::from_bytes(&[]),
-            Err(ServerError::BadCursor)
+            Err(graftwood_proto::BadCursor)
         ));
         assert!(matches!(
             HistoryCursor::from_bytes(&[1; 31]),
-            Err(ServerError::BadCursor)
+            Err(graftwood_proto::BadCursor)
         ));
         assert!(matches!(
             HistoryCursor::from_bytes(&[1; 33]),
-            Err(ServerError::BadCursor)
+            Err(graftwood_proto::BadCursor)
         ));
 
         let server = InMemoryServer::in_memory();
         let c = chain(&server, 3);
         // A first-parent walk has exactly one place to resume.
-        let two = HistoryCursor {
-            frontier: vec![c[0], c[1]],
-        };
+        let two = HistoryCursor::new(vec![c[0], c[1]]);
         assert!(matches!(
             server.history(&repo(), &c[2], HistoryMode::FirstParent, Some(&two), 5),
             Err(ServerError::BadCursor)
         ));
         // A cursor naming nothing that exists.
-        let ghost = HistoryCursor {
-            frontier: vec![ChangesetId::from_bytes([6; 32])],
-        };
+        let ghost = HistoryCursor::new(vec![ChangesetId::from_bytes([6; 32])]);
         assert!(matches!(
             server.history(&repo(), &c[2], HistoryMode::All, Some(&ghost), 5),
             Err(ServerError::MissingChangeset(_))

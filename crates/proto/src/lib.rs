@@ -6,6 +6,10 @@
 //! check what it gets against the ID it asked for. A missing object is
 //! `Ok(None)`: an expected answer, not a failure.
 
+pub mod types;
+
+pub use types::*;
+
 use graftwood_core::{Blob, BlobId, Changeset, ChangesetId, RepoId, Tree, TreeId};
 
 /// Fetching immutable objects.

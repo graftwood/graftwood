@@ -1,16 +1,9 @@
 //! The changeset log and the ancestry index built from it.
 
+pub use graftwood_core::LogEntry;
 use graftwood_core::{Changeset, ChangesetId, RepoId};
 
 use crate::error::StoreError;
-
-/// Where a changeset sits in a repository's log.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LogEntry {
-    /// Position in the log, starting at 1 and increasing by 1 per changeset.
-    pub seq: u64,
-    pub id: ChangesetId,
-}
 
 /// The result of appending a changeset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
