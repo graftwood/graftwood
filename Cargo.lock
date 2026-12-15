@@ -354,6 +354,11 @@ dependencies = [
 [[package]]
 name = "graftwood-server"
 version = "0.1.0"
+dependencies = [
+ "graftwood-core",
+ "graftwood-store",
+ "tempfile",
+]
 
 [[package]]
 name = "graftwood-store"
