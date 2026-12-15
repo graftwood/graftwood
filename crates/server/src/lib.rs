@@ -28,6 +28,7 @@ pub mod refs;
 pub mod revert;
 pub mod service;
 pub mod signal;
+pub mod skiplist;
 pub mod tree_ops;
 pub mod unlanded;
 
