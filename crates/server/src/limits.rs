@@ -36,6 +36,9 @@ pub struct Limits {
     /// Most changesets one path-history call examines. A call that reaches it
     /// returns what it found with a cursor to continue from.
     pub max_path_scan: usize,
+    /// Most tree entries one path search visits. A call that reaches it
+    /// returns what it found with a cursor to continue from.
+    pub max_search_scan: usize,
 }
 
 impl Default for Limits {
@@ -53,6 +56,7 @@ impl Default for Limits {
             max_unlanded_scan: 10_000,
             max_derive_steps: 100_000,
             max_path_scan: 100_000,
+            max_search_scan: 200_000,
         }
     }
 }

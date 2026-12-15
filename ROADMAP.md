@@ -98,7 +98,7 @@ Depends: Phase 3 (3.4 and 3.8).
 - [x] 4.5 Path history
 - [x] 4.6 File blame
 - [x] 4.7 Copy and rename detection
-- [ ] 4.8 Path-based file search
+- [x] 4.8 Path-based file search
 
 ## Phase 5: Client and working copy (`cli`)
 Goal: a usable client that never needs a full local copy.
