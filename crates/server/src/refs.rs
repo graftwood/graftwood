@@ -17,31 +17,12 @@ use graftwood_store::{BlobStore, CasOutcome, MetaStore, RefStore, RefUpdate};
 
 use crate::{Server, ServerError};
 
+pub use graftwood_proto::{MoveMode, RefMove};
+
 /// Whether `name` may be a ref: `main`, or `release/` followed by a name.
 pub fn is_allowed_ref_name(name: &RefName) -> bool {
     let name = name.as_str();
     name == "main" || name.starts_with("release/")
-}
-
-/// How strictly a move is checked against the ref's current value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MoveMode {
-    /// The new changeset must descend from the current value.
-    FastForwardOnly,
-    /// Any existing changeset is accepted, even one that drops history.
-    Force,
-}
-
-/// What happened to a ref move.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RefMove {
-    /// The ref was changed. `seq` is its position in the ref-update log.
-    Moved { seq: u64 },
-    /// The ref already had the requested value. This includes a retry of a
-    /// move that had already happened, so retrying is always safe.
-    Unchanged,
-    /// The ref did not have the expected value. `current` is what it has.
-    Mismatch { current: Option<ChangesetId> },
 }
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {

@@ -130,3 +130,9 @@ impl From<StoreError> for ServerError {
         Self::Store(err)
     }
 }
+
+impl From<graftwood_proto::BadCursor> for ServerError {
+    fn from(_: graftwood_proto::BadCursor) -> Self {
+        Self::BadCursor
+    }
+}

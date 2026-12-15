@@ -1,5 +1,6 @@
 //! Refs: the few named pointers (main, release branches) into the log.
 
+pub use graftwood_core::RefUpdate;
 use graftwood_core::{ChangesetId, RefName, RepoId};
 
 use crate::error::StoreError;
@@ -14,18 +15,6 @@ pub enum CasOutcome {
     Unchanged,
     /// The ref did not have the expected value. `current` is what it has.
     Mismatch { current: Option<ChangesetId> },
-}
-
-/// One entry in a repository's ref-update log.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RefUpdate {
-    /// Position in the log, starting at 1 and increasing by 1 per update.
-    pub seq: u64,
-    pub name: RefName,
-    /// The value before the update, or `None` if the ref was created.
-    pub old: Option<ChangesetId>,
-    /// The value after the update, or `None` if the ref was deleted.
-    pub new: Option<ChangesetId>,
 }
 
 /// Named pointers to changesets, with an append-only log of every change.

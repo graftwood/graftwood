@@ -23,63 +23,9 @@ use std::collections::BTreeSet;
 use graftwood_core::{RepoId, RepoPath, Tree, TreeEntry, TreeId};
 use graftwood_store::{BlobStore, MetaStore, TreeStore};
 
-use crate::tree_ops::FileEntry;
 use crate::{Server, ServerError};
 
-/// What one side has at a conflicting path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MergeEntry {
-    File(FileEntry),
-    Dir(TreeId),
-}
-
-impl From<TreeEntry> for MergeEntry {
-    fn from(entry: TreeEntry) -> Self {
-        match entry {
-            TreeEntry::File { blob, mode } => Self::File(FileEntry { blob, mode }),
-            TreeEntry::Dir(tree) => Self::Dir(tree),
-        }
-    }
-}
-
-/// How the sides of a conflict disagree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConflictKind {
-    /// Both sides changed the entry, differently.
-    ModifyModify,
-    /// One side deleted it and the other changed it.
-    DeleteModify,
-    /// Both sides created it, differently.
-    AddAdd,
-    /// The sides disagree about whether it is a file or a directory.
-    FileDirectory,
-}
-
-/// A path where the two sides cannot be reconciled.
-///
-/// The path is as deep as the disagreement goes. If one side deleted a
-/// directory that the other changed, the conflict is at the directory.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Conflict {
-    pub path: RepoPath,
-    pub base: Option<MergeEntry>,
-    pub ours: Option<MergeEntry>,
-    pub theirs: Option<MergeEntry>,
-}
-
-impl Conflict {
-    pub fn kind(&self) -> ConflictKind {
-        let is_dir = |e: &Option<MergeEntry>| matches!(e, Some(MergeEntry::Dir(_)));
-        match (&self.ours, &self.theirs) {
-            (Some(_), Some(_)) if is_dir(&self.ours) != is_dir(&self.theirs) => {
-                ConflictKind::FileDirectory
-            }
-            (Some(_), Some(_)) if self.base.is_none() => ConflictKind::AddAdd,
-            (Some(_), Some(_)) => ConflictKind::ModifyModify,
-            _ => ConflictKind::DeleteModify,
-        }
-    }
-}
+pub use graftwood_proto::{Conflict, ConflictKind, MergeEntry};
 
 /// The result of merging two trees.
 #[derive(Clone, Debug, PartialEq, Eq)]

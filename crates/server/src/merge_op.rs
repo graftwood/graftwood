@@ -10,37 +10,13 @@
 //! changeset (ADR 0016). The author, message and timestamp come from the
 //! caller.
 
-use graftwood_core::{ChangesetId, RepoId};
+use graftwood_core::RepoId;
 use graftwood_store::{BlobStore, MetaStore};
 
-use crate::merge::{Conflict, TreeMerge};
-use crate::{CreatedChangeset, NewChangeset, Server, ServerError};
+use crate::merge::TreeMerge;
+use crate::{NewChangeset, Server, ServerError};
 
-/// What to merge, and how to record it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MergeRequest {
-    /// The side the merge is made on. It becomes the first parent.
-    pub ours: ChangesetId,
-    /// The side being brought in. It becomes the second parent.
-    pub theirs: ChangesetId,
-    pub author: String,
-    pub message: String,
-    pub timestamp_secs: i64,
-}
-
-/// What a merge did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MergeOutcome {
-    /// Everything in `theirs` is already in `ours`, so there is nothing to do.
-    UpToDate,
-    /// `ours` is part of `theirs`'s history, so no merge changeset is needed:
-    /// `theirs` already contains everything. Move to it.
-    FastForward(ChangesetId),
-    /// The merge changeset, recorded.
-    Merged(CreatedChangeset),
-    /// The sides cannot be combined. Nothing was stored.
-    Conflicts(Vec<Conflict>),
-}
+pub use graftwood_proto::{MergeOutcome, MergeRequest};
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// Merge `theirs` into `ours`.
@@ -100,6 +76,7 @@ mod tests {
     use crate::InMemoryServer;
     use crate::merge::ConflictKind;
     use crate::testutil::*;
+    use graftwood_core::ChangesetId;
 
     fn request(ours: ChangesetId, theirs: ChangesetId) -> MergeRequest {
         MergeRequest {

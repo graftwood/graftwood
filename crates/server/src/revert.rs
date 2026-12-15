@@ -16,37 +16,13 @@
 //! A merge changeset is reverted relative to its first parent, the line it
 //! was merged into.
 
-use graftwood_core::{ChangesetId, RepoId};
+use graftwood_core::RepoId;
 use graftwood_store::{BlobStore, MetaStore};
 
-use crate::merge::{Conflict, TreeMerge};
-use crate::{CreatedChangeset, NewChangeset, Server, ServerError};
+use crate::merge::TreeMerge;
+use crate::{NewChangeset, Server, ServerError};
 
-/// What to revert, where, and how to record it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RevertRequest {
-    /// The changeset whose effect is to be undone.
-    pub target: ChangesetId,
-    /// The changeset to build on, usually the current head of a ref. The
-    /// revert becomes its child.
-    pub onto: ChangesetId,
-    pub author: String,
-    pub message: String,
-    pub timestamp_secs: i64,
-}
-
-/// What a revert did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RevertOutcome {
-    /// The revert changeset, recorded.
-    Reverted(CreatedChangeset),
-    /// Nothing to undo: the state at `onto` already looks as it did before the
-    /// target, in every path the target touched.
-    NothingToRevert,
-    /// Something the target changed was changed again since. Nothing was
-    /// stored.
-    Conflicts(Vec<Conflict>),
-}
+pub use graftwood_proto::{RevertOutcome, RevertRequest};
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// Undo the effect of `request.target` on top of `request.onto`.
@@ -98,6 +74,8 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
 
 #[cfg(test)]
 mod tests {
+    use crate::CreatedChangeset;
+    use graftwood_core::ChangesetId;
     use graftwood_core::RefName;
 
     use super::*;

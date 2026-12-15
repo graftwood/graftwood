@@ -15,43 +15,10 @@
 use graftwood_core::{ChangesetId, RepoId};
 use graftwood_store::{BlobStore, MetaStore};
 
-use crate::merge::{Conflict, TreeMerge};
-use crate::{CreatedChangeset, NewChangeset, Server, ServerError};
+use crate::merge::TreeMerge;
+use crate::{NewChangeset, Server, ServerError};
 
-/// What rebasing one changeset did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RebaseOutcome {
-    /// The changeset already sits directly on the new base.
-    AlreadyBased,
-    /// Its work is already in the new base, either because the changeset is
-    /// part of the new base's history or because the new base's files already
-    /// show every one of its changes. There is nothing left to replay.
-    AlreadyApplied,
-    /// The rebased changeset, recorded.
-    Rebased(CreatedChangeset),
-    /// The work cannot be combined with the new base. Nothing was stored.
-    Conflicts(Vec<Conflict>),
-}
-
-/// What rebasing a chain of changesets did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StackRebase {
-    /// The tip is already part of the new base's history.
-    AlreadyIncluded,
-    /// Every changeset's work was already in the new base.
-    NothingToApply,
-    /// The chain now sits on the new base, ending at `tip`. `rebased` is how
-    /// many of its changesets had to be recreated (zero when it already sat
-    /// there).
-    Rebased { tip: ChangesetId, rebased: usize },
-    /// A changeset in the chain conflicts with the new base. The changesets
-    /// below it were already rebased and remain in the log as unreferenced
-    /// work, which is harmless.
-    Conflicts {
-        at: ChangesetId,
-        conflicts: Vec<Conflict>,
-    },
-}
+pub use graftwood_proto::{RebaseOutcome, StackRebase};
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// Replay changeset `id` on top of `onto`.
@@ -174,6 +141,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
 
 #[cfg(test)]
 mod tests {
+    use crate::CreatedChangeset;
     use graftwood_store::ChangesetLog;
 
     use super::*;

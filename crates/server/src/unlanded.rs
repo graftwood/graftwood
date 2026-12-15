@@ -16,23 +16,11 @@
 //! exists for.
 
 use graftwood_core::{ChangesetId, RepoId};
-use graftwood_store::{BlobStore, ChangesetLog, LogEntry, MetaStore};
+use graftwood_store::{BlobStore, ChangesetLog, MetaStore};
 
 use crate::{Server, ServerError};
 
-/// A page of unlanded changesets.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnlandedPage {
-    /// Unlanded changesets in log order.
-    pub entries: Vec<LogEntry>,
-    /// The last log position this call looked at. Pass it as `after_seq` to
-    /// continue. A call stops early once it has `limit` results or has looked
-    /// at as many entries as the server allows, so a page may hold fewer than
-    /// `limit` entries and still not be the last.
-    pub scanned_to: u64,
-    /// Whether the end of the log was reached.
-    pub complete: bool,
-}
+pub use graftwood_proto::UnlandedPage;
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// Whether any ref can reach `id`.

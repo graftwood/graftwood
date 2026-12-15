@@ -19,40 +19,13 @@
 use graftwood_core::{ChangesetId, RefName, RepoId};
 use graftwood_store::{BlobStore, MetaStore};
 
-use crate::merge::Conflict;
 use crate::rebase::StackRebase;
 use crate::{MoveMode, RefMove, Server, ServerError};
 
+pub use graftwood_proto::LandOutcome;
+
 /// How many times a landing starts over after losing a race before giving up.
 const MAX_ATTEMPTS: u32 = 10;
-
-/// What landing did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LandOutcome {
-    /// The target now points at `tip`. `rebased` changesets were recreated on
-    /// top of the target's previous value (zero when the work already sat on
-    /// it, which makes the move a plain fast-forward). `attempts` counts how
-    /// many times it had to start over, plus one.
-    Landed {
-        tip: ChangesetId,
-        rebased: usize,
-        attempts: u32,
-    },
-    /// The target already contains this work, either because the changesets
-    /// are part of its history or because its files already show every one of
-    /// their changes. `head` is where the target points. This is also what a
-    /// retry of a landing that succeeded reports.
-    AlreadyLanded { head: ChangesetId },
-    /// The work conflicts with what is on the target. Nothing was moved.
-    /// `at` is the changeset of the stack that conflicts.
-    Conflicts {
-        at: ChangesetId,
-        conflicts: Vec<Conflict>,
-    },
-    /// Other landings kept moving the target faster than this one could
-    /// follow. Nothing was moved and trying again is safe.
-    Contended { attempts: u32 },
-}
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// Land the changeset `tip` (and any of its first-parent ancestors that
