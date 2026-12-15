@@ -63,3 +63,35 @@ Names follow the path rules in ADR 0007: non-empty, no `/`, no NUL, not `.` or `
 | 3 | Directory | Tree ID of the subdirectory |
 
 Any other tag is rejected. An empty tree is the three bytes `01 01 00`.
+
+## Changeset (kind 2)
+
+```
+header        kind = 2, version = 1
+parent_count  varint
+parent * parent_count
+  id          id, a changeset ID
+change_count  varint
+change * change_count
+  path        str, a repository path
+  tag         u8
+  blob        id, present only for tags 0 to 2
+author        str
+message       str
+timestamp     i64, seconds since the Unix epoch
+```
+
+Parents keep their given order, because the first parent is the diff base and the rest are merge parents. A parent must not appear twice. A root changeset has no parents.
+
+Changes are sorted by `path` in strictly ascending bytewise order of the whole path string, with no path repeated. Sorting is on the full string, so `a.b` comes before `a/b` (`.` is 0x2e and `/` is 0x2f). Decoders reject unsorted or repeated paths.
+
+Paths follow ADR 0007: non-empty components separated by `/`, no `.` or `..`, no NUL, components at most 255 bytes, whole path at most 4096 bytes.
+
+| Tag | Change | `blob` is |
+|---|---|---|
+| 0 | Create or replace with a regular file | Blob ID of the content |
+| 1 | Create or replace with an executable file | Blob ID of the content |
+| 2 | Create or replace with a symlink | Blob ID of the link target |
+| 3 | Delete | (not present) |
+
+Tags 0 to 2 match the file tags in trees. Any other tag is rejected. `author` and `message` are free-form UTF-8 and are not interpreted. An empty changeset (no parents, no changes, empty text, timestamp 0) is `02 01 00 00 00 00` followed by eight zero bytes.
