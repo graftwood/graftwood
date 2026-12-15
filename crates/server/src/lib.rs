@@ -6,6 +6,7 @@
 //! SQLite and the filesystem or S3. It does no networking: transports call
 //! into it.
 
+pub mod backfill;
 pub mod blobs;
 pub mod changesets;
 pub mod create;
