@@ -80,6 +80,11 @@ Merging:
 Added during the phase:
 - [x] 3.17 Tree object storage (`TreeStore`): trees are needed by 3.4 and Phase 2 stored only blobs
 
+Gap found after the phase: the server exists as a library with a stub `main`, and nothing yet turns it into a process a client can talk to. ADR 0002 chose custom framing over tokio but no task built it.
+- [ ] 3.18 Wire-format specification for the RPC (follow-up to ADR 0002): framing, protocol version in the first frame, and the message set for `ObjectService`, blob upload, changeset creation, ref reads and subscriptions, landing, merge, rebase and revert, in `docs/`
+- [ ] 3.19 Network transport for the server: serve the wire protocol over TCP with TLS (and a unix socket for local use), with per-connection limits, a hook where authentication plugs in (task 7.1), and a client library for the other side
+- [ ] 3.20 The server process: `graftwood-server` reads a config file and environment, opens the stores (SQLite and filesystem or S3), serves the transport, logs, answers a health check, and shuts down gracefully
+
 ## Phase 4: Derived data
 Goal: fast ancestry, blame and history queries without a local repo.
 Exit criteria: each type can be computed eagerly or lazily and passes tests against a naive reference implementation.
@@ -97,7 +102,7 @@ Depends: Phase 3 (3.4 and 3.8).
 ## Phase 5: Client and working copy (`cli`)
 Goal: a usable client that never needs a full local copy.
 Exit criteria: check out, edit, commit and update against a local server, including a sparse checkout.
-Depends: Phase 3.
+Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real server. Tasks 5.13 to 5.17 depend on the commands of 5.10 and the config of 5.11.
 
 - [ ] 5.1 Client library with a bounded local object cache and eviction policy
 - [ ] 5.2 Tree-then-blob negotiation (the client requests only objects it lacks, recursively)
@@ -111,6 +116,13 @@ Depends: Phase 3.
 - [ ] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
 - [ ] 5.11 Config file and server addressing
 - [ ] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS), platform-specific and deferred until the rest works
+
+Agent support (so that coding agents can use `gw` well, not just humans):
+- [ ] 5.13 Machine-readable behaviour for every `gw` command: `--json` output with documented, versioned schemas, no prompts or interactive screens unless asked for, stable exit codes with a documented meaning, and errors that name the cause and the next step in a form a program can read
+- [ ] 5.14 The agent skill: a `SKILL.md` with focused reference files that teaches an agent to use `gw` intelligently. It covers the mental model (changesets, no push, landing, stacks, conflicts as data, unlanded work), the safe workflow from start to landed, how to recover from each failure and exit code, what not to do (inventing git habits, retrying a conflict blindly), and when to read which reference. Source of truth lives in the repository (decide the layout and which agent tools it targets, in an ADR)
+- [ ] 5.15 Keep the skill true: a test that every command and flag the skill mentions exists in `gw`, and that the skill's example commands run against a local server in CI, so documentation cannot drift from the tool
+- [ ] 5.16 Evaluate the skill: scenario tests with a real agent (land a change, resolve a conflict, recover from a lost connection, undo a bad landing) measuring whether it succeeds and how many steps it takes, with the results tracked over time and a regression alert
+- [ ] 5.17 Distribution: `gw skill install` puts the skill, version-matched to the binary, where agent tools look for skills (user and project locations), and `gw skill print` outputs it. The skill is also shipped inside the operating-system packages (task 11.32)
 
 ## Phase 6: Cache and daemon tiers (`cache`, `daemon`)
 Goal: serve reads from nearby, immutable caches so the server isn't the bottleneck.
@@ -155,7 +167,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [ ] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
 - [ ] 8.8 Fuzzing of encoders, path handling and RPC handlers
 - [ ] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
-- [ ] 8.10 Container images and example deployment manifests (operating-system packages are Phase 11)
+- [ ] 8.10 Example deployment manifests (the server container image is Phase 11, tasks 11.25 to 11.31, and operating-system packages are 11.9 to 11.12)
 
 ## Phase 9: Migration and interop
 Superseded by Phase 10, which covers git import and export in full. The tasks below are kept for history and not to be built as written.
@@ -207,7 +219,7 @@ Verification and documentation:
 ## Phase 11: Release and packaging
 Goal: publish signed, verifiable releases of the binaries (`gw`, `graftwood-server`, `graftwood-cache`, `graftwood-daemon`) as `deb` and `rpm` packages for Linux and `pkg` installers for macOS.
 Exit criteria: pushing a version tag produces signed `deb`, `rpm` and notarized `pkg` artifacts on a draft GitHub release, each one installs, runs, upgrades and removes cleanly on a clean machine, and a release runbook exists.
-Depends: Phase 0 (CI). The pipeline, package layout and signing can be built and tested against the current stub binaries. The first real release (11.23) waits for working binaries: tasks 3.8 for the server, 5.10 for the client and Phase 6 for the cache and daemon.
+Depends: Phase 0 (CI). The pipeline, package layout and signing can be built and tested against the current stub binaries. The first real release (11.23) waits for working binaries: the server process (3.20), the client (5.10) and Phase 6 for the cache and daemon. The same holds for the container image below: its pipeline can be built now, but an image is only worth publishing once the server process exists.
 
 Decisions (each gets an ADR before the work that depends on it):
 - [ ] 11.1 Release policy: semantic versioning (the 0.x meaning), tag format (`vX.Y.Z`), pre-release and stable channels, where the changelog comes from, and the supported platforms, CPU architectures (Linux x86_64 and aarch64, macOS arm64 and x86_64) and minimum OS and glibc versions
@@ -245,7 +257,17 @@ Testing:
 Docs and the first release:
 - [ ] 11.22 Install documentation (`README.md` and `docs/install.md`), a release runbook (cut a release, roll back, pull a bad release, rotate keys), and an updated `SECURITY.md` supported-versions section that says how fixes ship
 - [ ] 11.23 Cut the first pre-release (`v0.1.0`) from real binaries and verify it end to end on clean machines of each type
-- [ ] 11.24 Decide whether to also offer a Homebrew tap, a container image published from the release, or plain tarballs. These are out of scope until decided
+- [ ] 11.24 Decide whether to also offer a Homebrew tap or plain tarballs, or images for the cache and daemon. These are out of scope until decided
+
+Server container image on GitHub Container Registry (`ghcr.io`):
+- [ ] 11.25 Image design (ADR): the image name under `ghcr.io/graftwood/`, a small base image (distroless or a static build, given that `zstd` builds a C library), running as a non-root user, the data and configuration paths, which settings come from environment variables, the port, a health check, a read-only root filesystem, graceful stop on `SIGTERM`, OCI labels, and the tag scheme (`vX.Y.Z`, `X.Y`, a moving `edge` for `main`, and `latest` only for stable releases)
+- [ ] 11.26 A multi-stage `Dockerfile` and `.dockerignore`: a locked, cached release build, then a minimal runtime stage with only the `graftwood-server` binary and the files it needs
+- [ ] 11.27 Multi-architecture build in CI (`linux/amd64` and `linux/arm64`) with `buildx`. Pull requests build the image without pushing it, so the Dockerfile cannot rot
+- [ ] 11.28 Publish to `ghcr.io` from the release workflow (task 11.15) and from `main` for `edge`, using the workflow's own token with only the permissions it needs, with the package made public and linked to the repository, and a retention rule for old untagged and `edge` images
+- [ ] 11.29 Supply chain for the image: an SBOM, a build provenance attestation, a keyless signature (cosign with the workflow's OIDC identity), a vulnerability scan that gates the release, and written instructions for verifying a pulled image
+- [ ] 11.30 Container tests in CI: the image starts, answers its health check, runs as non-root with a read-only root filesystem, keeps its data on a volume across a restart, stops cleanly, and works with the SQLite plus filesystem setup and with an S3-compatible blob store
+- [ ] 11.31 Documentation: `docker run` and Compose examples with volumes and environment variables, upgrade notes, and how to verify the signature
+- [ ] 11.32 Ship the agent skill (task 5.14) inside the `gw` operating-system packages, where agent tools can find it
 
 ## Out of scope (for now)
 Code review, code search, CI and a web UI. The Scion page treats these as separate systems that a migration has to replace, so graftwood only exposes APIs they can build on.
@@ -259,4 +281,6 @@ Carried over from the Scion page, which leaves these unspecified. Each is resolv
 - Ref API and ref types beyond main and release branches (3.5)
 - Lifecycle of unlanded changesets (3.7, 8.4)
 - Release and packaging: release policy, package layout, build tooling, signing and notarization, and repository hosting (11.1 to 11.4, 11.18, 11.24)
+- Agent skill: its layout and which agent tools it targets, and the machine-readable output contract (5.13, 5.14, 5.17)
+- Container image: base image, tag scheme, runtime settings and signing (11.25, 11.29)
 - Git import and export: mapping model, unrepresentable content, SHA mapping, round-trip identity and sync scope (10.1 to 10.4, 10.16, 10.24)
