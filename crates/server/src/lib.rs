@@ -19,6 +19,7 @@ pub mod merge;
 pub mod merge_op;
 pub mod rebase;
 pub mod refs;
+pub mod revert;
 pub mod tree_ops;
 
 #[cfg(test)]
@@ -37,6 +38,7 @@ pub use merge::{Conflict, ConflictKind, MergeEntry, TreeMerge};
 pub use merge_op::{MergeOutcome, MergeRequest};
 pub use rebase::{RebaseOutcome, StackRebase};
 pub use refs::{MoveMode, RefMove, is_allowed_ref_name};
+pub use revert::{RevertOutcome, RevertRequest};
 pub use tree_ops::{ChangeError, FileEntry};
 
 /// The server logic over a blob store `B` and a metadata store `M`.
