@@ -7,6 +7,7 @@
 //! into it.
 
 pub mod backfill;
+pub mod blame;
 pub mod blobs;
 pub mod changesets;
 pub mod create;
@@ -19,6 +20,7 @@ pub mod history;
 pub mod idempotency;
 pub mod land;
 pub mod limits;
+pub mod linediff;
 pub mod merge;
 pub mod merge_op;
 pub mod net;

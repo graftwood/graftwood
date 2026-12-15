@@ -62,6 +62,9 @@ pub enum ServerError {
     },
     /// A history cursor was not one this server produced.
     BadCursor,
+    /// Stored data contradicts itself (for example derived data that points at
+    /// a change that is not there). Something is damaged.
+    Inconsistent(&'static str),
     /// A request named more items than one call accepts.
     TooMany {
         what: &'static str,
@@ -104,6 +107,7 @@ impl fmt::Display for ServerError {
                 write!(f, "the histories have {} merge bases, not one", bases.len())
             }
             Self::CannotRebase { id, reason } => write!(f, "cannot rebase {id}: {reason}"),
+            Self::Inconsistent(what) => write!(f, "inconsistent data: {what}"),
             Self::BadCursor => f.write_str("the history cursor is not valid"),
             Self::TooMany { what, limit, got } => {
                 write!(f, "{got} {what} in one request, the limit is {limit}")

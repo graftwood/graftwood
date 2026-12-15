@@ -302,6 +302,31 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         Ok(())
     }
 
+    /// The file at `path` in the tree of changeset `id`, or `None` if there is
+    /// no file there (nothing, or a directory).
+    pub fn file_at(
+        &self,
+        repo: &RepoId,
+        id: &ChangesetId,
+        path: &RepoPath,
+    ) -> Result<Option<FileEntry>, ServerError> {
+        let mut tree = self.tree_at(repo, id)?;
+        let mut components = path.components().peekable();
+        while let Some(component) = components.next() {
+            match self.load_tree(repo, &tree)?.get(component) {
+                Some(TreeEntry::Dir(sub)) if components.peek().is_some() => tree = *sub,
+                Some(TreeEntry::File { blob, mode }) if components.peek().is_none() => {
+                    return Ok(Some(FileEntry {
+                        blob: *blob,
+                        mode: *mode,
+                    }));
+                }
+                _ => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
     /// Every file at a changeset.
     pub fn files_at(
         &self,
