@@ -155,14 +155,51 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [ ] 8.10 Packaging and deployment (container images, example manifests)
 
 ## Phase 9: Migration and interop
-Goal: bring existing history in.
-Exit criteria: a real git repository imports and its history, blame and diffs match git's.
-Depends: Phase 3, Phase 4.
+Superseded by Phase 10, which covers git import and export in full. The tasks below are kept for history and not to be built as written.
 
-- [ ] 9.1 One-way git to graftwood ingestion pipeline (first-parent changesets, blob dedup)
-- [ ] 9.2 Verification tool comparing imported history against git
-- [ ] 9.3 Incremental ingestion for a repo still in use
-- [ ] 9.4 Decide whether any interop beyond ingestion is in scope
+- [-] 9.1 One-way git to graftwood ingestion pipeline. Moved to tasks 10.4 to 10.9.
+- [-] 9.2 Verification tool comparing imported history against git. Moved to task 10.12.
+- [-] 9.3 Incremental ingestion for a repo still in use. Moved to task 10.10.
+- [-] 9.4 Decide whether any interop beyond ingestion is in scope. Moved to tasks 10.1 and 10.24.
+
+## Phase 10: Git import and export
+Goal: move history between git and graftwood in both directions, with fidelity that is verified and with every lossy area documented.
+Exit criteria: a real git repository imports, and its trees, file contents and first-parent history match git's at every commit; exporting it back produces a git repository whose checked-out trees equal the original at every exported commit; the known lossy areas are written down.
+Depends: Phase 3 (server write path and tree materialization), Phase 4 (history and blame), Phase 5 (CLI), task 7.2 (permissions, for export).
+
+Git SHAs and graftwood IDs are different hashes (ADR 0001), so everything here goes through an explicit mapping. ADR 0001 calls the import side "Phase 9"; it means this phase.
+
+Decisions (each gets an ADR before the code that depends on it):
+- [ ] 10.1 Mapping model: how a git commit becomes a changeset (first-parent diff, merge parents kept in order), what is deliberately lost (committer identity, signatures, encoding headers, notes, non-first-parent diffs), and whether graftwood-native history is ever expected to round-trip to the same git SHAs
+- [ ] 10.2 SHA mapping store: git object ID to changeset ID and back, kept in the metadata store, per repository (ADR 0004), covering both SHA-1 and SHA-256 git repositories and making re-import idempotent
+- [ ] 10.3 Unrepresentable content policy: non-UTF-8 paths, paths or names over the limits, files over `MAX_BLOB_SIZE`, submodules (gitlinks), case-colliding paths, and git LFS pointers. For each, choose reject, skip with a report, or convert
+- [ ] 10.4 Git reader: shell out to `git` plumbing (`cat-file --batch`, `fast-export`) or use a Rust git library. Decide on speed, packfile support, correctness and dependency weight
+
+Import (git to graftwood):
+- [ ] 10.5 Read commits in topological order from a local repository or a fetched remote, bounded in memory
+- [ ] 10.6 Translate each commit to a changeset: diff against the first parent into `Change`s, map file modes (regular, executable, symlink), and map author, message and timestamp (decide where the timezone and committer go)
+- [ ] 10.7 Import blobs with deduplication, enforcing the size limit and verifying IDs (task 1.7)
+- [ ] 10.8 Merge commits: map every parent, in order, and decide what the changeset records for the merge
+- [ ] 10.9 Import refs: map `main` and release branches to graftwood refs, and decide what happens to other branches and to tags (refs are rare by design)
+- [ ] 10.10 Incremental import: bring in only commits newer than the last import using the mapping from 10.2, and detect rewritten history or force-pushes instead of silently duplicating
+- [ ] 10.11 Performance and resilience: parallel, batched blob upload, a resumable import that survives interruption, and a benchmark on a large real repository
+- [ ] 10.12 Import verification tool: compare graftwood against git path by path (mode and content hash) at each commit, with a sampled mode for huge histories, and compare first-parent history, blame and diffs on a sample of paths
+- [ ] 10.13 Import entry points: the `gw` command and the server-side API, and decide whether translation runs in the client or the server
+
+Export (graftwood to git):
+- [ ] 10.14 Materialize the tree at each changeset (task 3.4) and write git objects, using `git fast-import` or direct object writing (decide in 10.4)
+- [ ] 10.15 Translate changesets to git commits: author, message, timestamp, merge parents as git merge commits, and committer set from the author
+- [ ] 10.16 Identity on round trip: for commits that originally came from git, decide how much original commit data is kept so re-export can reproduce the same SHA, and implement the chosen level
+- [ ] 10.17 Export refs: `main` and release branches become git branches, and decide how release markers map to tags
+- [ ] 10.18 Incremental export: continue from the last exported changeset using the mapping from 10.2
+- [ ] 10.19 Permissions: export only what the caller is allowed to read, enforced with the per-directory model from task 7.2, and decide how denied paths appear in the export
+- [ ] 10.20 Export entry points: the `gw` command and the server-side API
+
+Verification and documentation:
+- [ ] 10.21 Fixture repositories that cover the edge cases: merges including octopus merges, symlinks, executable bits, empty files, a file near the size limit, unusual and Unicode file names, deep paths, renames, a submodule and an empty commit
+- [ ] 10.22 Round-trip tests: git to graftwood to git gives identical trees at every commit, run on the fixtures and on generated repositories with property tests
+- [ ] 10.23 Migration guide: how to import a repository, verify it, and cut over, plus a table of what is lost and what is kept in each direction
+- [ ] 10.24 Decide whether ongoing two-way sync (a live mirror between a git remote and graftwood) is in scope. If yes, add tasks for conflict handling and loop prevention in this phase
 
 ## Out of scope (for now)
 Code review, code search, CI and a web UI. The Scion page treats these as separate systems that a migration has to replace, so graftwood only exposes APIs they can build on.
@@ -175,3 +212,4 @@ Carried over from the Scion page, which leaves these unspecified. Each is resolv
 - Client filesystem monitoring and local cache bounds (5.1, 5.7)
 - Ref API and ref types beyond main and release branches (3.5)
 - Lifecycle of unlanded changesets (3.7, 8.4)
+- Git import and export: mapping model, unrepresentable content, SHA mapping, round-trip identity and sync scope (10.1 to 10.4, 10.16, 10.24)
