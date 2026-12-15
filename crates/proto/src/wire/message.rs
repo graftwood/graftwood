@@ -1,0 +1,200 @@
+//! The messages of the protocol.
+
+use graftwood_core::{BlobId, Changeset, ChangesetId, RefName, RefUpdate, RepoId, Tree, TreeId};
+
+use super::error::WireError;
+use crate::types::*;
+
+/// A request from a client. Every request names the repository it is about
+/// (ADR 0004), except `Ping`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Check the connection is alive. Answers [`Response::Pong`].
+    Ping,
+
+    // -- Reading immutable objects (the `ObjectService` interface) --
+    GetChangeset {
+        repo: RepoId,
+        id: ChangesetId,
+    },
+    GetRootTree {
+        repo: RepoId,
+        changeset: ChangesetId,
+    },
+    GetTree {
+        repo: RepoId,
+        id: TreeId,
+    },
+    /// Fetch a blob as its storage frame. The client opens and verifies it.
+    GetBlob {
+        repo: RepoId,
+        id: BlobId,
+    },
+
+    // -- Writing --
+    /// Upload a blob as a storage frame. The server opens it and checks it is
+    /// exactly the blob `id`.
+    UploadBlob {
+        repo: RepoId,
+        id: BlobId,
+        frame: Vec<u8>,
+    },
+    /// Which of these blobs does the server lack?
+    MissingBlobs {
+        repo: RepoId,
+        ids: Vec<BlobId>,
+    },
+    CreateChangeset {
+        repo: RepoId,
+        new: NewChangeset,
+    },
+
+    // -- Refs --
+    GetRef {
+        repo: RepoId,
+        name: RefName,
+    },
+    ListRefs {
+        repo: RepoId,
+    },
+    MoveRef {
+        repo: RepoId,
+        name: RefName,
+        expected: Option<ChangesetId>,
+        new: ChangesetId,
+        mode: MoveMode,
+    },
+    DeleteRef {
+        repo: RepoId,
+        name: RefName,
+        expected: ChangesetId,
+    },
+    /// Ref updates after `after_seq`. If there are none and `wait_millis` is
+    /// not zero, wait up to that long for one.
+    RefUpdates {
+        repo: RepoId,
+        after_seq: u64,
+        limit: u64,
+        wait_millis: u64,
+    },
+
+    // -- Integrating work --
+    Land {
+        repo: RepoId,
+        tip: ChangesetId,
+        target: RefName,
+    },
+    Merge {
+        repo: RepoId,
+        request: MergeRequest,
+    },
+    Rebase {
+        repo: RepoId,
+        id: ChangesetId,
+        onto: ChangesetId,
+    },
+    RebaseStack {
+        repo: RepoId,
+        tip: ChangesetId,
+        onto: ChangesetId,
+    },
+    Revert {
+        repo: RepoId,
+        request: RevertRequest,
+    },
+
+    // -- Queries --
+    History {
+        repo: RepoId,
+        start: ChangesetId,
+        mode: HistoryMode,
+        cursor: Option<HistoryCursor>,
+        limit: u64,
+    },
+    DiffChangesets {
+        repo: RepoId,
+        from: ChangesetId,
+        to: ChangesetId,
+    },
+    DiffAgainstMergeBase {
+        repo: RepoId,
+        target: ChangesetId,
+        tip: ChangesetId,
+    },
+    MergeBases {
+        repo: RepoId,
+        a: ChangesetId,
+        b: ChangesetId,
+    },
+    IsAncestor {
+        repo: RepoId,
+        ancestor: ChangesetId,
+        descendant: ChangesetId,
+    },
+    IsLanded {
+        repo: RepoId,
+        id: ChangesetId,
+    },
+    ListUnlanded {
+        repo: RepoId,
+        after_seq: u64,
+        limit: u64,
+    },
+}
+
+/// The successful answer to a request. Each request has exactly one kind of
+/// answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Response {
+    Pong,
+    Changeset(Option<Changeset>),
+    RootTree(Option<TreeId>),
+    Tree(Option<Tree>),
+    /// A blob's storage frame, if the server has it.
+    Blob(Option<Vec<u8>>),
+    Uploaded,
+    Missing(Vec<BlobId>),
+    Created(CreatedChangeset),
+    Ref(Option<ChangesetId>),
+    Refs(Vec<(RefName, ChangesetId)>),
+    RefMove(RefMove),
+    RefUpdates(Vec<RefUpdate>),
+    Land(LandOutcome),
+    Merge(MergeOutcome),
+    Rebase(RebaseOutcome),
+    RebaseStack(StackRebase),
+    Revert(RevertOutcome),
+    History(HistoryPage),
+    Diff(Vec<DiffEntry>),
+    MergeBaseDiff(MergeBaseDiff),
+    Bases(Vec<ChangesetId>),
+    Bool(bool),
+    Unlanded(UnlandedPage),
+}
+
+/// What a reply carries: the answer, or the reason there is none.
+pub type Reply = Result<Response, WireError>;
+
+/// The first message from the client on a new connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClientHello {
+    /// Protocol versions the client can speak, any order.
+    pub versions: Vec<u16>,
+    /// A name for logs, such as `gw 0.1.0`.
+    pub client: String,
+    /// Opaque credentials for the server's authenticator. Empty for none.
+    pub credentials: Vec<u8>,
+}
+
+/// The server's answer to a hello.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServerHello {
+    Accepted {
+        /// The version chosen: the highest both sides speak.
+        version: u16,
+        server: String,
+        /// The largest frame the server accepts.
+        max_frame: u64,
+    },
+    Rejected(WireError),
+}

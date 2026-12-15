@@ -349,6 +349,7 @@ name = "graftwood-proto"
 version = "0.1.0"
 dependencies = [
  "graftwood-core",
+ "proptest",
 ]
 
 [[package]]
