@@ -10,6 +10,7 @@ pub mod blobs;
 pub mod changesets;
 pub mod create;
 pub mod error;
+pub mod idempotency;
 pub mod limits;
 pub mod tree_ops;
 

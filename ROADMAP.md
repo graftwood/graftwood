@@ -58,7 +58,7 @@ Depends: Phase 2, 0.5.
 Write path:
 - [x] 3.1 Blob upload API (content-addressed, idempotent, verifies the hash)
 - [x] 3.2 Create a changeset from a list of changes against a parent (server-side, no push)
-- [ ] 3.3 Idempotency and retry semantics for changeset creation
+- [x] 3.3 Idempotency and retry semantics for changeset creation
 - [x] 3.4 Tree materialization at a changeset by applying changes along the first-parent chain (cached, since changesets store only deltas)
 - [ ] 3.5 Ref move via compare-and-swap (main and release refs only), with the update log
 - [ ] 3.6 Land flow: submit a changeset based on a stale `main`, and the server rebases it onto the current head (this is the main agent-scale workflow)
