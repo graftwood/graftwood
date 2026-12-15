@@ -10,6 +10,11 @@ Progress is tracked in `ROADMAP.md`. When you finish a roadmap item, check it of
 
 A project hook (`.claude/settings.json`) runs `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` after every edit to a `.rs` file. It reformats the file on disk, so re-read a file before editing it again if an edit fails to match. Clippy failures are reported back and must be fixed.
 
+### Pull requests
+`main` is protected: every change lands through a pull request, and the CI checks (`build, lint, test` on Linux and macOS, plus `cargo-deny`) must pass. Never commit or push to `main`.
+
+Manage branches and PRs with the `gh-stack` skill (`gh stack`), even for a single-layer change. Create the stack before writing code, and put each dependent concern in its own layer, bottom to top. Use the non-interactive forms from the skill (`gh stack init <branch>`, `gh stack add <branch>`, `gh stack submit --auto --open`, `gh stack view --json`, `gh stack merge <target> --yes`) and never the bare interactive ones. Name branches after the roadmap task, for example `1.1-hashing`, and put the task ID in each PR title. Keep a layer small enough to review on its own, and check the task off in `ROADMAP.md` in the layer that finishes it.
+
 ### Commands
 - `cargo build` / `cargo clippy --all-targets` / `cargo fmt --check`
 - `cargo test` runs all tests, and `cargo test -p graftwood-core <name>` runs a single test. There are no tests yet.
