@@ -2,7 +2,7 @@
 
 Tracks progress toward a Scion-style centralized version control system (see `CLAUDE.md` for the design source). Check items off as they land and note the commit or PR beside them.
 
-Legend: `[x]` done, `[~]` in progress, `[ ]` not started. Task IDs (`3.4`) are stable, so reference them in commits. "Depends" lists the tasks that must land first.
+Legend: `[x]` done, `[~]` in progress, `[ ]` not started, `[-]` dropped (keep the line and say why). Task IDs (`3.4`) are stable, so reference them in commits. "Depends" lists the tasks that must land first.
 
 ## Phase 0: Foundations
 Goal: settle the decisions every later phase builds on.
