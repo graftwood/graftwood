@@ -31,8 +31,8 @@ flowchart LR
 
     subgraph core["Authoritative tier"]
         server["server<br/>changesets, merge, rebase,<br/>derived data"]
-        meta[("Metadata store<br/>changeset log, refs,<br/>derived data<br/>SQLite, then Postgres")]
-        blobs[("Blob store<br/>local FS, then S3-compatible")]
+        meta[("Metadata store<br/>changeset log, refs,<br/>derived data<br/>SQLite today, Postgres later")]
+        blobs[("Blob store<br/>local FS or S3-compatible")]
         server --> meta
         server --> blobs
     end
@@ -50,7 +50,7 @@ Reads go down the tiers and are answered by the nearest one that has the object.
 |---|---|---|
 | `crates/core` | lib | Objects, changesets, refs, derived-data trait |
 | `crates/proto` | lib | The `ObjectService` RPC surface shared by all tiers |
-| `crates/store` | lib | Storage traits for blobs, the changeset log and refs |
+| `crates/store` | lib | Storage traits and backends: memory, filesystem, SQLite and S3 |
 | `crates/server` | bin | Authoritative tier |
 | `crates/cache` | bin | Regional tree and blob cache |
 | `crates/daemon` | bin | Per-node shared object store |
