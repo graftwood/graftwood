@@ -27,6 +27,7 @@ pub mod filesystem;
 pub mod log;
 pub mod memory;
 pub mod refs;
+pub mod s3;
 pub mod sqlite;
 
 pub use blob::BlobStore;
@@ -36,4 +37,5 @@ pub use filesystem::FsBlobStore;
 pub use log::{AncestryIndex, Appended, ChangesetLog, LogEntry};
 pub use memory::MemoryStore;
 pub use refs::{CasOutcome, RefStore, RefUpdate};
+pub use s3::{S3BlobStore, S3Config};
 pub use sqlite::SqliteStore;
