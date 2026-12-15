@@ -116,7 +116,7 @@ Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real se
 - [x] 5.6 Ignore rules
 - [x] 5.7 Filesystem change monitoring (watcher, with a fallback scan)
 - [x] 5.8 Commit from a working copy (upload blobs, server creates the changeset)
-- [ ] 5.9 Update to a new base, including local-change handling and conflict UX
+- [x] 5.9 Update to a new base, including local-change handling and conflict UX
 - [ ] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
 - [x] 5.11 Config file and server addressing
 - [ ] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS), platform-specific and deferred until the rest works

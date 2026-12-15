@@ -18,6 +18,7 @@ mod commit;
 mod scan;
 mod sparse;
 mod state;
+mod update;
 mod watch;
 
 pub use checkout::checkout;
@@ -25,6 +26,7 @@ pub use commit::{CommitSpec, Committed};
 pub use scan::{Status, WorkChange};
 pub use sparse::{SparseChange, SparseSelector, normalize_sparse};
 pub use state::{TrackedFile, WorkingCopy};
+pub use update::{ConflictKind, ConflictRecord, Resolution, UpdateOutcome};
 pub use watch::{Dirty, WatchedStatus, Watcher};
 
 use std::fmt;
