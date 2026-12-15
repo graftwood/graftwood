@@ -25,7 +25,7 @@ Goal: canonical, hashable objects with no I/O.
 Exit criteria: round-trip and hash-stability tests pass, and golden test vectors are committed.
 Depends: 0.4, 0.5, 0.8.
 
-- [ ] 1.1 Hashing module and `BlobId` / `TreeId` / `ChangesetId` constructors
+- [x] 1.1 Hashing module and `BlobId` / `TreeId` / `ChangesetId` constructors
 - [ ] 1.2 `Tree` canonical encoding (sorted entries, entry kinds: file, executable, symlink, dir)
 - [ ] 1.3 `Changeset` canonical encoding and ID derivation
 - [ ] 1.4 Path type with validation and normalization (no `..`, no empty components, length limits)

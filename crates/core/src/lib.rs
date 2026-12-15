@@ -2,6 +2,7 @@
 
 pub mod changeset;
 pub mod derived;
+pub mod id;
 pub mod object;
 pub mod refs;
 

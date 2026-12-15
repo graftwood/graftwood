@@ -1,12 +1,6 @@
 //! Immutable, content-addressed blobs and trees.
 
-/// Content hash of a blob. Hash function is an open decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct BlobId(pub [u8; 32]);
-
-/// Content hash of a tree (a directory listing).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TreeId(pub [u8; 32]);
+pub use crate::id::{BlobId, TreeId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeEntry {
