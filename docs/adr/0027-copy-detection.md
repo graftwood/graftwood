@@ -1,6 +1,6 @@
 # 0027: Copy and rename detection
 
-Status: Proposed. Roadmap: 4.7. Chosen by Claude while building Phase 4, awaiting confirmation.
+Status: Accepted. Roadmap: 4.7. Proposed while building Phase 4 and accepted after review.
 
 ## Decision
 - **Detected on the server, after the fact, as derived data** (`copies`, ADR 0023). A changeset records what changed, not where content came from, and clients may not say. For each changeset, the files it added are matched against its first parent's tree.

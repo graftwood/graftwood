@@ -1,6 +1,6 @@
 # 0025: Path history
 
-Status: Proposed. Roadmap: 4.5. Chosen by Claude while building Phase 4, awaiting confirmation.
+Status: Accepted. Roadmap: 4.5. Proposed while building Phase 4 and accepted after review.
 
 ## Decision
 - **The history of a path is the first-parent line's changesets that touched it**, newest first. A change touches a path if it is at the path, beneath it (for a directory), or at one of its parents (a file replacing a directory). A changeset stores its changes relative to its first parent, so on that line each changeset says everything that happened to the path at that step, and a merge shows what it brought in.

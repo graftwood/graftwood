@@ -1,6 +1,6 @@
 # 0015: How changes are applied to trees
 
-Status: Proposed. Roadmap: 3.4. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.4. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 A changeset stores only the paths it touches, as a list of upserts and deletes with unique paths. The tree at a changeset is its first parent's tree with those changes applied. For each name at each directory level, a change at exactly that name is its *leaf* and changes beneath it are *nested*:

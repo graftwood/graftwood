@@ -1,6 +1,6 @@
 # 0026: File blame
 
-Status: Proposed. Roadmap: 4.6. Chosen by Claude while building Phase 4, awaiting confirmation.
+Status: Accepted. Roadmap: 4.6. Proposed while building Phase 4 and accepted after review.
 
 ## Decision
 - **First-parent blame.** Blame follows the first-parent line, as path history does (ADR 0025). A merge is credited with the lines it brought in, because its stored changes are relative to its first parent. This is simpler and cheaper than blaming through every parent, and matches the history people read on `main`.

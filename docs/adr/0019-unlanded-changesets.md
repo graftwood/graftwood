@@ -1,6 +1,6 @@
 # 0019: The lifecycle of unlanded changesets
 
-Status: Proposed. Roadmap: 3.7. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.7. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 Refs are only `main` and `release/*`, so all in-flight work is held in changesets that no ref points at.

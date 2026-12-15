@@ -1,6 +1,6 @@
 # 0021: Transport, TLS and the client library
 
-Status: Proposed. Roadmap: 3.19. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.19. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 - **tokio for the server's connections, blocking I/O for the client.** The server accepts on TCP and unix sockets and runs each request on the blocking pool, because the server library and its stores are synchronous (ADR 0012). The client (`graftwood-client`) is plain blocking `std` I/O, so the CLI needs no runtime.
