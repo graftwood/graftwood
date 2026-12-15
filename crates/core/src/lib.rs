@@ -10,6 +10,7 @@ pub mod integrity;
 pub mod object;
 pub mod path;
 pub mod refs;
+pub mod repo;
 pub mod tree;
 
 pub use blob::{Blob, BlobTooLarge, MAX_BLOB_SIZE};
@@ -19,4 +20,5 @@ pub use integrity::{IntegrityError, ObjectKind};
 pub use object::{BlobId, TreeId};
 pub use path::{Name, PathError, RepoPath};
 pub use refs::RefName;
+pub use repo::{RepoId, RepoIdError};
 pub use tree::{FileMode, Tree, TreeEntry};
