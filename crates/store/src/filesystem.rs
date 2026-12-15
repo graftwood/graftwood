@@ -97,12 +97,33 @@ impl FsBlobStore {
             let tmp = repo.map_err(StoreError::backend)?.path().join("tmp");
             let files = match fs::read_dir(&tmp) {
                 Ok(files) => files,
-                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                // No temporary directory, or the entry is not a repository
+                // directory at all (a stray file in the root).
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    continue;
+                }
                 Err(err) => return Err(StoreError::backend(err)),
             };
             for file in files {
-                let file = file.map_err(StoreError::backend)?;
-                let meta = file.metadata().map_err(StoreError::backend)?;
+                // A writer renames its temporary file into place the moment it
+                // finishes, which can be between our listing the directory and
+                // looking at the entry. A file that is gone is not a problem,
+                // it means that write completed.
+                let file = match file {
+                    Ok(file) => file,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                    Err(err) => return Err(StoreError::backend(err)),
+                };
+                let meta = match file.metadata() {
+                    Ok(meta) => meta,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                    Err(err) => return Err(StoreError::backend(err)),
+                };
                 if !meta.is_file() {
                     continue;
                 }
@@ -395,6 +416,62 @@ mod tests {
 
         // The raw frame is still readable for diagnosis.
         assert_eq!(t.store.get_frame(&repo(), &id).unwrap().unwrap(), b"");
+    }
+
+    /// Opening a store sweeps stale temporary files while other processes are
+    /// writing, and a writer finishing renames its temporary file away at any
+    /// moment, including between the sweep listing a directory and looking at
+    /// one of its entries. That must never make the sweep, or `open`, fail.
+    #[test]
+    fn sweeping_while_writers_finish_never_fails() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::thread;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FsBlobStore::open(dir.path()).unwrap());
+        let done = Arc::new(AtomicBool::new(false));
+
+        let writers: Vec<_> = (0..4)
+            .map(|w| {
+                let store = Arc::clone(&store);
+                thread::spawn(move || {
+                    for i in 0..400 {
+                        let b = blob(format!("writer {w} blob {i}").as_bytes());
+                        store.put(&repo(), &b).unwrap();
+                    }
+                })
+            })
+            .collect();
+        let sweepers: Vec<_> = (0..2)
+            .map(|_| {
+                let (dir, done) = (dir.path().to_owned(), Arc::clone(&done));
+                thread::spawn(move || {
+                    let mut sweeps = 0u32;
+                    while !done.load(Ordering::Relaxed) {
+                        // Exactly what `open` does, repeatedly.
+                        FsBlobStore::open(&dir).unwrap();
+                        sweeps += 1;
+                    }
+                    sweeps
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        done.store(true, Ordering::Relaxed);
+        let sweeps: u32 = sweepers.into_iter().map(|s| s.join().unwrap()).sum();
+        assert!(sweeps > 0);
+    }
+
+    #[test]
+    fn a_stray_file_in_the_root_does_not_break_opening() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("not-a-repository"), b"left by someone").unwrap();
+        let store = FsBlobStore::open(dir.path()).unwrap();
+        assert_eq!(store.remove_stale_temp_files(Duration::ZERO).unwrap(), 0);
+        store.put(&repo(), &blob(b"still works")).unwrap();
     }
 
     #[test]
