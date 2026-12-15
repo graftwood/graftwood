@@ -1,6 +1,6 @@
 # 0010: Large files and binary content
 
-Status: Proposed. Roadmap: 1.6. Chosen by Claude while building Phase 1, awaiting confirmation.
+Status: Accepted. Roadmap: 1.6. Proposed while building Phase 1 and accepted when that stack was merged.
 
 ## Decision
 - **Opaque bytes.** A blob is exactly the bytes of the file. There is no text/binary distinction in the data model, and nothing converts line endings, checks encodings or sniffs content. Any file round-trips unchanged.
