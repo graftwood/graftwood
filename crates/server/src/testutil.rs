@@ -73,3 +73,179 @@ pub fn listing(server: &InMemoryServer, id: &ChangesetId) -> Vec<(String, FileEn
         .map(|(p, e)| (p.to_string(), e))
         .collect()
 }
+
+// ---------------------------------------------------------------------------
+// Fault injection
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use graftwood_core::{RefName, Tree, TreeId};
+use graftwood_store::{
+    AncestryIndex, Appended, CasOutcome, DerivedStore, LogEntry, MemoryStore, RefStore, RefUpdate,
+    StoreError, TreeStore,
+};
+
+/// Take one pending fault from a counter, if there is one.
+fn take(counter: &AtomicUsize) -> bool {
+    counter
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+        .is_ok()
+}
+
+/// A metadata store over a [`MemoryStore`] that fails on demand. Each counter
+/// is the number of upcoming calls to fail.
+pub struct Faulty {
+    pub inner: Arc<MemoryStore>,
+    /// Fail `append` before it writes anything.
+    pub fail_append_before: AtomicUsize,
+    /// Fail `append` after it has committed, so the caller sees an error for a
+    /// write that happened (a lost acknowledgement).
+    pub fail_append_after: AtomicUsize,
+    /// Fail `put_tree`.
+    pub fail_put_tree: AtomicUsize,
+    /// Fail ref swaps before they write anything.
+    pub fail_swap_before: AtomicUsize,
+    /// Fail ref swaps after they have committed.
+    pub fail_swap_after: AtomicUsize,
+}
+
+impl Faulty {
+    pub fn new(inner: Arc<MemoryStore>) -> Self {
+        Self {
+            inner,
+            fail_append_before: AtomicUsize::new(0),
+            fail_append_after: AtomicUsize::new(0),
+            fail_put_tree: AtomicUsize::new(0),
+            fail_swap_before: AtomicUsize::new(0),
+            fail_swap_after: AtomicUsize::new(0),
+        }
+    }
+}
+
+/// A server whose metadata store can be made to fail.
+pub type FaultyServer = crate::Server<Arc<MemoryStore>, Faulty>;
+
+pub fn faulty_server() -> FaultyServer {
+    let store = Arc::new(MemoryStore::new());
+    crate::Server::new(Arc::clone(&store), Faulty::new(store))
+}
+
+fn injected() -> StoreError {
+    StoreError::backend_msg("injected fault")
+}
+
+impl ChangesetLog for Faulty {
+    fn append(&self, repo: &RepoId, changeset: &Changeset) -> Result<Appended, StoreError> {
+        if take(&self.fail_append_before) {
+            return Err(injected());
+        }
+        let appended = self.inner.append(repo, changeset)?;
+        if take(&self.fail_append_after) {
+            return Err(injected());
+        }
+        Ok(appended)
+    }
+
+    fn get(&self, repo: &RepoId, id: &ChangesetId) -> Result<Option<Changeset>, StoreError> {
+        ChangesetLog::get(&*self.inner, repo, id)
+    }
+
+    fn contains(&self, repo: &RepoId, id: &ChangesetId) -> Result<bool, StoreError> {
+        ChangesetLog::contains(&*self.inner, repo, id)
+    }
+
+    fn scan(&self, repo: &RepoId, after: u64, limit: usize) -> Result<Vec<LogEntry>, StoreError> {
+        self.inner.scan(repo, after, limit)
+    }
+}
+
+impl AncestryIndex for Faulty {
+    fn generation(&self, repo: &RepoId, id: &ChangesetId) -> Result<Option<u64>, StoreError> {
+        self.inner.generation(repo, id)
+    }
+
+    fn parents(
+        &self,
+        repo: &RepoId,
+        id: &ChangesetId,
+    ) -> Result<Option<Vec<ChangesetId>>, StoreError> {
+        self.inner.parents(repo, id)
+    }
+}
+
+impl RefStore for Faulty {
+    fn get(&self, repo: &RepoId, name: &RefName) -> Result<Option<ChangesetId>, StoreError> {
+        RefStore::get(&*self.inner, repo, name)
+    }
+
+    fn list(&self, repo: &RepoId) -> Result<Vec<(RefName, ChangesetId)>, StoreError> {
+        self.inner.list(repo)
+    }
+
+    fn compare_and_swap(
+        &self,
+        repo: &RepoId,
+        name: &RefName,
+        expected: Option<ChangesetId>,
+        new: Option<ChangesetId>,
+    ) -> Result<CasOutcome, StoreError> {
+        if take(&self.fail_swap_before) {
+            return Err(injected());
+        }
+        let outcome = self.inner.compare_and_swap(repo, name, expected, new)?;
+        if take(&self.fail_swap_after) {
+            return Err(injected());
+        }
+        Ok(outcome)
+    }
+
+    fn ref_updates(
+        &self,
+        repo: &RepoId,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<RefUpdate>, StoreError> {
+        self.inner.ref_updates(repo, after, limit)
+    }
+}
+
+impl DerivedStore for Faulty {
+    fn get(
+        &self,
+        repo: &RepoId,
+        kind: &str,
+        version: u32,
+        id: &ChangesetId,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        DerivedStore::get(&*self.inner, repo, kind, version, id)
+    }
+
+    fn put(
+        &self,
+        repo: &RepoId,
+        kind: &str,
+        version: u32,
+        id: &ChangesetId,
+        value: &[u8],
+    ) -> Result<(), StoreError> {
+        DerivedStore::put(&*self.inner, repo, kind, version, id, value)
+    }
+}
+
+impl TreeStore for Faulty {
+    fn put_tree(&self, repo: &RepoId, tree: &Tree) -> Result<TreeId, StoreError> {
+        if take(&self.fail_put_tree) {
+            return Err(injected());
+        }
+        self.inner.put_tree(repo, tree)
+    }
+
+    fn get_tree(&self, repo: &RepoId, id: &TreeId) -> Result<Option<Tree>, StoreError> {
+        self.inner.get_tree(repo, id)
+    }
+
+    fn contains_tree(&self, repo: &RepoId, id: &TreeId) -> Result<bool, StoreError> {
+        self.inner.contains_tree(repo, id)
+    }
+}
