@@ -9,9 +9,11 @@ publish.workspace = true
 [dependencies]
 graftwood-core.workspace = true
 graftwood-proto.workspace = true
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 
 [dev-dependencies]
 graftwood-server = { path = "../server" }
 graftwood-store.workspace = true
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }
 tempfile = "3"
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }

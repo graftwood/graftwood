@@ -11,7 +11,7 @@ use graftwood_store::{BlobStore, MetaStore};
 use tokio::time::timeout;
 
 use super::frames::{read_frame, write_frame};
-use super::{Context, Stream};
+use super::{Context, Stream, TlsAcceptor};
 
 /// Hellos are small. Anything bigger is not a hello.
 const MAX_HELLO: usize = 64 * 1024;
@@ -23,6 +23,7 @@ const REJECT_TIME: Duration = Duration::from_secs(2);
 pub(super) async fn reject_busy<B, M>(
     mut stream: Box<dyn Stream>,
     peer: String,
+    tls: bool,
     ctx: Arc<Context<B, M>>,
 ) where
     B: BlobStore + 'static,
@@ -33,16 +34,41 @@ pub(super) async fn reject_busy<B, M>(
         ErrorCode::Unavailable,
         "the server is at its connection limit, try again shortly",
     ));
-    let _ = timeout(REJECT_TIME, write_frame(&mut stream, &hello.encode())).await;
+    // Over TLS the client is owed a handshake before anything readable, and
+    // doing one for a connection we are turning away would cost what the limit
+    // protects. Those are simply closed.
+    if !tls {
+        let _ = timeout(REJECT_TIME, write_frame(&mut stream, &hello.encode())).await;
+    }
     drop(ctx);
 }
 
 /// Serve one connection to its end.
-pub(super) async fn run<B, M>(mut stream: Box<dyn Stream>, peer: String, ctx: Arc<Context<B, M>>)
-where
+pub(super) async fn run<B, M>(
+    stream: Box<dyn Stream>,
+    peer: String,
+    tls: Option<TlsAcceptor>,
+    ctx: Arc<Context<B, M>>,
+) where
     B: BlobStore + 'static,
     M: MetaStore + 'static,
 {
+    let mut stream: Box<dyn Stream> = match tls {
+        None => stream,
+        Some(acceptor) => {
+            match timeout(ctx.config.handshake_timeout, acceptor.accept(stream)).await {
+                Ok(Ok(secured)) => Box::new(secured),
+                Ok(Err(err)) => {
+                    tracing::debug!(%peer, "TLS handshake failed: {err}");
+                    return;
+                }
+                Err(_) => {
+                    tracing::debug!(%peer, "TLS handshake timed out");
+                    return;
+                }
+            }
+        }
+    };
     match handshake(&mut stream, &peer, &ctx).await {
         Ok(true) => {}
         Ok(false) => return,

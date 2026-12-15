@@ -82,7 +82,7 @@ Added during the phase:
 
 Gap found after the phase: the server exists as a library with a stub `main`, and nothing yet turns it into a process a client can talk to. ADR 0002 chose custom framing over tokio but no task built it.
 - [x] 3.18 Wire-format specification for the RPC (follow-up to ADR 0002): framing, protocol version in the first frame, and the message set for `ObjectService`, blob upload, changeset creation, ref reads and subscriptions, landing, merge, rebase and revert, in `docs/`
-- [ ] 3.19 Network transport for the server: serve the wire protocol over TCP with TLS (and a unix socket for local use), with per-connection limits, a hook where authentication plugs in (task 7.1), and a client library for the other side
+- [x] 3.19 Network transport for the server: serve the wire protocol over TCP with TLS (and a unix socket for local use), with per-connection limits, a hook where authentication plugs in (task 7.1), and a client library for the other side
 - [ ] 3.20 The server process: `graftwood-server` reads a config file and environment, opens the stores (SQLite and filesystem or S3), serves the transport, logs, answers a health check, and shuts down gracefully
 - [x] 3.21 Shared API types: the data types that requests carry and operations return (outcomes, conflicts, requests, history pages) move from the server into `proto`, so a client can use them without the storage code. A prerequisite for 3.18
 
