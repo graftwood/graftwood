@@ -91,7 +91,7 @@ Goal: fast ancestry, blame and history queries without a local repo.
 Exit criteria: each type can be computed eagerly or lazily and passes tests against a naive reference implementation.
 Depends: Phase 3 (3.4 and 3.8).
 
-- [ ] 4.1 Derived-data framework: recursive from parents, eager or deferred, written back to the store
+- [x] 4.1 Derived-data framework: recursive from parents, eager or deferred, written back to the store
 - [ ] 4.2 Backfill and recompute tooling (needed whenever a derived type changes)
 - [ ] 4.3 Generation numbers and commit-graph skip lists
 - [ ] 4.4 Fast merge-base and ancestry queries on skip lists (replaces 3.9's naive version)

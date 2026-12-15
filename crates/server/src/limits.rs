@@ -29,6 +29,10 @@ pub struct Limits {
     pub max_wait: Duration,
     /// Most log entries one call to list unlanded changesets looks at.
     pub max_unlanded_scan: usize,
+    /// Most changesets one derived-data request may compute. A longer
+    /// uncomputed history is filled in by repeated calls, oldest first, which
+    /// is what backfilling does (task 4.2).
+    pub max_derive_steps: usize,
 }
 
 impl Default for Limits {
@@ -44,6 +48,7 @@ impl Default for Limits {
             max_ref_updates_page: 1000,
             max_wait: Duration::from_secs(60),
             max_unlanded_scan: 10_000,
+            max_derive_steps: 100_000,
         }
     }
 }
