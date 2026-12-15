@@ -6,7 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The repo is a freshly scaffolded Rust Cargo workspace (edition 2024, no external dependencies yet). Libraries hold only type and trait definitions, and the binaries are stubs that print "not yet implemented".
 
-Progress is tracked in `ROADMAP.md`. When you finish a roadmap item, check it off in the same change.
+Progress is tracked in `ROADMAP.md`. When you finish a roadmap item, check it off in the same change. Project skills in `.claude/skills/` (`roadmap`, `adr`) describe how to update the roadmap and record decisions.
+
+A project hook (`.claude/settings.json`) runs `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` after every edit to a `.rs` file. It reformats the file on disk, so re-read a file before editing it again if an edit fails to match. Clippy failures are reported back and must be fixed.
 
 ### Commands
 - `cargo build` / `cargo clippy --all-targets` / `cargo fmt --check`
