@@ -24,6 +24,7 @@ pub mod revert;
 pub mod service;
 pub mod signal;
 pub mod tree_ops;
+pub mod unlanded;
 
 #[cfg(test)]
 pub(crate) mod testutil;
@@ -44,6 +45,7 @@ pub use rebase::{RebaseOutcome, StackRebase};
 pub use refs::{MoveMode, RefMove, is_allowed_ref_name};
 pub use revert::{RevertOutcome, RevertRequest};
 pub use tree_ops::{ChangeError, FileEntry};
+pub use unlanded::UnlandedPage;
 
 /// The server logic over a blob store `B` and a metadata store `M`.
 pub struct Server<B, M> {
