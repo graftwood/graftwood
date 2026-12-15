@@ -52,7 +52,7 @@ Depends: Phase 1, 0.6.
 
 ## Phase 3: Server write path and core queries (`server`)
 Goal: a working server that creates changesets, answers object queries and moves refs.
-Exit criteria: a scripted test creates changesets, moves `main`, and reads trees and blobs back through `ObjectService`.
+Exit criteria: a scripted test creates changesets, moves `main`, and reads trees and blobs back through `ObjectService`. Met by `crates/server/tests/phase3.rs`, which runs against memory and against durable stores and survives a restart.
 Depends: Phase 2, 0.5.
 
 Write path:

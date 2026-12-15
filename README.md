@@ -51,7 +51,7 @@ Reads go down the tiers and are answered by the nearest one that has the object.
 | `crates/core` | lib | Objects, changesets, refs, derived-data trait |
 | `crates/proto` | lib | The `ObjectService` RPC surface shared by all tiers |
 | `crates/store` | lib | Storage traits and backends: memory, filesystem, SQLite and S3 |
-| `crates/server` | bin | Authoritative tier |
+| `crates/server` | lib + bin | Authoritative tier: creates, lands, merges, rebases and reverts changesets, and answers object queries |
 | `crates/cache` | bin | Regional tree and blob cache |
 | `crates/daemon` | bin | Per-node shared object store |
 | `crates/cli` | bin `gw` | The client |
