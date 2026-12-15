@@ -33,6 +33,9 @@ pub struct Limits {
     /// uncomputed history is filled in by repeated calls, oldest first, which
     /// is what backfilling does (task 4.2).
     pub max_derive_steps: usize,
+    /// Most changesets one path-history call examines. A call that reaches it
+    /// returns what it found with a cursor to continue from.
+    pub max_path_scan: usize,
 }
 
 impl Default for Limits {
@@ -49,6 +52,7 @@ impl Default for Limits {
             max_wait: Duration::from_secs(60),
             max_unlanded_scan: 10_000,
             max_derive_steps: 100_000,
+            max_path_scan: 100_000,
         }
     }
 }
