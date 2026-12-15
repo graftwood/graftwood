@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-The repo is a freshly scaffolded Rust Cargo workspace (edition 2024). `core` is being built out in Phase 1 (see `ROADMAP.md`), `proto` and `store` hold only trait definitions, and the binaries are stubs that print "not yet implemented".
+The repo is a freshly scaffolded Rust Cargo workspace (edition 2024). `core` implements the Phase 1 data model (IDs, paths, trees, changesets, canonical encoding, blob framing, integrity checks), `proto` and `store` hold only trait definitions, and the binaries are stubs that print "not yet implemented".
 
 Progress is tracked in `ROADMAP.md`. When you finish a roadmap item, check it off in the same change. Project skills in `.claude/skills/` (`roadmap`, `adr`) describe how to update the roadmap and record decisions.
 
@@ -26,7 +26,7 @@ Manage branches and PRs with the `gh-stack` skill (`gh stack`), even for a singl
 - `server`, `cache`, `daemon` (bins): the three tiers described below.
 - `cli` (bin `gw`): the client.
 
-Bin crates list no dependencies yet. Add path dependencies (and matching `[workspace.dependencies]` entries for proto and store) as they start using them. Third-party dependencies are added per crate with `cargo add` and must pass `cargo deny check`. IDs are `[u8; 32]` BLAKE3 hashes. Design decisions are recorded as ADRs in `docs/adr/` (hash, RPC, metadata store, multi-repo model, canonical encoding, blob store, platforms, CLI name). Read them before changing those areas.
+Bin crates list no dependencies yet. Add path dependencies (and matching `[workspace.dependencies]` entries for proto and store) as they start using them. Third-party dependencies are added per crate with `cargo add` and must pass `cargo deny check`. The byte-level object format is specified in `docs/encoding.md`. `crates/core/tests/golden.rs` pins exact bytes and IDs: if a golden test fails, an ID or encoding changed. Revert the change or treat it as a format change (new format version or hash context, plus an ADR). Never regenerate the vectors just to make tests pass. IDs are `[u8; 32]` BLAKE3 hashes. Design decisions are recorded as ADRs in `docs/adr/` (hash, RPC, metadata store, multi-repo model, canonical encoding, blob store, platforms, CLI name). Read them before changing those areas.
 
 ## Project: graftwood
 
