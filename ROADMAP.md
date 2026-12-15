@@ -48,7 +48,7 @@ Depends: Phase 1, 0.6.
 - [x] 2.6 Derived-data table(s): keyed by (type, changeset ID), written back by the server
 - [x] 2.7 Index for changeset lookup by ancestry (parents, generation numbers)
 - [x] 2.8 S3-compatible `BlobStore`
-- [ ] 2.9 Crash-safety and concurrent-writer tests
+- [x] 2.9 Crash-safety and concurrent-writer tests
 
 ## Phase 3: Server write path and core queries (`server`)
 Goal: a working server that creates changesets, answers object queries and moves refs.
