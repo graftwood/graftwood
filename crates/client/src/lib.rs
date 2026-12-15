@@ -8,6 +8,8 @@
 //! checks it against the ID asked for, so a damaged or lying server cannot
 //! hand back the wrong content.
 
+pub mod cache;
+
 use std::fmt;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
