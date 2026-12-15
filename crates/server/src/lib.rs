@@ -7,8 +7,13 @@
 //! into it.
 
 pub mod blobs;
+pub mod changesets;
 pub mod error;
 pub mod limits;
+pub mod tree_ops;
+
+#[cfg(test)]
+pub(crate) mod testutil;
 
 use std::sync::Arc;
 
@@ -16,6 +21,7 @@ use graftwood_store::{BlobStore, MemoryStore, MetaStore};
 
 pub use error::ServerError;
 pub use limits::Limits;
+pub use tree_ops::{ChangeError, FileEntry};
 
 /// The server logic over a blob store `B` and a metadata store `M`.
 pub struct Server<B, M> {
