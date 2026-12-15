@@ -21,6 +21,7 @@ pub mod merge_op;
 pub mod rebase;
 pub mod refs;
 pub mod revert;
+pub mod signal;
 pub mod tree_ops;
 
 #[cfg(test)]
@@ -48,6 +49,7 @@ pub struct Server<B, M> {
     blobs: B,
     meta: M,
     limits: Limits,
+    ref_signal: signal::RefSignal,
 }
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
@@ -56,6 +58,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             blobs,
             meta,
             limits: Limits::default(),
+            ref_signal: signal::RefSignal::default(),
         }
     }
 
@@ -86,5 +89,11 @@ impl InMemoryServer {
     pub fn in_memory() -> Self {
         let store = Arc::new(MemoryStore::new());
         Server::new(Arc::clone(&store), store)
+    }
+}
+
+impl<B, M> Server<B, M> {
+    pub(crate) fn ref_signal(&self) -> &signal::RefSignal {
+        &self.ref_signal
     }
 }
