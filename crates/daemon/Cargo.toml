@@ -1,0 +1,12 @@
+[package]
+name = "graftwood-daemon"
+description = "Per-node object store shared by local jobs"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "graftwood-daemon"
+path = "src/main.rs"
+
+[dependencies]

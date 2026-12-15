@@ -4,9 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-This repository currently contains only a `LICENSE` file and a single "Initial commit". There is no source code, build system, test suite, or README yet, so there are no build, lint, or test commands.
+The repo is a freshly scaffolded Rust Cargo workspace (edition 2024, no external dependencies yet). Libraries hold only type and trait definitions, and the binaries are stubs that print "not yet implemented".
 
-Once code is added, update this file with the build/lint/test commands (including how to run a single test) and the architecture as actually implemented.
+### Commands
+- `cargo build` / `cargo clippy --all-targets` / `cargo fmt --check`
+- `cargo test` runs all tests, and `cargo test -p graftwood-core <name>` runs a single test. There are no tests yet.
+
+### Workspace layout (`crates/`)
+- `core` (lib): objects, changesets, refs, derived-data trait. Everything else depends on it.
+- `proto` (lib): `ObjectService` trait. The server, cache and daemon are meant to implement it identically.
+- `store` (lib): `BlobStore`, `ChangesetLog` and `RefStore` traits. The ref store uses compare-and-swap.
+- `server`, `cache`, `daemon` (bins): the three tiers described below.
+- `cli` (bin `gw`): the client. The name `gw` is a placeholder, so rename it if you prefer.
+
+Bin crates list no dependencies yet. Add path dependencies (and matching `[workspace.dependencies]` entries for proto and store) as they start using them. `ObjectId` types are raw `[u8; 32]`, and the hash function is still undecided.
 
 ## Project: graftwood
 

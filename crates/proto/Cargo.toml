@@ -1,0 +1,10 @@
+[package]
+name = "graftwood-proto"
+description = "RPC surface shared by server, cache and daemon"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+
+[dependencies]
+graftwood-core.workspace = true

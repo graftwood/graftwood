@@ -1,0 +1,10 @@
+[package]
+name = "graftwood-store"
+description = "Storage traits and in-memory implementations"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+
+[dependencies]
+graftwood-core.workspace = true

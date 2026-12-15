@@ -1,0 +1,12 @@
+[package]
+name = "graftwood-server"
+description = "Authoritative tier: changesets, merges, derived data"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "graftwood-server"
+path = "src/main.rs"
+
+[dependencies]

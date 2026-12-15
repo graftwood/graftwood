@@ -1,0 +1,12 @@
+[package]
+name = "graftwood-cache"
+description = "Regional tree and blob cache tier"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+
+[[bin]]
+name = "graftwood-cache"
+path = "src/main.rs"
+
+[dependencies]
