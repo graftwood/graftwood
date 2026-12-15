@@ -13,6 +13,7 @@ pub mod error;
 pub mod graph;
 pub mod idempotency;
 pub mod limits;
+pub mod refs;
 pub mod tree_ops;
 
 #[cfg(test)]
@@ -25,6 +26,7 @@ use graftwood_store::{BlobStore, MemoryStore, MetaStore};
 pub use create::{CreatedChangeset, NewChangeset};
 pub use error::ServerError;
 pub use limits::Limits;
+pub use refs::{MoveMode, RefMove, is_allowed_ref_name};
 pub use tree_ops::{ChangeError, FileEntry};
 
 /// The server logic over a blob store `B` and a metadata store `M`.

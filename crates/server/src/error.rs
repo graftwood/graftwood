@@ -5,7 +5,7 @@ use std::fmt;
 
 use graftwood_core::blob::BlobTooLarge;
 use graftwood_core::integrity::IntegrityError;
-use graftwood_core::{BlobId, ChangesetError, ChangesetId, TreeId};
+use graftwood_core::{BlobId, ChangesetError, ChangesetId, RefName, TreeId};
 use graftwood_store::StoreError;
 
 use crate::tree_ops::ChangeError;
@@ -42,6 +42,16 @@ pub enum ServerError {
         limit: usize,
         got: usize,
     },
+    /// Only `main` and `release/*` may be refs.
+    RefNotAllowed(RefName),
+    /// `main` is permanent and cannot be deleted.
+    RefNotDeletable(RefName),
+    /// A move would discard history: the new changeset does not descend from
+    /// the ref's current value.
+    NotFastForward {
+        current: ChangesetId,
+        new: ChangesetId,
+    },
     /// A request named more items than one call accepts.
     TooMany {
         what: &'static str,
@@ -66,6 +76,19 @@ impl fmt::Display for ServerError {
             Self::InvalidChangeset(err) => write!(f, "invalid changeset: {err}"),
             Self::TooLong { what, limit, got } => {
                 write!(f, "{what} is {got} bytes, the limit is {limit}")
+            }
+            Self::RefNotAllowed(name) => {
+                write!(
+                    f,
+                    "{name} is not an allowed ref: only `main` and `release/*` are"
+                )
+            }
+            Self::RefNotDeletable(name) => write!(f, "the ref {name} cannot be deleted"),
+            Self::NotFastForward { current, new } => {
+                write!(
+                    f,
+                    "{new} does not descend from the ref's current value {current}"
+                )
             }
             Self::TooMany { what, limit, got } => {
                 write!(f, "{got} {what} in one request, the limit is {limit}")
