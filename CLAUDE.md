@@ -1,0 +1,59 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Repository state
+
+This repository currently contains only a `LICENSE` file and a single "Initial commit". There is no source code, build system, test suite, or README yet, so there are no build, lint, or test commands.
+
+Once code is added, update this file with the build/lint/test commands (including how to run a single test) and the architecture as actually implemented.
+
+## Project: graftwood
+
+graftwood is an implementation of Anthropic's **Scion**, a centralized, service-oriented version control system, as described in https://www.anthropic.com/research/redesigning-source-control. The notes below come from that page. They are the design target, not a description of existing code. Scion's source is not public, so treat the unspecified items below as open design decisions.
+
+### Design principles
+- **Clients are always online.** They fetch on demand and keep only a bounded local object cache.
+- **Client-server asymmetry.** The server answers history and blame queries, creates commits, and performs merges and rebases. The client lays out the working copy, watches the filesystem, and provides ergonomics.
+- **Source control as a service.** Every query is exposed through an API, so jobs (bisect, revert, CI) need no local repo.
+- **Horizontal scalability.** No component holds a fully materialized copy. There are no packfiles, so no repo maintenance.
+- **Cheap, lock-free commits.** Cost scales with change size, not repo size. Refs are discouraged except for main and release branches.
+- **Optional, sparse working copy.** Sparse checkouts (requested directories only) and virtualized checkouts (files materialized on demand) are central. Writes can go through the API with no checkout.
+
+### Data model
+- **Changeset** is the unit of work and an entry in a write-ahead log. It stores the files changed relative to its first parent, plus content-addressed pointers to compressed blobs. It does not point to a tree as a git commit does. Changesets are created server-side.
+- **Refs** are separate from changesets. Moving a ref is a compare-and-swap on a single row (Scion uses Spanner).
+- **Derived data** is everything outside the changeset: file blame, path history, and skip lists for the commit graph. Each type is defined recursively from its parents' values. Types can be computed eagerly or deferred, and internals can change without changing the client. Copy-detection indices and path-based search were added later.
+- Blobs live in content-addressed, immutable blob storage.
+
+### Protocol and fetch model
+- The client (`scn` in Scion) does not tell the server what it already has. Starting from a root tree, it requests missing trees recursively, then blobs.
+- Every request is for an immutable, content-addressed object, so any cache can answer it. Fetches are resumable, with no giant packfile response.
+- Sparse and virtualized checkouts need no special protocol support, because the client never requests trees it does not want.
+
+### Components (three tiers, identical RPCs)
+- **server** (`scion-server`) is authoritative. It serves APIs for changesets, diffs, merge bases and blobs, and it computes derived data on the fly.
+- **cache** (`scion-cache`) is a regional tree and blob cache. It serves objects from memory in the daemon's disk format. On a miss it asks the server.
+- **daemon** (`scion-daemon`) runs one per node and the client talks to it over a socket. It shares objects across jobs on the node and talks only to the regional cache.
+- Tiering is strictly enforced to isolate failure domains. A cache failure must not overwhelm the servers. Each tier keeps a cache hit rate above 99% and holds no long-lived state.
+
+### Workflows
+- Commits, rebases and merges happen server-side, so there is no push.
+- CI can ask the server for a diff against a merge base, history, blame, and merge-base computation without a checkout.
+- There is no global merge-queue lock. Scion relies on post-merge and pre-deploy testing instead, and conflicts are resolved afterward.
+- Code review (Antique in Anthropic's setup) is a separate system and out of scope unless decided otherwise.
+
+### Access control and testing
+- Permissions can be applied per directory, so sensitive code doesn't force splitting the monorepo.
+- Scion is tested with hermetic simulations of infrastructure and source-control interactions, fuzzing, and rate limiting.
+
+### Not specified by the source (open design decisions)
+- CLI commands and syntax, wire format, RPC schemas, and on-disk or database schemas.
+- Merge and rebase algorithms and conflict semantics.
+- The permission model and how it is enforced.
+- How the client monitors the filesystem, and its local cache bounds.
+- Git interoperability. The page only mentions a one-way git-to-Scion ingestion pipeline used for migration.
+- The ref API and ref types beyond main and release branches.
+
+### Scale targets from the source
+About 2,500 merged changes per day in May 2026 and over 30,000 by September. Main-branch history of almost 100 GB. About 25 million CI checkouts per day.
