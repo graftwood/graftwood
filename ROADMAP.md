@@ -41,7 +41,7 @@ Exit criteria: every implementation passes the shared conformance suite, and cra
 Depends: Phase 1, 0.6.
 
 - [x] 2.1 Shared conformance test suite (generic over trait implementations)
-- [ ] 2.2 In-memory `BlobStore`, `ChangesetLog`, `RefStore`
+- [x] 2.2 In-memory `BlobStore`, `ChangesetLog`, `RefStore`
 - [ ] 2.3 Local-filesystem `BlobStore` (atomic writes, content-address layout)
 - [ ] 2.4 Durable `ChangesetLog` (append-only, idempotent on repeated append of the same ID)
 - [ ] 2.5 Durable `RefStore` with real compare-and-swap, and a ref-update log for subscribers
