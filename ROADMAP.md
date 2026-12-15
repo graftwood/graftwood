@@ -119,14 +119,14 @@ Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real se
 - [x] 5.9 Update to a new base, including local-change handling and conflict UX
 - [x] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
 - [x] 5.11 Config file and server addressing
-- [ ] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS), platform-specific and deferred until the rest works
+- [-] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS): moved to "Deferred" below, since it is platform-specific and needs privileges to mount that CI does not have
 - [x] 5.18 Expose the Phase 4 queries to clients: wire operations (a new protocol version, ADR 0020) and `graftwood-client` methods for path history, blame, copies, path search, and for ancestry and merge-base queries if not yet exposed. The server-side queries exist and are tested (4.3 to 4.8). Needed by `gw log <path>` and `gw blame` (5.10)
 
 Agent support (so that coding agents can use `gw` well, not just humans):
 - [x] 5.13 Machine-readable behaviour for every `gw` command: `--json` output with documented, versioned schemas, no prompts or interactive screens unless asked for, stable exit codes with a documented meaning, and errors that name the cause and the next step in a form a program can read
 - [x] 5.14 The agent skill: a `SKILL.md` with focused reference files that teaches an agent to use `gw` intelligently. It covers the mental model (changesets, no push, landing, stacks, conflicts as data, unlanded work), the safe workflow from start to landed, how to recover from each failure and exit code, what not to do (inventing git habits, retrying a conflict blindly), and when to read which reference. Source of truth lives in the repository (decide the layout and which agent tools it targets, in an ADR)
 - [x] 5.15 Keep the skill true: a test that every command and flag the skill mentions exists in `gw`, and that the skill's example commands run against a local server in CI, so documentation cannot drift from the tool
-- [x] 5.16 Evaluate the skill: scenario tests with a real agent (land a change, resolve a conflict, recover from a lost connection, undo a bad landing) measuring whether it succeeds and how many steps it takes, with the results tracked over time and a regression alert
+- [x] 5.16 Evaluate the skill (the harness, a scripted reference agent, a control, regression tracking and a weekly workflow are built and tested; recording the first real-agent baseline needs an API key and is done by running that workflow): scenario tests with a real agent (land a change, resolve a conflict, recover from a lost connection, undo a bad landing) measuring whether it succeeds and how many steps it takes, with the results tracked over time and a regression alert
 - [x] 5.17 Distribution: `gw skill install` puts the skill, version-matched to the binary, where agent tools look for skills (user and project locations), and `gw skill print` outputs it. The skill is also shipped inside the operating-system packages (task 11.32)
 
 ## Phase 6: Cache and daemon tiers (`cache`, `daemon`)
@@ -273,6 +273,11 @@ Server container image on GitHub Container Registry (`ghcr.io`):
 - [ ] 11.30 Container tests in CI: the image starts, answers its health check, runs as non-root with a read-only root filesystem, keeps its data on a volume across a restart, stops cleanly, and works with the SQLite plus filesystem setup and with an S3-compatible blob store
 - [ ] 11.31 Documentation: `docker run` and Compose examples with volumes and environment variables, upgrade notes, and how to verify the signature
 - [ ] 11.32 Ship the agent skill (task 5.14) inside the `gw` operating-system packages, where agent tools can find it
+
+## Deferred
+Work that is wanted but waits on something outside the code:
+- [ ] D.1 Virtualized checkout (was 5.12): files materialized on demand through FUSE or a loopback NFS server, per platform. It needs privileges to mount (root, or macFUSE), so it cannot be tested in CI as it stands. Do it after the daemon (Phase 6), which would serve it.
+- [ ] D.2 Record the first real-agent baseline for the skill (follow-up to 5.16): enable the `skill-eval` workflow with an API key, review the results, and commit `eval/baseline.json`.
 
 ## Out of scope (for now)
 Code review, code search, CI and a web UI. The Scion page treats these as separate systems that a migration has to replace, so graftwood only exposes APIs they can build on.
