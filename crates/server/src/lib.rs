@@ -9,6 +9,7 @@
 pub mod blobs;
 pub mod changesets;
 pub mod create;
+pub mod diff;
 pub mod error;
 pub mod graph;
 pub mod idempotency;
@@ -24,6 +25,7 @@ use std::sync::Arc;
 use graftwood_store::{BlobStore, MemoryStore, MetaStore};
 
 pub use create::{CreatedChangeset, NewChangeset};
+pub use diff::{DiffEntry, MergeBaseDiff};
 pub use error::ServerError;
 pub use limits::Limits;
 pub use refs::{MoveMode, RefMove, is_allowed_ref_name};

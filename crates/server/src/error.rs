@@ -52,6 +52,9 @@ pub enum ServerError {
         current: ChangesetId,
         new: ChangesetId,
     },
+    /// Two histories share more than one best common ancestor (they have
+    /// merged each other), so there is no single base to compare against.
+    MultipleMergeBases(Vec<ChangesetId>),
     /// A request named more items than one call accepts.
     TooMany {
         what: &'static str,
@@ -89,6 +92,9 @@ impl fmt::Display for ServerError {
                     f,
                     "{new} does not descend from the ref's current value {current}"
                 )
+            }
+            Self::MultipleMergeBases(bases) => {
+                write!(f, "the histories have {} merge bases, not one", bases.len())
             }
             Self::TooMany { what, limit, got } => {
                 write!(f, "{got} {what} in one request, the limit is {limit}")
