@@ -1,0 +1,176 @@
+# graftwood roadmap
+
+Tracks progress toward a Scion-style centralized version control system (see `CLAUDE.md` for the design source). Check items off as they land and note the commit or PR beside them.
+
+Legend: `[x]` done, `[~]` in progress, `[ ]` not started. Task IDs (`3.4`) are stable, so reference them in commits. "Depends" lists the tasks that must land first.
+
+## Phase 0: Foundations
+Goal: settle the decisions every later phase builds on.
+Exit criteria: ADRs written for 0.4 to 0.9, CI green on an empty test suite.
+
+- [x] 0.1 Repo, LICENSE, `CLAUDE.md`
+- [x] 0.2 Cargo workspace scaffold (`core`, `proto`, `store`, `server`, `cache`, `daemon`, `cli`)
+- [x] 0.3 Scion feature extraction recorded in `CLAUDE.md`
+- [ ] 0.4 Decide the hash function (e.g. blake3), ID encoding (hex or base32) and domain separation between blob, tree and changeset hashes
+- [ ] 0.5 Decide the serialization format (a canonical, stable encoding is required because it feeds hashes) and the RPC framework (tonic/gRPC or custom framing over tokio)
+- [ ] 0.6 Decide the metadata store (Spanner stand-in: SQLite for dev, then Postgres or FoundationDB) and the blob store (local FS, then S3-compatible)
+- [ ] 0.7 Decide the repository model: one monorepo per deployment, or multiple repos in one service. This affects every key and API.
+- [ ] 0.8 Decide platform support (macOS, Linux; Windows or not), path encoding (UTF-8 only?), case sensitivity, symlinks and executable bits
+- [ ] 0.9 Decide the CLI name (`gw` is a placeholder)
+- [ ] 0.10 CI: build, clippy, fmt, test, plus `cargo deny` or an audit
+- [ ] 0.11 Add an `docs/adr/` directory and record each decision above
+
+## Phase 1: Core data model (`core`)
+Goal: canonical, hashable objects with no I/O.
+Exit criteria: round-trip and hash-stability tests pass, and golden test vectors are committed.
+Depends: 0.4, 0.5, 0.8.
+
+- [ ] 1.1 Hashing module and `BlobId` / `TreeId` / `ChangesetId` constructors
+- [ ] 1.2 `Tree` canonical encoding (sorted entries, entry kinds: file, executable, symlink, dir)
+- [ ] 1.3 `Changeset` canonical encoding and ID derivation
+- [ ] 1.4 Path type with validation and normalization (no `..`, no empty components, length limits)
+- [ ] 1.5 Compression framing for blobs (blobs are stored compressed and content-addressed)
+- [ ] 1.6 Large-file policy: size limit or chunking decision, and binary file handling
+- [ ] 1.7 Integrity verification helpers: re-hash on fetch and reject mismatches
+- [ ] 1.8 Golden test vectors and property tests (encode/decode round-trips, hash stability across versions)
+
+## Phase 2: Storage (`store`)
+Goal: durable, swappable storage behind the existing traits.
+Exit criteria: every implementation passes the shared conformance suite, and crash-safety is tested.
+Depends: Phase 1, 0.6.
+
+- [ ] 2.1 Shared conformance test suite (generic over trait implementations)
+- [ ] 2.2 In-memory `BlobStore`, `ChangesetLog`, `RefStore`
+- [ ] 2.3 Local-filesystem `BlobStore` (atomic writes, content-address layout)
+- [ ] 2.4 Durable `ChangesetLog` (append-only, idempotent on repeated append of the same ID)
+- [ ] 2.5 Durable `RefStore` with real compare-and-swap, and a ref-update log for subscribers
+- [ ] 2.6 Derived-data table(s): keyed by (type, changeset ID), written back by the server
+- [ ] 2.7 Index for changeset lookup by ancestry (parents, generation numbers)
+- [ ] 2.8 S3-compatible `BlobStore`
+- [ ] 2.9 Crash-safety and concurrent-writer tests
+
+## Phase 3: Server write path and core queries (`server`)
+Goal: a working server that creates changesets, answers object queries and moves refs.
+Exit criteria: a scripted test creates changesets, moves `main`, and reads trees and blobs back through `ObjectService`.
+Depends: Phase 2, 0.5.
+
+Write path:
+- [ ] 3.1 Blob upload API (content-addressed, idempotent, verifies the hash)
+- [ ] 3.2 Create a changeset from a list of changes against a parent (server-side, no push)
+- [ ] 3.3 Idempotency and retry semantics for changeset creation
+- [ ] 3.4 Tree materialization at a changeset by applying changes along the first-parent chain (cached, since changesets store only deltas)
+- [ ] 3.5 Ref move via compare-and-swap (main and release refs only), with the update log
+- [ ] 3.6 Land flow: submit a changeset based on a stale `main`, and the server rebases it onto the current head (this is the main agent-scale workflow)
+- [ ] 3.7 Lifecycle of unlanded (unreferenced) changesets, since there are no per-change refs: retention, visibility and cleanup
+
+Query path:
+- [ ] 3.8 `ObjectService` implementation: get changeset, tree, blob
+- [ ] 3.9 Merge-base computation (naive first, then via skip lists in Phase 4)
+- [ ] 3.10 Diff between two changesets and diff against a merge base
+- [ ] 3.11 Paginated history API
+- [ ] 3.12 Ref read and ref-update subscription API (CI needs "main moved" notifications)
+
+Merging:
+- [ ] 3.13 Three-way tree merge algorithm and conflict representation (open design decision)
+- [ ] 3.14 Server-side merge
+- [ ] 3.15 Server-side rebase
+- [ ] 3.16 Revert API (create a changeset that undoes a given one)
+
+## Phase 4: Derived data
+Goal: fast ancestry, blame and history queries without a local repo.
+Exit criteria: each type can be computed eagerly or lazily and passes tests against a naive reference implementation.
+Depends: Phase 3 (3.4 and 3.8).
+
+- [ ] 4.1 Derived-data framework: recursive from parents, eager or deferred, written back to the store
+- [ ] 4.2 Backfill and recompute tooling (needed whenever a derived type changes)
+- [ ] 4.3 Generation numbers and commit-graph skip lists
+- [ ] 4.4 Fast merge-base and ancestry queries on skip lists (replaces 3.9's naive version)
+- [ ] 4.5 Path history
+- [ ] 4.6 File blame
+- [ ] 4.7 Copy and rename detection
+- [ ] 4.8 Path-based file search
+
+## Phase 5: Client and working copy (`cli`)
+Goal: a usable client that never needs a full local copy.
+Exit criteria: check out, edit, commit and update against a local server, including a sparse checkout.
+Depends: Phase 3.
+
+- [ ] 5.1 Client library with a bounded local object cache and eviction policy
+- [ ] 5.2 Tree-then-blob negotiation (the client requests only objects it lacks, recursively)
+- [ ] 5.3 Resumable fetch and request coalescing
+- [ ] 5.4 Full checkout and working-copy state tracking
+- [ ] 5.5 Sparse checkout (requested directories only)
+- [ ] 5.6 Ignore rules
+- [ ] 5.7 Filesystem change monitoring (watcher, with a fallback scan)
+- [ ] 5.8 Commit from a working copy (upload blobs, server creates the changeset)
+- [ ] 5.9 Update to a new base, including local-change handling and conflict UX
+- [ ] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
+- [ ] 5.11 Config file and server addressing
+- [ ] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS), platform-specific and deferred until the rest works
+
+## Phase 6: Cache and daemon tiers (`cache`, `daemon`)
+Goal: serve reads from nearby, immutable caches so the server isn't the bottleneck.
+Exit criteria: failure-isolation test passes and hit rates are measured.
+Depends: Phase 5 (5.2) and 3.8.
+
+- [ ] 6.1 Identical `ObjectService` RPCs across all three tiers, with strictly enforced tiering (daemon talks only to the cache, cache only to the server)
+- [ ] 6.2 `cache`: regional tree and blob cache, falls through to the server on a miss
+- [ ] 6.3 `cache`: request coalescing and thundering-herd protection
+- [ ] 6.4 `cache`: eviction policy and memory bounds
+- [ ] 6.5 `daemon`: per-node shared object store with a socket API
+- [ ] 6.6 `daemon`: periodically refreshed snapshot as a warm start
+- [ ] 6.7 Hit-rate metrics per tier (target above 99%)
+- [ ] 6.8 Failure-domain isolation test: a cache outage must not overwhelm the server
+- [ ] 6.9 Client discovers and falls back across tiers
+
+## Phase 7: Service features
+Goal: what makes it usable by many CI jobs and agents.
+Exit criteria: authenticated clients, per-directory permissions enforced on every read and write path.
+Depends: Phase 3, Phase 4.
+
+- [ ] 7.1 Authentication (identity for clients, CI jobs and agents) and service-to-service auth between tiers
+- [ ] 7.2 Decide the permission model, then enforce per-directory access control
+- [ ] 7.3 Enforce permissions in caches and the daemon too, not only the server (cached objects must not leak across permission boundaries)
+- [ ] 7.4 CI-facing APIs: diff against a merge base, history, blame, with no local repo
+- [ ] 7.5 Event or webhook interface for CI triggers (builds on 3.12)
+- [ ] 7.6 Example automations built on the API: bisect and revert
+- [ ] 7.7 Merge flow without a global lock, with hooks for post-merge and pre-deploy testing
+- [ ] 7.8 API versioning and compatibility policy
+
+## Phase 8: Operations and hardening
+Goal: safe to run and to recover.
+Exit criteria: soak, simulation and fault-injection suites pass, and a restore from backup is rehearsed.
+Depends: the phases above, mostly Phase 3 and Phase 6.
+
+- [ ] 8.1 Configuration, health checks, graceful shutdown
+- [ ] 8.2 Metrics and tracing across all tiers
+- [ ] 8.3 Rate limiting and quotas
+- [ ] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)
+- [ ] 8.5 Integrity checker (an fsck equivalent: verify hashes and reachability)
+- [ ] 8.6 Backup, restore and disaster-recovery runbook
+- [ ] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
+- [ ] 8.8 Fuzzing of encoders, path handling and RPC handlers
+- [ ] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
+- [ ] 8.10 Packaging and deployment (container images, example manifests)
+
+## Phase 9: Migration and interop
+Goal: bring existing history in.
+Exit criteria: a real git repository imports and its history, blame and diffs match git's.
+Depends: Phase 3, Phase 4.
+
+- [ ] 9.1 One-way git to graftwood ingestion pipeline (first-parent changesets, blob dedup)
+- [ ] 9.2 Verification tool comparing imported history against git
+- [ ] 9.3 Incremental ingestion for a repo still in use
+- [ ] 9.4 Decide whether any interop beyond ingestion is in scope
+
+## Out of scope (for now)
+Code review, code search, CI and a web UI. The Scion page treats these as separate systems that a migration has to replace, so graftwood only exposes APIs they can build on.
+
+## Open design decisions
+Carried over from the Scion page, which leaves these unspecified. Each is resolved by a task above:
+- CLI syntax, wire format, RPC schemas, on-disk and database schemas (0.5, 1.x, 2.x)
+- Merge and rebase algorithms and conflict semantics (3.13)
+- Permission model and enforcement (7.2, 7.3)
+- Client filesystem monitoring and local cache bounds (5.1, 5.7)
+- Ref API and ref types beyond main and release branches (3.5)
+- Lifecycle of unlanded changesets (3.7, 8.4)

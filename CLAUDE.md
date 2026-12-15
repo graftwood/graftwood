@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The repo is a freshly scaffolded Rust Cargo workspace (edition 2024, no external dependencies yet). Libraries hold only type and trait definitions, and the binaries are stubs that print "not yet implemented".
 
+Progress is tracked in `ROADMAP.md`. When you finish a roadmap item, check it off in the same change.
+
 ### Commands
 - `cargo build` / `cargo clippy --all-targets` / `cargo fmt --check`
 - `cargo test` runs all tests, and `cargo test -p graftwood-core <name>` runs a single test. There are no tests yet.
