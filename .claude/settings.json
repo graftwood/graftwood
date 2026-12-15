@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path // .tool_response.filePath' | { read -r f; case \"$f\" in *.rs) cargo fmt --all && out=$(cargo clippy --workspace --all-targets -- -D warnings 2>&1) || { echo \"$out\" >&2; exit 2; };; esac; }",
+            "timeout": 180,
+            "statusMessage": "cargo fmt + clippy"
+          }
+        ]
+      }
+    ]
+  }
+}
