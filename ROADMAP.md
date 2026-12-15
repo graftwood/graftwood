@@ -73,7 +73,7 @@ Query path:
 
 Merging:
 - [x] 3.13 Three-way tree merge algorithm and conflict representation (open design decision)
-- [ ] 3.14 Server-side merge
+- [x] 3.14 Server-side merge
 - [ ] 3.15 Server-side rebase
 - [ ] 3.16 Revert API (create a changeset that undoes a given one)
 

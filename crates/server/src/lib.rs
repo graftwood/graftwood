@@ -15,6 +15,7 @@ pub mod graph;
 pub mod idempotency;
 pub mod limits;
 pub mod merge;
+pub mod merge_op;
 pub mod refs;
 pub mod tree_ops;
 
@@ -30,6 +31,7 @@ pub use diff::{DiffEntry, MergeBaseDiff};
 pub use error::ServerError;
 pub use limits::Limits;
 pub use merge::{Conflict, ConflictKind, MergeEntry, TreeMerge};
+pub use merge_op::{MergeOutcome, MergeRequest};
 pub use refs::{MoveMode, RefMove, is_allowed_ref_name};
 pub use tree_ops::{ChangeError, FileEntry};
 
