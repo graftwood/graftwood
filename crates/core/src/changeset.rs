@@ -4,8 +4,7 @@
 
 use crate::object::BlobId;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ChangesetId(pub [u8; 32]);
+pub use crate::id::ChangesetId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
