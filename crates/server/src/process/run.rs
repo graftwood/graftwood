@@ -15,6 +15,7 @@ use tokio::sync::watch;
 use super::config::{Blobs, Config, Secrets};
 use super::health;
 use crate::Server;
+use crate::derive::{KINDS, Maintenance};
 use crate::net::{AllowAll, Authenticator, Listener, StaticToken, serve, tls};
 
 const USAGE: &str = "\
@@ -28,6 +29,12 @@ COMMANDS:
     health         Ask a running server's health endpoint whether it is well,
                    and exit 0 if it is. Uses health.listen from the config.
     check-config   Validate the configuration and exit
+    derive WHAT KIND REPO [--batch N]
+                   Maintain derived data directly in the stores, with the
+                   server stopped or running. WHAT is backfill (compute what
+                   is missing), verify (check stored values, exit 1 if any is
+                   missing or wrong) or recompute (replace everything). KIND
+                   is one of skip-list, path-index, blame, copies.
 
 OPTIONS:
     --config FILE  The TOML configuration file (or set GRAFTWOOD_CONFIG)
@@ -40,6 +47,12 @@ enum Command {
     Serve,
     Health,
     CheckConfig,
+    Derive {
+        what: Maintenance,
+        kind: String,
+        repo: String,
+        batch: usize,
+    },
 }
 
 /// Exit codes: 0 success, 1 a runtime failure, 2 a usage or configuration
@@ -69,6 +82,41 @@ pub fn main() -> ExitCode {
             "serve" => command = Command::Serve,
             "health" => command = Command::Health,
             "check-config" => command = Command::CheckConfig,
+            "derive" => {
+                let (Some(what), Some(kind), Some(repo)) = (args.next(), args.next(), args.next())
+                else {
+                    return usage_error("derive needs WHAT, KIND and REPO");
+                };
+                let what = match what.as_str() {
+                    "backfill" => Maintenance::Backfill,
+                    "verify" => Maintenance::Verify,
+                    "recompute" => Maintenance::Recompute,
+                    other => return usage_error(&format!("unknown derive action {other:?}")),
+                };
+                if !KINDS.contains(&kind.as_str()) {
+                    return usage_error(&format!(
+                        "unknown derived-data kind {kind:?}; the kinds are {}",
+                        KINDS.join(", ")
+                    ));
+                }
+                command = Command::Derive {
+                    what,
+                    kind,
+                    repo,
+                    batch: 1000,
+                };
+            }
+            "--batch" => match (
+                args.next().and_then(|n| n.parse::<usize>().ok()),
+                &mut command,
+            ) {
+                (Some(n), Command::Derive { batch, .. }) if n > 0 => *batch = n,
+                _ => {
+                    return usage_error(
+                        "--batch needs a positive number, after the derive command",
+                    );
+                }
+            },
             other => return usage_error(&format!("unexpected argument {other:?}")),
         }
     }
@@ -91,6 +139,18 @@ pub fn main() -> ExitCode {
             }
             Err(e) => usage_error(&e.to_string()),
         },
+        Command::Derive {
+            what,
+            kind,
+            repo,
+            batch,
+        } => {
+            if let Err(e) = config.validate_storage(&secrets) {
+                return usage_error(&e.to_string());
+            }
+            init_logging(&config);
+            derive(&config, &secrets, what, &kind, &repo, batch)
+        }
         Command::Health => {
             let Some(addr) = config
                 .health
@@ -167,7 +227,17 @@ fn open_stores(config: &Config, secrets: &Secrets) -> Result<Store, String> {
             Arc::new(S3BlobStore::new(s3).map_err(|e| format!("cannot set up S3 storage: {e}"))?)
         }
     };
-    Ok(Server::new(blobs, meta).with_limits(config.server_limits()))
+    let mut server = Server::new(blobs, meta).with_limits(config.server_limits());
+    for kind in &config.derived.eager {
+        server = match kind.as_str() {
+            "skip-list" => server.with_eager::<crate::skiplist::Skips>(),
+            "path-index" => server.with_eager::<crate::path_history::PathIndex>(),
+            "blame" => server.with_eager::<crate::blame::Blame>(),
+            "copies" => server.with_eager::<crate::copies::Copies>(),
+            other => return Err(format!("unknown derived kind {other:?}")),
+        };
+    }
+    Ok(server)
 }
 
 fn run(config: Config, secrets: Secrets) -> Result<(), String> {
@@ -259,5 +329,61 @@ async fn wait_for_signal() {
     tokio::select! {
         _ = term.recv() => tracing::info!("received SIGTERM"),
         _ = int.recv() => tracing::info!("received SIGINT"),
+    }
+}
+
+/// Run a maintenance job over every changeset of a repository, a batch at a
+/// time, reporting as it goes.
+fn derive(
+    config: &Config,
+    secrets: &Secrets,
+    what: Maintenance,
+    kind: &str,
+    repo: &str,
+    batch: usize,
+) -> ExitCode {
+    let Ok(repo) = RepoId::new(repo) else {
+        return usage_error(&format!("{repo:?} is not a valid repository name"));
+    };
+    let server = match open_stores(config, secrets) {
+        Ok(server) => server,
+        Err(e) => {
+            eprintln!("graftwood-server: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let (mut after, mut checked, mut computed, mut missing, mut mismatched) = (0, 0, 0, 0, 0);
+    loop {
+        let step = match server.maintain(kind, what, &repo, after, batch) {
+            Some(Ok(step)) => step,
+            Some(Err(e)) => {
+                eprintln!("graftwood-server: stopped after log position {after}: {e}");
+                return ExitCode::FAILURE;
+            }
+            None => return usage_error("unknown derived-data kind"),
+        };
+        checked += step.progress.checked;
+        computed += step.progress.computed;
+        missing += step.missing;
+        mismatched += step.mismatched;
+        after = step.progress.scanned_to;
+        eprintln!("{kind}: at log position {after}, {checked} changesets checked");
+        if step.progress.complete {
+            break;
+        }
+    }
+    match what {
+        Maintenance::Verify => {
+            println!("{kind}: {checked} checked, {missing} missing, {mismatched} wrong");
+            if missing + mismatched == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        _ => {
+            println!("{kind}: {checked} checked, {computed} computed");
+            ExitCode::SUCCESS
+        }
     }
 }

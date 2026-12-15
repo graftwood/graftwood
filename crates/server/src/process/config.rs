@@ -44,6 +44,7 @@ pub struct Config {
     pub limits: LimitsConfig,
     pub log: Log,
     pub health: Health,
+    pub derived: Derived,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -142,6 +143,25 @@ impl Default for Log {
     }
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Derived {
+    /// Derived-data types computed as each changeset is created, by kind
+    /// name. Anything not listed is computed on demand or by
+    /// `graftwood-server derive backfill`. The defaults are the two that make
+    /// graph and path queries fast and are cheap to keep up to date. `blame`
+    /// and `copies` read file contents, so they are off unless asked for.
+    pub eager: Vec<String>,
+}
+
+impl Default for Derived {
+    fn default() -> Self {
+        Self {
+            eager: vec!["skip-list".into(), "path-index".into()],
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Health {
@@ -226,6 +246,25 @@ impl Config {
         }
     }
 
+    /// Check only what opening the stores needs, for commands that do not
+    /// serve.
+    pub fn validate_storage(&self, secrets: &Secrets) -> Result<(), ConfigError> {
+        if self.storage.database.is_none() {
+            return err("storage.database is required (the path of the SQLite database)");
+        }
+        match &self.storage.blobs {
+            None => err("storage.blobs is required (kind = \"fs\" or \"s3\")"),
+            Some(Blobs::S3 { .. })
+                if secrets.s3_access_key.is_none() || secrets.s3_secret_key.is_none() =>
+            {
+                err(
+                    "S3 storage needs GRAFTWOOD_S3_ACCESS_KEY and GRAFTWOOD_S3_SECRET_KEY in the environment",
+                )
+            }
+            Some(_) => Ok(()),
+        }
+    }
+
     /// Check the whole configuration before anything is opened, so a mistake
     /// is one clear message at startup and not a failure later.
     pub fn validate(&self, secrets: &Secrets) -> Result<(), ConfigError> {
@@ -275,6 +314,14 @@ impl Config {
         }
         if self.tls.is_some() && self.listen.tcp.is_none() {
             return err("[tls] is set but listen.tcp is not: TLS applies to the TCP listener");
+        }
+        for kind in &self.derived.eager {
+            if !crate::derive::KINDS.contains(&kind.as_str()) {
+                return err(format!(
+                    "derived.eager names an unknown kind {kind:?}; the kinds are {}",
+                    crate::derive::KINDS.join(", ")
+                ));
+            }
         }
         if !matches!(self.log.format.as_str(), "text" | "json") {
             return err(format!(
@@ -574,6 +621,24 @@ mod tests {
         let s = Secrets::from_env(&env);
         assert_eq!(s.token.as_deref(), Some("hunter2"));
         assert!(!format!("{s:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn eager_derived_data_defaults_to_the_cheap_types_and_names_must_be_real() {
+        let c = base();
+        assert_eq!(c.derived.eager, ["skip-list", "path-index"]);
+        let c = Config::parse("[derived]\neager = [\"blame\"]").unwrap();
+        assert_eq!(c.derived.eager, ["blame"]);
+        let mut c = base();
+        c.derived.eager = vec!["nonsense".into()];
+        assert!(
+            c.validate(&secrets(false))
+                .unwrap_err()
+                .0
+                .contains("nonsense")
+        );
+        c.derived.eager = vec![];
+        c.validate(&secrets(false)).unwrap();
     }
 
     #[test]
