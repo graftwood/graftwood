@@ -261,6 +261,12 @@ pub(crate) struct WorkingCopyTx<'a> {
 }
 
 impl WorkingCopyTx<'_> {
+    pub(crate) fn remove(&self, path: &str) -> Result<()> {
+        self.tx
+            .execute("DELETE FROM files WHERE path = ?1", [path])?;
+        Ok(())
+    }
+
     pub(crate) fn upsert(&self, f: &TrackedFile) -> Result<()> {
         self.tx.execute(
             "INSERT INTO files (path, blob, mode, size, mtime_ns, recorded_ns) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -271,7 +277,6 @@ impl WorkingCopyTx<'_> {
         Ok(())
     }
 
-    #[allow(dead_code)] // Used by update (task 5.9).
     pub(crate) fn set_meta(&self, key: &str, value: &[u8]) -> Result<()> {
         self.tx.execute(
             "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

@@ -14,12 +14,14 @@
 //! content hashes to a different blob than the base's, whatever its time says.
 
 mod checkout;
+mod commit;
 mod scan;
 mod sparse;
 mod state;
 mod watch;
 
 pub use checkout::checkout;
+pub use commit::{CommitSpec, Committed};
 pub use scan::{Status, WorkChange};
 pub use sparse::{SparseChange, SparseSelector, normalize_sparse};
 pub use state::{TrackedFile, WorkingCopy};
