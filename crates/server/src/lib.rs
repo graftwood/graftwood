@@ -10,6 +10,7 @@ pub mod backfill;
 pub mod blame;
 pub mod blobs;
 pub mod changesets;
+pub mod copies;
 pub mod create;
 pub mod derive;
 pub mod diff;

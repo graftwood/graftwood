@@ -12,12 +12,21 @@ use graftwood_proto::NewChangeset;
 
 const BIN: &str = env!("CARGO_BIN_EXE_graftwood-server");
 
+/// A port nobody is listening on. Ports below the range the system uses for
+/// outgoing connections cannot be taken by another test's client, and a
+/// counter keeps parallel tests apart.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let start = 12_000 + (std::process::id() % 8_000) as u16 * 2;
+    let _ = NEXT.compare_exchange(0, start, Ordering::SeqCst, Ordering::SeqCst);
+    loop {
+        let port = NEXT.fetch_add(1, Ordering::SeqCst);
+        assert!(port < 30_000, "ran out of test ports");
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 struct Site {
@@ -75,19 +84,30 @@ impl Site {
         c
     }
 
-    fn start(&self, extra_env: &[(&str, &str)]) -> Server {
-        let config = self.write_config();
-        let mut cmd = self.command();
-        cmd.arg("--config")
-            .arg(&config)
-            .envs(extra_env.iter().copied());
-        let child = cmd.spawn().unwrap();
-        let server = Server {
-            child: Some(child),
-            health: self.health,
-        };
-        server.wait_healthy();
-        server
+    /// Start a server and wait for it. Another process on the machine may
+    /// take a port between choosing it and the server binding it, so if the
+    /// server reports that, pick new ports and try again.
+    fn start(&mut self, extra_env: &[(&str, &str)]) -> Server {
+        for attempt in 0..6 {
+            let config = self.write_config();
+            let mut cmd = self.command();
+            cmd.arg("--config")
+                .arg(&config)
+                .envs(extra_env.iter().copied());
+            let mut server = Server {
+                child: Some(cmd.spawn().unwrap()),
+                health: self.health,
+            };
+            match server.try_wait_healthy() {
+                Ok(()) => return server,
+                Err(message) if message.contains("in use") && attempt < 5 => {
+                    self.tcp = free_port();
+                    self.health = free_port();
+                }
+                Err(message) => panic!("{message}"),
+            }
+        }
+        unreachable!()
     }
 }
 
@@ -97,16 +117,29 @@ struct Server {
 }
 
 impl Server {
-    fn wait_healthy(&self) {
+    /// Wait until the health endpoint answers. `Err` carries the server's
+    /// output if it exits first.
+    fn try_wait_healthy(&mut self) -> Result<(), String> {
         let addr = format!("127.0.0.1:{}", self.health).parse().unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline {
             if graftwood_server::process::health::check(addr, Duration::from_secs(1)).is_ok() {
-                return;
+                return Ok(());
+            }
+            if let Some(status) = self.child.as_mut().unwrap().try_wait().unwrap() {
+                let mut stderr = String::new();
+                if let Some(mut e) = self.child.as_mut().unwrap().stderr.take() {
+                    std::io::Read::read_to_string(&mut e, &mut stderr).unwrap();
+                }
+                return Err(format!("the server exited early ({status}): {stderr}"));
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        panic!("the server never became healthy");
+        Err("the server never became healthy".into())
+    }
+
+    fn wait_healthy(&mut self) {
+        self.try_wait_healthy().unwrap_or_else(|e| panic!("{e}"));
     }
 
     fn signal(&self, name: &str) {
@@ -185,7 +218,7 @@ fn commit(
 
 #[test]
 fn serves_clients_survives_a_restart_and_stops_cleanly_on_sigterm() {
-    let site = Site::new();
+    let mut site = Site::new();
     let main = RefName::new("main").unwrap();
 
     let server = site.start(&[]);
@@ -230,7 +263,7 @@ fn serves_clients_survives_a_restart_and_stops_cleanly_on_sigterm() {
 
 #[test]
 fn health_command_reports_the_state_of_a_running_server() {
-    let site = Site::new();
+    let mut site = Site::new();
     let server = site.start(&[]);
     let status = site
         .command()
@@ -256,12 +289,13 @@ fn health_command_reports_the_state_of_a_running_server() {
 
 #[test]
 fn a_running_request_is_answered_even_when_shutdown_begins() {
-    let site = Site::new();
+    let mut site = Site::new();
     let server = site.start(&[]);
     let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
     let repo = repo();
-    let waiter = std::thread::spawn(move || c.ref_updates(&repo, 0, 10, Duration::from_secs(2)));
-    std::thread::sleep(Duration::from_millis(400));
+    let waiter = std::thread::spawn(move || c.ref_updates(&repo, 0, 10, Duration::from_secs(4)));
+    // Long enough for the request to be in flight even on a loaded machine.
+    std::thread::sleep(Duration::from_millis(1500));
     server.signal("-TERM");
     let answer = waiter.join().unwrap();
     assert_eq!(answer.unwrap().len(), 0, "answered, not cut off");
@@ -270,7 +304,7 @@ fn a_running_request_is_answered_even_when_shutdown_begins() {
 
 #[test]
 fn the_token_comes_from_the_environment_and_is_enforced() {
-    let site = Site::new();
+    let mut site = Site::new();
     let server = site.start(&[("GRAFTWOOD_TOKEN", "s3cr3t-token")]);
     let denied = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default());
     assert_eq!(
@@ -309,7 +343,7 @@ fn the_environment_alone_can_configure_a_server() {
         ("GRAFTWOOD_BLOBS_PATH", blobs.as_str()),
         ("GRAFTWOOD_LOG_FORMAT", "json"),
     ]);
-    let server = Server {
+    let mut server = Server {
         child: Some(cmd.spawn().unwrap()),
         health: site.health,
     };
@@ -381,8 +415,10 @@ fn configuration_mistakes_exit_2_with_a_clear_message() {
 
 #[test]
 fn a_port_already_in_use_is_a_runtime_failure_not_a_hang() {
-    let site = Site::new();
-    let _taken = TcpListener::bind(("127.0.0.1", site.tcp)).unwrap();
+    let mut site = Site::new();
+    // Hold the port for the whole test, so nothing can take it first.
+    let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+    site.tcp = taken.local_addr().unwrap().port();
     let config = site.write_config();
     let out = site
         .command()
@@ -426,7 +462,7 @@ fn version_and_help_work_without_a_config() {
 
 #[test]
 fn a_stale_socket_from_a_crashed_run_does_not_block_startup() {
-    let site = Site::new();
+    let mut site = Site::new();
     let server = site.start(&[]);
     // Simulate a crash: kill -9 leaves the socket file behind.
     server.signal("-KILL");
