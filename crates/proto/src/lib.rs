@@ -7,6 +7,7 @@
 //! `Ok(None)`: an expected answer, not a failure.
 
 pub mod types;
+pub mod wire;
 
 pub use types::*;
 

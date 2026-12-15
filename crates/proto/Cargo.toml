@@ -9,3 +9,6 @@ publish.workspace = true
 
 [dependencies]
 graftwood-core.workspace = true
+
+[dev-dependencies]
+proptest = "1.12.0"
