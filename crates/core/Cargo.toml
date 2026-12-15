@@ -4,6 +4,7 @@ description = "Changesets, objects, refs and derived data"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+publish.workspace = true
 
 
 [dependencies]

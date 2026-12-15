@@ -4,6 +4,7 @@ description = "Authoritative tier: changesets, merges, derived data"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "graftwood-server"

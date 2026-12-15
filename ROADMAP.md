@@ -17,7 +17,7 @@ Exit criteria: ADRs written for 0.4 to 0.9 (done), CI green on an empty test sui
 - [x] 0.7 Decide the repository model (multi-repo in one service, ADR 0004). This affects every key and API.
 - [x] 0.8 Decide platform support (macOS, Linux; Windows or not), path encoding, case sensitivity, symlinks and executable bits (Linux and macOS, UTF-8, case-sensitive, ADR 0007)
 - [x] 0.9 Decide the CLI name (`gw`, ADR 0008)
-- [ ] 0.10 CI: build, clippy, fmt, test, plus `cargo deny` or an audit
+- [x] 0.10 CI: build, clippy, fmt, test, plus `cargo deny` (`.github/workflows/ci.yml`, `deny.toml`)
 - [x] 0.11 Add the `docs/adr/` directory and record each decision above
 
 ## Phase 1: Core data model (`core`)
