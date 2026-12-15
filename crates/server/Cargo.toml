@@ -15,4 +15,5 @@ graftwood-core.workspace = true
 graftwood-store.workspace = true
 
 [dev-dependencies]
+proptest = "1.12.0"
 tempfile = "3"
