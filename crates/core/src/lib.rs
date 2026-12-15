@@ -1,5 +1,6 @@
 //! Core data model: content-addressed objects, changesets, refs, derived data.
 
+pub mod blob;
 pub mod changeset;
 pub mod derived;
 pub mod encoding;
@@ -9,6 +10,7 @@ pub mod path;
 pub mod refs;
 pub mod tree;
 
+pub use blob::{Blob, BlobTooLarge, MAX_BLOB_SIZE};
 pub use changeset::{Change, Changeset, ChangesetError, ChangesetId};
 pub use encoding::DecodeError;
 pub use object::{BlobId, TreeId};
