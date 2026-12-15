@@ -97,7 +97,7 @@ Depends: Phase 3 (3.4 and 3.8).
 - [x] 4.4 Fast merge-base and ancestry queries on skip lists (replaces 3.9's naive version)
 - [x] 4.5 Path history
 - [x] 4.6 File blame
-- [ ] 4.7 Copy and rename detection
+- [x] 4.7 Copy and rename detection
 - [ ] 4.8 Path-based file search
 
 ## Phase 5: Client and working copy (`cli`)
