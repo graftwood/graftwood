@@ -68,7 +68,7 @@ Query path:
 - [ ] 3.8 `ObjectService` implementation: get changeset, tree, blob
 - [x] 3.9 Merge-base computation (naive first, then via skip lists in Phase 4)
 - [x] 3.10 Diff between two changesets and diff against a merge base
-- [ ] 3.11 Paginated history API
+- [x] 3.11 Paginated history API
 - [ ] 3.12 Ref read and ref-update subscription API (CI needs "main moved" notifications)
 
 Merging:
