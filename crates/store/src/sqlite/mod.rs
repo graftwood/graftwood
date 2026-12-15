@@ -15,6 +15,7 @@
 //! transactions when a database is opened. A database written by a newer
 //! version of this code is refused rather than risked.
 
+mod ancestry;
 mod changesets;
 
 use std::path::Path;
@@ -32,7 +33,7 @@ type Migration = fn(&Transaction<'_>) -> rusqlite::Result<()>;
 
 /// Schema upgrades in order. Entry `i` takes a database from version `i` to
 /// `i + 1`. Never edit or reorder an entry that has shipped: add a new one.
-const MIGRATIONS: &[Migration] = &[migrate_to_v1];
+const MIGRATIONS: &[Migration] = &[migrate_to_v1, migrate_to_v2];
 
 /// The newest schema version this code understands.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -50,6 +51,22 @@ fn migrate_to_v1(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     )
 }
 
+/// Add the ancestry index: a generation number per changeset and a table of
+/// parent links, filled in for any changesets already stored.
+fn migrate_to_v2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "ALTER TABLE changesets ADD COLUMN generation INTEGER NOT NULL DEFAULT 0;
+         CREATE TABLE changeset_parents (
+             repo   TEXT    NOT NULL,
+             child  BLOB    NOT NULL,
+             ord    INTEGER NOT NULL,
+             parent BLOB    NOT NULL,
+             PRIMARY KEY (repo, child, ord)
+         ) WITHOUT ROWID;",
+    )?;
+    ancestry::backfill(tx)
+}
+
 impl From<rusqlite::Error> for StoreError {
     fn from(err: rusqlite::Error) -> Self {
         StoreError::backend(err)
@@ -59,6 +76,10 @@ impl From<rusqlite::Error> for StoreError {
 /// A store backed by one SQLite database.
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    /// Keeps a test database's directory alive until the store is dropped.
+    /// Declared after `conn` so the database closes first.
+    #[cfg(test)]
+    _dir: Option<tempfile::TempDir>,
 }
 
 impl SqliteStore {
@@ -83,7 +104,19 @@ impl SqliteStore {
         migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            #[cfg(test)]
+            _dir: None,
         })
+    }
+
+    /// A file-backed store in a temporary directory that is deleted when the
+    /// store is dropped, for tests.
+    #[cfg(test)]
+    pub(crate) fn open_temp() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Self::open(dir.path().join("graftwood.db")).unwrap();
+        store._dir = Some(dir);
+        store
     }
 
     /// The schema version of the open database.

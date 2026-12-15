@@ -46,7 +46,7 @@ Depends: Phase 1, 0.6.
 - [x] 2.4 Durable `ChangesetLog` (append-only, idempotent on repeated append of the same ID)
 - [ ] 2.5 Durable `RefStore` with real compare-and-swap, and a ref-update log for subscribers
 - [ ] 2.6 Derived-data table(s): keyed by (type, changeset ID), written back by the server
-- [ ] 2.7 Index for changeset lookup by ancestry (parents, generation numbers)
+- [x] 2.7 Index for changeset lookup by ancestry (parents, generation numbers)
 - [ ] 2.8 S3-compatible `BlobStore`
 - [ ] 2.9 Crash-safety and concurrent-writer tests
 

@@ -33,12 +33,22 @@ impl ChangesetLog for SqliteStore {
                 });
             }
 
+            // Every parent must be present, and the generation is one more
+            // than the largest parent generation.
+            let mut generation: i64 = 0;
             for parent in changeset.parents() {
-                let present = tx
-                    .prepare_cached("SELECT 1 FROM changesets WHERE repo = ?1 AND id = ?2")?
-                    .exists(params![repo.as_str(), parent.as_bytes().as_slice()])?;
-                if !present {
-                    return Err(StoreError::MissingParent(*parent));
+                let parent_generation: Option<i64> = tx
+                    .prepare_cached(
+                        "SELECT generation FROM changesets WHERE repo = ?1 AND id = ?2",
+                    )?
+                    .query_row(
+                        params![repo.as_str(), parent.as_bytes().as_slice()],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                match parent_generation {
+                    Some(g) => generation = generation.max(g),
+                    None => return Err(StoreError::MissingParent(*parent)),
                 }
             }
 
@@ -46,14 +56,28 @@ impl ChangesetLog for SqliteStore {
                 .prepare_cached("SELECT COALESCE(MAX(seq), 0) + 1 FROM changesets WHERE repo = ?1")?
                 .query_row(params![repo.as_str()], |row| row.get(0))?;
             tx.prepare_cached(
-                "INSERT INTO changesets (repo, seq, id, encoded) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO changesets (repo, seq, id, encoded, generation)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
             )?
             .execute(params![
                 repo.as_str(),
                 seq,
                 id.as_bytes().as_slice(),
-                encoded.as_slice()
+                encoded.as_slice(),
+                generation + 1
             ])?;
+            for (ord, parent) in changeset.parents().iter().enumerate() {
+                tx.prepare_cached(
+                    "INSERT INTO changeset_parents (repo, child, ord, parent)
+                     VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute(params![
+                    repo.as_str(),
+                    id.as_bytes().as_slice(),
+                    ord as i64,
+                    parent.as_bytes().as_slice()
+                ])?;
+            }
             tx.commit()?;
             Ok(Appended {
                 entry: LogEntry {
@@ -126,43 +150,6 @@ mod tests {
     use super::*;
     use crate::conformance;
 
-    /// A file-backed store that deletes its directory when dropped.
-    struct Temp {
-        store: SqliteStore,
-        _dir: tempfile::TempDir,
-    }
-
-    impl Temp {
-        fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let store = SqliteStore::open(dir.path().join("graftwood.db")).unwrap();
-            Self { store, _dir: dir }
-        }
-    }
-
-    impl ChangesetLog for Temp {
-        fn append(&self, repo: &RepoId, cs: &Changeset) -> Result<Appended, StoreError> {
-            self.store.append(repo, cs)
-        }
-
-        fn get(&self, repo: &RepoId, id: &ChangesetId) -> Result<Option<Changeset>, StoreError> {
-            self.store.get(repo, id)
-        }
-
-        fn contains(&self, repo: &RepoId, id: &ChangesetId) -> Result<bool, StoreError> {
-            self.store.contains(repo, id)
-        }
-
-        fn scan(
-            &self,
-            repo: &RepoId,
-            after: u64,
-            limit: usize,
-        ) -> Result<Vec<LogEntry>, StoreError> {
-            self.store.scan(repo, after, limit)
-        }
-    }
-
     fn repo() -> RepoId {
         RepoId::new("sqlite-test").unwrap()
     }
@@ -189,7 +176,7 @@ mod tests {
 
     #[test]
     fn file_backed_changeset_log_conforms() {
-        conformance::changeset_log(Temp::new);
+        conformance::changeset_log(SqliteStore::open_temp);
     }
 
     #[test]
