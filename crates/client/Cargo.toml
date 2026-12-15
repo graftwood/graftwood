@@ -1,0 +1,17 @@
+[package]
+name = "graftwood-client"
+description = "graftwood client library: a blocking connection to a graftwood server"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+graftwood-core.workspace = true
+graftwood-proto.workspace = true
+
+[dev-dependencies]
+graftwood-server = { path = "../server" }
+graftwood-store.workspace = true
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }
+tempfile = "3"

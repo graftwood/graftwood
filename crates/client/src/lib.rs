@@ -1,0 +1,315 @@
+//! A blocking client for a graftwood server (task 3.19, `docs/wire.md`).
+//!
+//! A [`Client`] is one connection. It sends a request and waits for its reply,
+//! so it needs no runtime and is easy to use from the CLI and from tests.
+//! Code that wants parallelism opens several connections.
+//!
+//! Blobs are verified here: [`Client::get_blob`] opens the storage frame and
+//! checks it against the ID asked for, so a damaged or lying server cannot
+//! hand back the wrong content.
+
+use std::fmt;
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::Duration;
+
+use graftwood_core::integrity::open_blob_frame;
+use graftwood_core::{Blob, BlobId, Changeset, ChangesetId, RefName, RepoId, Tree, TreeId};
+use graftwood_proto::wire::{
+    ClientHello, FrameError, Request, Response, SUPPORTED_VERSIONS, ServerHello, WireError,
+    decode_reply, read_frame, write_frame,
+};
+use graftwood_proto::*;
+
+pub use graftwood_proto::wire::ErrorCode;
+
+/// What can go wrong talking to a server.
+#[derive(Debug)]
+pub enum ClientError {
+    /// The connection failed or was cut.
+    Io(std::io::Error),
+    /// The server's bytes were not valid protocol.
+    Protocol(String),
+    /// The server refused the request or the connection, with a reason.
+    Server(WireError),
+}
+
+impl ClientError {
+    /// The server's error code, if the server answered with one.
+    pub fn code(&self) -> Option<ErrorCode> {
+        match self {
+            Self::Server(err) => Some(err.code),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for ClientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(err) => write!(f, "connection error: {err}"),
+            Self::Protocol(msg) => write!(f, "protocol error: {msg}"),
+            Self::Server(err) => write!(f, "server error: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for ClientError {}
+
+impl From<std::io::Error> for ClientError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+impl From<FrameError> for ClientError {
+    fn from(err: FrameError) -> Self {
+        match err {
+            FrameError::Io(err) => Self::Io(err),
+            other => Self::Protocol(other.to_string()),
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, ClientError>;
+
+/// Anything a connection can run over.
+pub trait Transport: Read + Write + Send {}
+impl<T: Read + Write + Send> Transport for T {}
+
+/// One connection to a server.
+pub struct Client {
+    stream: Box<dyn Transport>,
+    next_id: u64,
+    max_frame: usize,
+    /// The protocol version agreed with the server.
+    pub version: u16,
+    /// The name the server gave itself.
+    pub server: String,
+}
+
+/// How to introduce this client.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// A name for the server's logs.
+    pub client_name: String,
+    /// Opaque credentials for the server's authenticator.
+    pub credentials: Vec<u8>,
+    /// Applied to every read and write. `None` waits forever.
+    pub timeout: Option<Duration>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            client_name: format!("graftwood-client {}", env!("CARGO_PKG_VERSION")),
+            credentials: Vec::new(),
+            timeout: Some(Duration::from_secs(60)),
+        }
+    }
+}
+
+impl Client {
+    /// Connect over TCP.
+    pub fn connect_tcp(addr: impl ToSocketAddrs, options: &Options) -> Result<Self> {
+        let stream = TcpStream::connect(addr)?;
+        stream.set_nodelay(true)?;
+        stream.set_read_timeout(options.timeout)?;
+        stream.set_write_timeout(options.timeout)?;
+        Self::handshake(Box::new(stream), options)
+    }
+
+    /// Connect to a unix socket.
+    pub fn connect_unix(path: impl AsRef<Path>, options: &Options) -> Result<Self> {
+        let stream = UnixStream::connect(path)?;
+        stream.set_read_timeout(options.timeout)?;
+        stream.set_write_timeout(options.timeout)?;
+        Self::handshake(Box::new(stream), options)
+    }
+
+    /// Run the protocol over any stream that is already connected (for
+    /// example one wrapped in TLS).
+    pub fn handshake(mut stream: Box<dyn Transport>, options: &Options) -> Result<Self> {
+        let hello = ClientHello {
+            versions: SUPPORTED_VERSIONS.to_vec(),
+            client: options.client_name.clone(),
+            credentials: options.credentials.clone(),
+        };
+        write_frame(&mut stream, &hello.encode())?;
+        let frame = read_frame(&mut stream, 64 * 1024)?
+            .ok_or_else(|| ClientError::Protocol("the server closed the connection".into()))?;
+        match ServerHello::decode(&frame)
+            .map_err(|err| ClientError::Protocol(format!("bad server hello: {err}")))?
+        {
+            ServerHello::Rejected(err) => Err(ClientError::Server(err)),
+            ServerHello::Accepted {
+                version,
+                server,
+                max_frame,
+            } => Ok(Self {
+                stream,
+                next_id: 1,
+                max_frame: usize::try_from(max_frame).unwrap_or(usize::MAX),
+                version,
+                server,
+            }),
+        }
+    }
+
+    /// Send one request and wait for its reply.
+    pub fn call(&mut self, request: Request) -> Result<Response> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let payload = request.encode(id);
+        if payload.len() > self.max_frame {
+            return Err(ClientError::Protocol(format!(
+                "the request is {} bytes and the server accepts at most {}",
+                payload.len(),
+                self.max_frame
+            )));
+        }
+        write_frame(&mut self.stream, &payload)?;
+        let frame = read_frame(&mut self.stream, usize::MAX)?
+            .ok_or_else(|| ClientError::Protocol("the server closed the connection".into()))?;
+        let (got, reply) = decode_reply(&frame)
+            .map_err(|err| ClientError::Protocol(format!("bad reply: {err}")))?;
+        // Request id 0 is how a server reports it could not even read ours.
+        if got != id && got != 0 {
+            return Err(ClientError::Protocol(format!(
+                "the reply was for request {got}, not {id}"
+            )));
+        }
+        reply.map_err(ClientError::Server)
+    }
+}
+
+fn unexpected<T>(what: &str, got: Response) -> Result<T> {
+    Err(ClientError::Protocol(format!(
+        "expected {what}, got {got:?}"
+    )))
+}
+
+macro_rules! typed {
+    ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty, $req:expr, $pat:pat => $out:expr, $what:literal) => {
+        $(#[$m])*
+        pub fn $name(&mut self, repo: &RepoId, $($arg: $ty),*) -> Result<$ret> {
+            let repo = repo.clone();
+            match self.call($req(repo))? {
+                $pat => Ok($out),
+                other => unexpected($what, other),
+            }
+        }
+    };
+}
+
+impl Client {
+    /// Check the connection is alive.
+    pub fn ping(&mut self) -> Result<()> {
+        match self.call(Request::Ping)? {
+            Response::Pong => Ok(()),
+            other => unexpected("a pong", other),
+        }
+    }
+
+    typed!(get_changeset(id: &ChangesetId) -> Option<Changeset>,
+        |repo| Request::GetChangeset { repo, id: *id }, Response::Changeset(c) => c, "a changeset");
+    typed!(get_root_tree(changeset: &ChangesetId) -> Option<TreeId>,
+        |repo| Request::GetRootTree { repo, changeset: *changeset }, Response::RootTree(t) => t, "a root tree");
+    typed!(get_tree(id: &TreeId) -> Option<Tree>,
+        |repo| Request::GetTree { repo, id: *id }, Response::Tree(t) => t, "a tree");
+    typed!(missing_blobs(ids: &[BlobId]) -> Vec<BlobId>,
+        |repo| Request::MissingBlobs { repo, ids: ids.to_vec() }, Response::Missing(m) => m, "a missing list");
+    typed!(create_changeset(new: NewChangeset) -> CreatedChangeset,
+        |repo| Request::CreateChangeset { repo, new }, Response::Created(c) => c, "a created changeset");
+    typed!(get_ref(name: &RefName) -> Option<ChangesetId>,
+        |repo| Request::GetRef { repo, name: name.clone() }, Response::Ref(r) => r, "a ref");
+    typed!(list_refs() -> Vec<(RefName, ChangesetId)>,
+        |repo| Request::ListRefs { repo }, Response::Refs(r) => r, "refs");
+    typed!(move_ref(name: &RefName, expected: Option<ChangesetId>, new: ChangesetId, mode: MoveMode) -> RefMove,
+        |repo| Request::MoveRef { repo, name: name.clone(), expected, new, mode }, Response::RefMove(m) => m, "a ref move");
+    typed!(delete_ref(name: &RefName, expected: ChangesetId) -> RefMove,
+        |repo| Request::DeleteRef { repo, name: name.clone(), expected }, Response::RefMove(m) => m, "a ref move");
+    typed!(land(tip: &ChangesetId, target: &RefName) -> LandOutcome,
+        |repo| Request::Land { repo, tip: *tip, target: target.clone() }, Response::Land(o) => o, "a land outcome");
+    typed!(merge(request: MergeRequest) -> MergeOutcome,
+        |repo| Request::Merge { repo, request }, Response::Merge(o) => o, "a merge outcome");
+    typed!(rebase(id: &ChangesetId, onto: &ChangesetId) -> RebaseOutcome,
+        |repo| Request::Rebase { repo, id: *id, onto: *onto }, Response::Rebase(o) => o, "a rebase outcome");
+    typed!(rebase_stack(tip: &ChangesetId, onto: &ChangesetId) -> StackRebase,
+        |repo| Request::RebaseStack { repo, tip: *tip, onto: *onto }, Response::RebaseStack(o) => o, "a stack rebase");
+    typed!(revert(request: RevertRequest) -> RevertOutcome,
+        |repo| Request::Revert { repo, request }, Response::Revert(o) => o, "a revert outcome");
+    typed!(history(start: &ChangesetId, mode: HistoryMode, cursor: Option<HistoryCursor>, limit: u64) -> HistoryPage,
+        |repo| Request::History { repo, start: *start, mode, cursor, limit }, Response::History(p) => p, "a history page");
+    typed!(diff_changesets(from: &ChangesetId, to: &ChangesetId) -> Vec<DiffEntry>,
+        |repo| Request::DiffChangesets { repo, from: *from, to: *to }, Response::Diff(d) => d, "a diff");
+    typed!(diff_against_merge_base(target: &ChangesetId, tip: &ChangesetId) -> MergeBaseDiff,
+        |repo| Request::DiffAgainstMergeBase { repo, target: *target, tip: *tip }, Response::MergeBaseDiff(d) => d, "a merge-base diff");
+    typed!(merge_bases(a: &ChangesetId, b: &ChangesetId) -> Vec<ChangesetId>,
+        |repo| Request::MergeBases { repo, a: *a, b: *b }, Response::Bases(b) => b, "merge bases");
+    typed!(is_ancestor(ancestor: &ChangesetId, descendant: &ChangesetId) -> bool,
+        |repo| Request::IsAncestor { repo, ancestor: *ancestor, descendant: *descendant }, Response::Bool(b) => b, "a bool");
+    typed!(is_landed(id: &ChangesetId) -> bool,
+        |repo| Request::IsLanded { repo, id: *id }, Response::Bool(b) => b, "a bool");
+    typed!(list_unlanded(after_seq: u64, limit: u64) -> UnlandedPage,
+        |repo| Request::ListUnlanded { repo, after_seq, limit }, Response::Unlanded(p) => p, "an unlanded page");
+
+    /// Ref updates after `after_seq`, waiting up to `wait` for one if there
+    /// are none yet.
+    pub fn ref_updates(
+        &mut self,
+        repo: &RepoId,
+        after_seq: u64,
+        limit: u64,
+        wait: Duration,
+    ) -> Result<Vec<graftwood_core::RefUpdate>> {
+        let wait_millis = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+        let request = Request::RefUpdates {
+            repo: repo.clone(),
+            after_seq,
+            limit,
+            wait_millis,
+        };
+        match self.call(request)? {
+            Response::RefUpdates(updates) => Ok(updates),
+            other => unexpected("ref updates", other),
+        }
+    }
+
+    /// Upload a blob. The server checks it hashes to the ID.
+    pub fn upload_blob(&mut self, repo: &RepoId, content: &[u8]) -> Result<BlobId> {
+        let blob = Blob::new(content.to_vec())
+            .map_err(|err| ClientError::Protocol(format!("cannot upload this blob: {err}")))?;
+        let frame = graftwood_core::frame::encode(blob.content())
+            .map_err(|err| ClientError::Protocol(format!("cannot frame this blob: {err}")))?;
+        let id = blob.id();
+        match self.call(Request::UploadBlob {
+            repo: repo.clone(),
+            id,
+            frame,
+        })? {
+            Response::Uploaded => Ok(id),
+            other => unexpected("an upload acknowledgement", other),
+        }
+    }
+
+    /// Fetch a blob's content. It is checked against `id` before it is
+    /// returned.
+    pub fn get_blob(&mut self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>> {
+        match self.call(Request::GetBlob {
+            repo: repo.clone(),
+            id: *id,
+        })? {
+            Response::Blob(None) => Ok(None),
+            Response::Blob(Some(frame)) => {
+                let blob = open_blob_frame(id, &frame).map_err(|err| {
+                    ClientError::Protocol(format!("the server sent a damaged blob: {err}"))
+                })?;
+                Ok(Some(blob.content().to_vec()))
+            }
+            other => unexpected("a blob", other),
+        }
+    }
+}
