@@ -6,19 +6,19 @@ Legend: `[x]` done, `[~]` in progress, `[ ]` not started. Task IDs (`3.4`) are s
 
 ## Phase 0: Foundations
 Goal: settle the decisions every later phase builds on.
-Exit criteria: ADRs written for 0.4 to 0.9, CI green on an empty test suite.
+Exit criteria: ADRs written for 0.4 to 0.9 (done), CI green on an empty test suite (0.10).
 
 - [x] 0.1 Repo, LICENSE, `CLAUDE.md`
 - [x] 0.2 Cargo workspace scaffold (`core`, `proto`, `store`, `server`, `cache`, `daemon`, `cli`)
 - [x] 0.3 Scion feature extraction recorded in `CLAUDE.md`
-- [ ] 0.4 Decide the hash function (e.g. blake3), ID encoding (hex or base32) and domain separation between blob, tree and changeset hashes
-- [ ] 0.5 Decide the serialization format (a canonical, stable encoding is required because it feeds hashes) and the RPC framework (tonic/gRPC or custom framing over tokio)
-- [ ] 0.6 Decide the metadata store (Spanner stand-in: SQLite for dev, then Postgres or FoundationDB) and the blob store (local FS, then S3-compatible)
-- [ ] 0.7 Decide the repository model: one monorepo per deployment, or multiple repos in one service. This affects every key and API.
-- [ ] 0.8 Decide platform support (macOS, Linux; Windows or not), path encoding (UTF-8 only?), case sensitivity, symlinks and executable bits
-- [ ] 0.9 Decide the CLI name (`gw` is a placeholder)
+- [x] 0.4 Decide the hash function (BLAKE3, ADR 0001), ID encoding (hex or base32) and domain separation between blob, tree and changeset hashes
+- [x] 0.5 Decide the serialization format (a canonical, stable encoding is required because it feeds hashes) and the RPC framework (custom framing over tokio, ADR 0002; hand-written canonical binary encoding, ADR 0005)
+- [x] 0.6 Decide the metadata store (Spanner stand-in: SQLite then Postgres, decided, ADR 0003) and the blob store (local FS, then S3-compatible, ADR 0006)
+- [x] 0.7 Decide the repository model (multi-repo in one service, ADR 0004). This affects every key and API.
+- [x] 0.8 Decide platform support (macOS, Linux; Windows or not), path encoding, case sensitivity, symlinks and executable bits (Linux and macOS, UTF-8, case-sensitive, ADR 0007)
+- [x] 0.9 Decide the CLI name (`gw`, ADR 0008)
 - [ ] 0.10 CI: build, clippy, fmt, test, plus `cargo deny` or an audit
-- [ ] 0.11 Add an `docs/adr/` directory and record each decision above
+- [x] 0.11 Add the `docs/adr/` directory and record each decision above
 
 ## Phase 1: Core data model (`core`)
 Goal: canonical, hashable objects with no I/O.

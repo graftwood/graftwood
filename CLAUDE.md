@@ -17,9 +17,9 @@ Progress is tracked in `ROADMAP.md`. When you finish a roadmap item, check it of
 - `proto` (lib): `ObjectService` trait. The server, cache and daemon are meant to implement it identically.
 - `store` (lib): `BlobStore`, `ChangesetLog` and `RefStore` traits. The ref store uses compare-and-swap.
 - `server`, `cache`, `daemon` (bins): the three tiers described below.
-- `cli` (bin `gw`): the client. The name `gw` is a placeholder, so rename it if you prefer.
+- `cli` (bin `gw`): the client.
 
-Bin crates list no dependencies yet. Add path dependencies (and matching `[workspace.dependencies]` entries for proto and store) as they start using them. `ObjectId` types are raw `[u8; 32]`, and the hash function is still undecided.
+Bin crates list no dependencies yet. Add path dependencies (and matching `[workspace.dependencies]` entries for proto and store) as they start using them. IDs are `[u8; 32]` BLAKE3 hashes. Design decisions are recorded as ADRs in `docs/adr/` (hash, RPC, metadata store, multi-repo model, canonical encoding, blob store, platforms, CLI name). Read them before changing those areas.
 
 ## Project: graftwood
 
