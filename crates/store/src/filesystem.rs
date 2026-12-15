@@ -1,0 +1,401 @@
+//! A blob store on the local filesystem.
+//!
+//! Layout, for repository `r` and a blob whose ID is `abcdef...` (64 hex
+//! characters):
+//!
+//! ```text
+//! <root>/r/blobs/ab/cdef...   the stored frame
+//! <root>/r/tmp/               files being written
+//! ```
+//!
+//! The first two hex characters fan blobs out over 256 directories so no
+//! directory grows huge. Repository names are restricted to lowercase letters,
+//! digits, `.`, `_` and `-` (ADR 0004), so they are always safe as directory
+//! names, and IDs are hex, so no stored name can climb out of the root.
+//!
+//! A blob is written to a unique file in `tmp/`, flushed to disk, renamed into
+//! place, and the directory is flushed. The rename is atomic, so a reader
+//! either sees the whole blob or none of it, and a crash leaves at worst an
+//! orphaned temporary file, which is never served and is removed by
+//! [`FsBlobStore::remove_stale_temp_files`].
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
+
+use graftwood_core::{BlobId, RepoId};
+
+use crate::{BlobStore, StoreError};
+
+/// Temporary files older than this are considered abandoned by a crashed
+/// writer when a store is opened.
+pub const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Blob storage rooted at a directory.
+#[derive(Clone, Debug)]
+pub struct FsBlobStore {
+    root: PathBuf,
+}
+
+impl FsBlobStore {
+    /// Open the store at `root`, creating the directory if needed, and remove
+    /// temporary files abandoned by crashed writers.
+    pub fn open(root: impl Into<PathBuf>) -> Result<Self, StoreError> {
+        let root = root.into();
+        fs::create_dir_all(&root).map_err(StoreError::backend)?;
+        let store = Self { root };
+        store.remove_stale_temp_files(STALE_TEMP_AGE)?;
+        Ok(store)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn repo_dir(&self, repo: &RepoId) -> PathBuf {
+        self.root.join(repo.as_str())
+    }
+
+    fn tmp_dir(&self, repo: &RepoId) -> PathBuf {
+        self.repo_dir(repo).join("tmp")
+    }
+
+    /// Where the frame for `id` lives (it may not exist).
+    pub fn blob_path(&self, repo: &RepoId, id: &BlobId) -> PathBuf {
+        let hex = id.to_hex();
+        self.repo_dir(repo)
+            .join("blobs")
+            .join(&hex[..2])
+            .join(&hex[2..])
+    }
+
+    fn temp_path(&self, repo: &RepoId) -> PathBuf {
+        let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        self.tmp_dir(repo)
+            .join(format!("{}-{n}-{nanos}.tmp", std::process::id()))
+    }
+
+    /// Delete temporary files not modified for at least `older_than`, in every
+    /// repository, and return how many were removed. Recent files are left
+    /// alone because another process may be writing them.
+    pub fn remove_stale_temp_files(&self, older_than: Duration) -> Result<usize, StoreError> {
+        let mut removed = 0;
+        let repos = match fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(err) => return Err(StoreError::backend(err)),
+        };
+        for repo in repos {
+            let tmp = repo.map_err(StoreError::backend)?.path().join("tmp");
+            let files = match fs::read_dir(&tmp) {
+                Ok(files) => files,
+                Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(StoreError::backend(err)),
+            };
+            for file in files {
+                let file = file.map_err(StoreError::backend)?;
+                let meta = file.metadata().map_err(StoreError::backend)?;
+                if !meta.is_file() {
+                    continue;
+                }
+                // A file being written right now can carry a modification time
+                // slightly ahead of our clock, because clocks and file
+                // timestamps are not perfectly in step, and some filesystems
+                // cannot report a time at all. Neither can be shown to be
+                // stale, and deleting a live writer's file would corrupt its
+                // write, so treat both as brand new.
+                let age = match meta.modified() {
+                    Ok(modified) => SystemTime::now()
+                        .duration_since(modified)
+                        .unwrap_or(Duration::ZERO),
+                    Err(_) => Duration::ZERO,
+                };
+                if age >= older_than {
+                    match fs::remove_file(file.path()) {
+                        Ok(()) => removed += 1,
+                        // Another process got there first.
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                        Err(err) => return Err(StoreError::backend(err)),
+                    }
+                }
+            }
+        }
+        Ok(removed)
+    }
+}
+
+/// Flush a directory's entries to disk, so a rename into it survives a crash.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
+fn write_atomically(tmp: &Path, dest: &Path, frame: &[u8]) -> io::Result<()> {
+    {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(tmp)?;
+        file.write_all(frame)?;
+        file.sync_all()?;
+    }
+    fs::rename(tmp, dest)?;
+    if let Some(dir) = dest.parent() {
+        sync_dir(dir)?;
+    }
+    Ok(())
+}
+
+impl BlobStore for FsBlobStore {
+    fn put_frame(&self, repo: &RepoId, id: &BlobId, frame: &[u8]) -> Result<(), StoreError> {
+        let dest = self.blob_path(repo, id);
+        if dest.is_file() {
+            return Ok(());
+        }
+        let dir = dest.parent().expect("blob paths have a parent");
+        fs::create_dir_all(dir).map_err(StoreError::backend)?;
+        fs::create_dir_all(self.tmp_dir(repo)).map_err(StoreError::backend)?;
+
+        let tmp = self.temp_path(repo);
+        if let Err(err) = write_atomically(&tmp, &dest, frame) {
+            // Do not leave a half-written file behind.
+            let _ = fs::remove_file(&tmp);
+            return Err(StoreError::backend(err));
+        }
+        Ok(())
+    }
+
+    fn get_frame(&self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>, StoreError> {
+        match fs::read(self.blob_path(repo, id)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(StoreError::backend(err)),
+        }
+    }
+
+    fn contains(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
+        match fs::metadata(self.blob_path(repo, id)) {
+            Ok(meta) => Ok(meta.is_file()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(StoreError::backend(err)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conformance;
+    use graftwood_core::Blob;
+    use tempfile::TempDir;
+
+    /// A store that deletes its directory when dropped.
+    struct Temp {
+        store: FsBlobStore,
+        _dir: TempDir,
+    }
+
+    impl Temp {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let store = FsBlobStore::open(dir.path()).unwrap();
+            Self { store, _dir: dir }
+        }
+    }
+
+    impl BlobStore for Temp {
+        fn put_frame(&self, repo: &RepoId, id: &BlobId, frame: &[u8]) -> Result<(), StoreError> {
+            self.store.put_frame(repo, id, frame)
+        }
+
+        fn get_frame(&self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>, StoreError> {
+            self.store.get_frame(repo, id)
+        }
+
+        fn contains(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
+            self.store.contains(repo, id)
+        }
+    }
+
+    fn repo() -> RepoId {
+        RepoId::new("fs-test").unwrap()
+    }
+
+    fn blob(content: &[u8]) -> Blob {
+        Blob::new(content.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn blob_store_conforms() {
+        conformance::blob_store(Temp::new);
+    }
+
+    #[test]
+    fn files_are_laid_out_by_id() {
+        let t = Temp::new();
+        let b = blob(b"layout");
+        let id = t.store.put(&repo(), &b).unwrap();
+        let hex = id.to_hex();
+        let expected = t
+            .store
+            .root()
+            .join("fs-test")
+            .join("blobs")
+            .join(&hex[..2])
+            .join(&hex[2..]);
+        assert_eq!(t.store.blob_path(&repo(), &id), expected);
+        assert!(expected.is_file());
+    }
+
+    #[test]
+    fn data_survives_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = blob(&b"persist me. ".repeat(5000));
+        let id = {
+            let store = FsBlobStore::open(dir.path()).unwrap();
+            store.put(&repo(), &big).unwrap()
+        };
+        let reopened = FsBlobStore::open(dir.path()).unwrap();
+        assert_eq!(
+            reopened.get(&repo(), &id).unwrap().unwrap().content(),
+            big.content()
+        );
+    }
+
+    #[test]
+    fn no_temporary_files_remain_after_writes() {
+        let t = Temp::new();
+        for i in 0..20 {
+            t.store
+                .put(&repo(), &blob(format!("blob {i}").as_bytes()))
+                .unwrap();
+        }
+        let tmp = t.store.root().join("fs-test").join("tmp");
+        assert_eq!(fs::read_dir(tmp).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn stray_temporary_files_are_never_served() {
+        let t = Temp::new();
+        let b = blob(b"half written");
+        let id = b.id();
+        let tmp = t.store.root().join("fs-test").join("tmp");
+        fs::create_dir_all(&tmp).unwrap();
+        // A crashed writer left bytes behind under a temporary name.
+        fs::write(tmp.join("999-0-0.tmp"), b"partial garbage").unwrap();
+
+        assert!(!t.store.contains(&repo(), &id).unwrap());
+        assert!(t.store.get(&repo(), &id).unwrap().is_none());
+        // And a real write still works alongside it.
+        t.store.put(&repo(), &b).unwrap();
+        assert_eq!(
+            t.store.get(&repo(), &id).unwrap().unwrap().content(),
+            b"half written"
+        );
+    }
+
+    #[test]
+    fn stale_temporary_files_are_removed_but_fresh_ones_are_not() {
+        let t = Temp::new();
+        let tmp = t.store.root().join("fs-test").join("tmp");
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.tmp"), b"x").unwrap();
+        fs::write(tmp.join("b.tmp"), b"y").unwrap();
+
+        // Just created, so well under an hour old.
+        assert_eq!(t.store.remove_stale_temp_files(STALE_TEMP_AGE).unwrap(), 0);
+        assert_eq!(fs::read_dir(&tmp).unwrap().count(), 2);
+
+        assert_eq!(t.store.remove_stale_temp_files(Duration::ZERO).unwrap(), 2);
+        assert_eq!(fs::read_dir(&tmp).unwrap().count(), 0);
+        // Nothing to do the second time, and no repositories is fine.
+        assert_eq!(t.store.remove_stale_temp_files(Duration::ZERO).unwrap(), 0);
+        let empty = Temp::new();
+        assert_eq!(
+            empty.store.remove_stale_temp_files(Duration::ZERO).unwrap(),
+            0
+        );
+    }
+
+    fn set_age(path: &Path, age: Duration) {
+        let file = OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(SystemTime::now() - age).unwrap();
+    }
+
+    #[test]
+    fn only_genuinely_old_temporary_files_are_stale() {
+        let t = Temp::new();
+        let tmp = t.store.root().join("fs-test").join("tmp");
+        fs::create_dir_all(&tmp).unwrap();
+        for name in ["old.tmp", "recent.tmp", "future.tmp"] {
+            fs::write(tmp.join(name), b"x").unwrap();
+        }
+        set_age(&tmp.join("old.tmp"), STALE_TEMP_AGE * 2);
+        set_age(&tmp.join("recent.tmp"), Duration::from_secs(60));
+        // A live writer's file can look like it comes from the future, since
+        // file timestamps and our clock are not perfectly in step. It must
+        // never be swept, or the writer's rename would fail.
+        let future = OpenOptions::new()
+            .write(true)
+            .open(tmp.join("future.tmp"))
+            .unwrap();
+        future
+            .set_modified(SystemTime::now() + Duration::from_secs(3600))
+            .unwrap();
+
+        assert_eq!(t.store.remove_stale_temp_files(STALE_TEMP_AGE).unwrap(), 1);
+        assert!(!tmp.join("old.tmp").exists());
+        assert!(tmp.join("recent.tmp").exists());
+        assert!(tmp.join("future.tmp").exists());
+    }
+
+    #[test]
+    fn corruption_on_disk_is_reported_not_returned() {
+        let t = Temp::new();
+        let b = blob(&b"precious data ".repeat(100));
+        let id = t.store.put(&repo(), &b).unwrap();
+        let path = t.store.blob_path(&repo(), &id);
+
+        let original = fs::read(&path).unwrap();
+        // Flip every byte in turn: no corrupted frame may yield a blob.
+        for i in 0..original.len() {
+            let mut bad = original.clone();
+            bad[i] ^= 0x40;
+            fs::write(&path, &bad).unwrap();
+            assert!(
+                t.store.get(&repo(), &id).is_err(),
+                "flip at byte {i} was returned as a blob"
+            );
+        }
+
+        // Truncation and an empty file are caught too.
+        fs::write(&path, &original[..original.len() / 2]).unwrap();
+        assert!(t.store.get(&repo(), &id).is_err());
+        fs::write(&path, b"").unwrap();
+        assert!(t.store.get(&repo(), &id).is_err());
+
+        // The raw frame is still readable for diagnosis.
+        assert_eq!(t.store.get_frame(&repo(), &id).unwrap().unwrap(), b"");
+    }
+
+    #[test]
+    fn opening_on_a_file_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("not-a-dir");
+        fs::write(&file, b"x").unwrap();
+        assert!(FsBlobStore::open(&file).is_err());
+    }
+
+    #[test]
+    fn repositories_get_their_own_directories() {
+        let t = Temp::new();
+        let a = RepoId::new("a").unwrap();
+        t.store.put(&a, &blob(b"x")).unwrap();
+        assert!(t.store.root().join("a").is_dir());
+        assert!(!t.store.root().join("b").exists());
+    }
+}
