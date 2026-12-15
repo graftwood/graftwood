@@ -17,6 +17,7 @@
 
 mod ancestry;
 mod changesets;
+mod derived;
 mod refs;
 
 use std::path::Path;
@@ -34,7 +35,7 @@ type Migration = fn(&Transaction<'_>) -> rusqlite::Result<()>;
 
 /// Schema upgrades in order. Entry `i` takes a database from version `i` to
 /// `i + 1`. Never edit or reorder an entry that has shipped: add a new one.
-const MIGRATIONS: &[Migration] = &[migrate_to_v1, migrate_to_v2, migrate_to_v3];
+const MIGRATIONS: &[Migration] = &[migrate_to_v1, migrate_to_v2, migrate_to_v3, migrate_to_v4];
 
 /// The newest schema version this code understands.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -85,6 +86,21 @@ fn migrate_to_v3(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              new  BLOB,
              PRIMARY KEY (repo, seq)
          ) WITHOUT ROWID;",
+    )
+}
+
+/// Add derived data. This is an ordinary table rather than `WITHOUT ROWID`,
+/// because values can be large and SQLite stores big rows better that way.
+fn migrate_to_v4(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE derived (
+             repo    TEXT    NOT NULL,
+             kind    TEXT    NOT NULL,
+             version INTEGER NOT NULL,
+             id      BLOB    NOT NULL,
+             value   BLOB    NOT NULL,
+             PRIMARY KEY (repo, kind, version, id)
+         );",
     )
 }
 

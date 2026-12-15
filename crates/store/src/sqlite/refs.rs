@@ -216,7 +216,10 @@ mod tests {
             tx.commit().unwrap();
         }
         let store = SqliteStore::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(
+            store.schema_version().unwrap(),
+            super::super::SCHEMA_VERSION
+        );
         assert_eq!(
             store
                 .compare_and_swap(&repo(), &main_ref(), None, Some(cid(1)))
