@@ -9,6 +9,7 @@
 //! hand back the wrong content.
 
 pub mod cache;
+pub mod config;
 pub mod fetch;
 pub mod parallel;
 

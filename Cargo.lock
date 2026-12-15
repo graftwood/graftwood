@@ -425,8 +425,10 @@ dependencies = [
  "proptest",
  "rcgen",
  "rustls",
+ "serde",
  "tempfile",
  "tokio",
+ "toml",
 ]
 
 [[package]]

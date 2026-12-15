@@ -639,3 +639,50 @@ fn fetching_from_a_real_server_asks_only_for_what_is_missing() {
         .blob;
     assert_eq!(cache.get_blob(&a).unwrap().content(), b"alpha, edited");
 }
+
+#[test]
+fn a_configuration_connects_over_tcp_unix_and_tls() {
+    use graftwood_client::config::{ClientConfig, FileConfig};
+    let env: std::collections::HashMap<String, String> =
+        [("HOME".to_owned(), "/nonexistent".to_owned())].into();
+
+    let plain = TestServer::start(Arc::new(StaticToken::new("tok")));
+    let over = |server: String, token: Option<&str>, ca: Option<std::path::PathBuf>| {
+        let mut e = env.clone();
+        if let Some(t) = token {
+            e.insert("GW_TOKEN".into(), t.into());
+        }
+        let flags = FileConfig {
+            server: Some(server),
+            ca,
+            ..FileConfig::default()
+        };
+        ClientConfig::resolve(None, &e, flags).unwrap().connect()
+    };
+    let tcp = format!("127.0.0.1:{}", plain.addr.unwrap().port());
+    assert_eq!(
+        over(tcp.clone(), None, None).err().unwrap().code(),
+        Some(ErrorCode::Unauthorized)
+    );
+    over(tcp, Some("tok"), None).unwrap().ping().unwrap();
+    let unix = format!("unix:{}", plain.socket.as_ref().unwrap().display());
+    over(unix, Some("tok"), None).unwrap().ping().unwrap();
+
+    let pki = Pki::new(&["localhost"]);
+    let secure = TestServer::start_with(Arc::new(AllowAll), Some(pki.files()));
+    let ca = pki.dir.path().join("cert.pem");
+    let tls = format!("tls://localhost:{}", secure.addr.unwrap().port());
+    over(tls.clone(), None, Some(ca)).unwrap().ping().unwrap();
+    // Without a CA to trust, it says what is missing.
+    let err = over(tls, None, None).err().unwrap();
+    assert!(err.to_string().contains("ca"), "{err}");
+    // And with no server configured at all, it says so.
+    let none = ClientConfig::resolve(None, &env, FileConfig::default()).unwrap();
+    assert!(
+        none.connect()
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("no server")
+    );
+}
