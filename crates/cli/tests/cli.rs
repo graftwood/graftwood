@@ -535,3 +535,163 @@ fn credentials_are_required_when_the_server_wants_them() {
     assert_eq!(ok.code, 0, "{}{}", ok.out, ok.err);
     assert!(!ok.out.contains("sesame") && !ok.err.contains("sesame"));
 }
+
+// ---- the machine-readable contract (task 5.13) ----
+
+fn types_match(spec: &str, value: &Value) -> bool {
+    spec.split('|').any(|t| match t {
+        "string" => value.is_string(),
+        "int" => value.is_u64() || value.is_i64(),
+        "bool" => value.is_boolean(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        "null" => value.is_null(),
+        other => panic!("unknown type {other:?} in the schema"),
+    })
+}
+
+/// Check a document against a shape from `gw schema`: every required field is
+/// there with an allowed type. Extra fields are allowed, as they may be added.
+fn conforms(value: &Value, shape: &Value, what: &str) {
+    for (field, spec) in shape.as_object().expect("a shape is an object") {
+        let spec = spec.as_str().expect("a type is a string");
+        let (spec, optional) = spec.strip_suffix('?').map_or((spec, false), |s| (s, true));
+        match value.get(field) {
+            None => assert!(
+                optional,
+                "{what}: the field {field:?} is missing in {value}"
+            ),
+            Some(v) => assert!(
+                types_match(spec, v),
+                "{what}: {field:?} should be {spec} but is {v}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_documented() {
+    let env = Env::new();
+    let schema = env.gw(&["schema"]).json();
+    assert_eq!(schema["schema_version"], 1);
+    let commands = schema["commands"].as_object().unwrap().clone();
+
+    let mut c = env.client();
+    let text = "1\n2\n3\n4\n5\n6\n";
+    let v1 = publish(&mut c, None, &[("f.txt", text), ("d/g.txt", "g\n")], &[]);
+    let mut seen: std::collections::BTreeSet<String> = ["schema".to_owned()].into();
+    let mut check = |run: &Run, what: &str| {
+        let v = run.json();
+        assert_eq!(v["schema"], 1, "{what}");
+        let command = v["command"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{what}: no command in {v}"))
+            .to_owned();
+        conforms(&v, &commands[&command], &command);
+        seen.insert(command);
+    };
+
+    check(&env.gw(&["--json", "checkout", "main", "a"]), "checkout");
+    let a = env.dir("a");
+    write(&a.join("f.txt"), "1\n2\n3\nmine\n5\n6\n");
+    write(&a.join("new.txt"), "n\n");
+    check(&env.gw_in(&a, &["--json", "status"], &[]), "status");
+    check(&env.gw_in(&a, &["--json", "diff"], &[]), "diff");
+    check(&env.gw_in(&a, &["--json", "log"], &[]), "log");
+    check(&env.gw_in(&a, &["--json", "log", "f.txt"], &[]), "log path");
+    check(
+        &env.gw_in(&a, &["--json", "blame", "d/g.txt"], &[]),
+        "blame",
+    );
+    check(&env.gw_in(&a, &["--json", "refs"], &[]), "refs");
+    check(
+        &env.gw_in(&a, &["--json", "sparse", "list"], &[]),
+        "sparse list",
+    );
+    check(
+        &env.gw_in(&a, &["--json", "sparse", "set", "d"], &[]),
+        "sparse set",
+    );
+    check(
+        &env.gw_in(&a, &["--json", "sparse", "set"], &[]),
+        "sparse unset",
+    );
+    // A conflict, then everything that follows from one.
+    publish(
+        &mut c,
+        Some(v1),
+        &[("f.txt", "1\n2\n3\ntheirs\n5\n6\n")],
+        &[],
+    );
+    let update = env.gw_in(&a, &["--json", "update"], &[]);
+    assert_eq!(update.code, 3);
+    check(&update, "update with a conflict");
+    check(
+        &env.gw_in(&a, &["--json", "resolve", "f.txt", "--theirs"], &[]),
+        "resolve",
+    );
+    check(
+        &env.gw_in(&a, &["--json", "commit", "-m", "work", "--land"], &[]),
+        "commit",
+    );
+    let main = c.get_ref(&repo(), &main_ref()).unwrap().unwrap().to_hex();
+    check(&env.gw_in(&a, &["--json", "land", &main], &[]), "land");
+    check(&env.gw_in(&a, &["--json", "rebase"], &[]), "rebase");
+    check(&env.gw_in(&a, &["--json", "revert", &main], &[]), "revert");
+
+    // Every command in the schema was seen producing conforming output.
+    for name in commands.keys() {
+        assert!(seen.contains(name), "no test produced output for {name}");
+    }
+
+    // Errors have one shape whatever went wrong.
+    let error = env
+        .gw_in(&a, &["--json", "log", "--rev", "nope"], &[])
+        .json();
+    assert_eq!(error["schema"], 1);
+    conforms(&error["error"], &schema["error"]["error_fields"], "error");
+
+    // The documented exit codes are the ones used.
+    let codes = schema["exit_codes"].as_object().unwrap();
+    assert_eq!(codes.len(), 9);
+    for code in 0..=8 {
+        assert!(
+            codes.contains_key(&code.to_string()),
+            "exit code {code} is not documented"
+        );
+    }
+}
+
+#[test]
+fn gw_never_waits_for_input() {
+    // With no terminal and nothing on stdin, every command finishes.
+    let env = Env::new();
+    let mut c = env.client();
+    publish(&mut c, None, &[("a.txt", "a\n")], &[]);
+    env.gw(&["checkout", "main", "a"]);
+    let a = env.dir("a");
+    write(&a.join("a.txt"), "changed\n");
+    for args in [
+        vec!["status"],
+        vec!["diff"],
+        vec!["commit", "-m", "m"],
+        vec!["update"],
+        vec!["refs"],
+    ] {
+        let mut cmd = Command::new(GW);
+        cmd.env_clear()
+            .env("HOME", env.home.path())
+            .env("GW_SERVER", env.server.addr.to_string())
+            .env("GW_REPO", "project")
+            .current_dir(&a)
+            .stdin(std::process::Stdio::null())
+            .args(&args);
+        let started = std::time::Instant::now();
+        let out = cmd.output().unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{args:?} took too long"
+        );
+        assert!(out.status.code().is_some(), "{args:?}");
+    }
+}

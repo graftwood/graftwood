@@ -1,0 +1,73 @@
+# The `gw` command line
+
+`gw` is the graftwood client. It never needs the whole repository: it fetches what a command needs, keeps a bounded cache, and asks the server to do anything that changes the repository. There is no `push`: committing creates a changeset on the server, and landing moves `main`.
+
+## Setting up
+
+A working copy remembers its server and repository, so inside one no flags are needed. To create one:
+
+```
+gw --server localhost:7878 --repo project checkout main work
+cd work
+```
+
+Settings come from, highest first: flags (`--server`, `--repo`), the environment (`GW_SERVER`, `GW_REPO`, `GW_AUTHOR`, `GW_CA`, `GW_CACHE_DIR`, `GW_CACHE_MAX_MB`, `GW_TOKEN`), the working copy's `.gw/config.toml`, and `~/.config/graftwood/config.toml` (or `$GW_CONFIG`). A server is `host:port`, `tls://host:port` (needing `ca`, a PEM file of trusted authorities) or `unix:/path`. The access token is read from `GW_TOKEN` or from the file named by `token_file`, and is never printed.
+
+## Revisions
+
+A revision is a ref name such as `main`, a full 64-character changeset ID, or `@` (also `HEAD` and `base`) for the changeset the working copy is based on. Abbreviated IDs are not accepted.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `gw checkout REV [DIR] [--sparse DIR]...` | Create a working copy. `--sparse` limits it to those directories and the files above them. |
+| `gw status` | What changed: `M` modified, `A` added (not ignored), `D` deleted, plus conflicts. |
+| `gw diff [PATH...]` | The changes as a unified diff. |
+| `gw log [PATH] [--rev REV] [-n N]` | History of the line from REV (default `@`), or of one path. |
+| `gw blame PATH [--rev REV]` | Which changeset introduced each line. |
+| `gw commit -m MSG [PATH...] [--land] [--allow-empty]` | Create a changeset from the changes (or only PATH...). `--land` also moves `main` to include it. |
+| `gw update [REV]` | Move the working copy to REV (default `main`), keeping local changes. |
+| `gw resolve PATH [--ours\|--theirs\|--done]` | Settle a conflict left by `update`. `--done` (the default) says the file has been edited and has no markers left. |
+| `gw land [REV] [--target REF]` | Move `main` (or REF) to include REV (default `@`). |
+| `gw rebase [ONTO]` | Replay the base onto ONTO (default `main`) on the server, then update to it. |
+| `gw revert REV [--onto REV]` | Create a changeset that undoes REV on top of `main`. Land it with `gw land`. |
+| `gw refs` | List refs. |
+| `gw sparse list\|set DIR...\|add DIR...` | See or change which directories the working copy holds. |
+| `gw schema` | Print, as JSON, the shape of `--json` output and the exit codes. |
+
+Global flags: `--json`, `-C DIR` (run as if started in DIR), `--server`, `--repo`.
+
+Ignored files are listed in `.gwignore` (gitignore syntax: `*`, `?`, `**`, a trailing `/` for directories, `!` to bring a file back). The `.gw` directory is always ignored. Ignoring only hides files that are not tracked. Name an ignored file in `gw commit PATH` to commit it on purpose.
+
+## Conflicts
+
+`gw update` merges your local changes with incoming ones line by line. Where they overlap, the file gets conflict markers and is listed as a conflict; the command exits 3. A working copy with conflicts cannot commit or update until each is resolved: edit the file and `gw resolve PATH`, or take a side with `--ours` or `--theirs`. Nothing is lost: both versions are kept.
+
+`gw land` (and `gw commit --land`) can also find conflicts with what has landed since. It reports the paths and exits 3, leaving `main` untouched.
+
+## For programs
+
+Everything above is also available as JSON: add `--json` and stdout is exactly one JSON document, for successes and failures alike. `gw` never prompts and never waits for input.
+
+Every document has `"schema"` (the version of this format, currently 1) and `"command"`. New fields may be added at any time without changing the schema number, so ignore fields you do not know. `gw schema` prints the fields and types of every command's output.
+
+Failures look like this, with the same exit code the process returns:
+
+```json
+{"schema": 1, "error": {"kind": "not_found", "exit_code": 6, "message": "there is no ref nope", "next": "`gw refs` lists the refs"}}
+```
+
+| Exit | Meaning | What to do |
+|---|---|---|
+| 0 | Success | |
+| 1 | `failed`: anything not below | Read the message. |
+| 2 | `usage`: the command line or configuration is wrong | Fix the invocation. `next` says what is missing. |
+| 3 | The work was done, but conflicts need a decision | Look at `conflicts` or `paths` in the output, then `gw resolve`, or change the work and try again. |
+| 4 | `unavailable`: the server cannot be reached or is busy | Try again. Nothing was changed. |
+| 5 | `unauthorized`: credentials refused | Set `GW_TOKEN`. |
+| 6 | `not_found`: a ref, changeset, file or path does not exist | Check the name. |
+| 7 | `working_copy`: not a working copy, unresolved conflicts, or nothing to commit | `next` says which. |
+| 8 | `unsupported`: the server is too old for this | Upgrade the server. |
+
+Clap's own usage errors (an unknown flag, a missing argument) are printed as text with exit code 2 even with `--json`.

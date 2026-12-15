@@ -3,6 +3,7 @@
 mod commands;
 mod ctx;
 mod report;
+mod schema;
 mod timefmt;
 mod udiff;
 
@@ -116,6 +117,8 @@ enum Command {
     },
     /// List the refs.
     Refs,
+    /// Print what `--json` output and exit codes look like, as JSON.
+    Schema,
     /// Choose which directories the working copy holds: list, set DIR..., add DIR...
     Sparse {
         #[arg(value_parser = ["list", "set", "add"])]
@@ -170,6 +173,11 @@ fn run(cli: Cli) -> Result<Report, CliError> {
         Command::Rebase { onto } => commands::rebase_cmd(&ctx, &onto),
         Command::Revert { rev, onto } => commands::revert_cmd(&ctx, &rev, &onto),
         Command::Refs => commands::refs_cmd(&ctx),
+        Command::Schema => Ok(Report::new(
+            "schema",
+            serde_json::to_string_pretty(&schema::describe()).expect("JSON values print") + "\n",
+            schema::describe(),
+        )),
         Command::Sparse { action, dirs } => commands::sparse_cmd(&ctx, &action, dirs),
     }
 }
