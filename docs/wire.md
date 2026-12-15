@@ -40,7 +40,7 @@ accepted:    version (varint, the highest both sides speak), server (str), max_f
 rejected:    an error, as in a reply (see below)
 ```
 
-The only version today is `1`. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
+Versions `1` and `2` exist. Version 2 adds operations 25 to 28 and changes nothing else, so a version 1 client works against a version 2 server, and a version 2 client works against a version 1 server except for those four operations (the client library refuses to send them). A server answers an operation the connection's version lacks with `BadRequest` and keeps the connection open. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
 
 ## Requests
 
@@ -79,6 +79,10 @@ Repositories are `str` names (ADR 0004). `Option<X>` is a `u8` of 0 (absent) or 
 | 22 | IsAncestor | repo, ancestor id, descendant id |
 | 23 | IsLanded | repo, changeset id |
 | 24 | ListUnlanded | repo, after_seq (varint), limit (varint) |
+| 25 | PathHistory (v2) | repo, start id, path (`str`), cursor (`Option<bytes>`, a 32-byte id), limit (varint) |
+| 26 | Blame (v2) | repo, changeset id, path (`str`) |
+| 27 | CopiesIn (v2) | repo, changeset id |
+| 28 | SearchPaths (v2) | repo, changeset id, pattern (`str`), case_insensitive (bool), cursor (`Option<bytes>`, a path), limit (varint) |
 
 A **change** in `CreateChangeset` is a path (`str`), a tag (`u8`), and for tags 0 to 2 a blob id. Tags 0, 1 and 2 are an upsert of a regular file, an executable file or a symlink, and tag 3 is a delete (no blob id). This matches the changeset encoding in `docs/encoding.md`.
 
@@ -118,6 +122,10 @@ An answer's **kind** equals the operation number of the request, with two except
 | 21 | list of changeset ids |
 | 22 | bool |
 | 24 | unlanded page: list of (seq varint, id), scanned_to (varint), complete (bool) |
+| 25 | path history page: list of (id, changeset in a `bytes`), next cursor (`Option<bytes>`), scanned (varint) |
+| 26 | `Option<blame>`: tag 0 lines (list of runs: origin id, origin_line varint, len varint), 1 too large, 2 binary |
+| 27 | list of copy records: destination (`str`), source (`str`), kind (u8: 0 rename, 1 copy), similarity (u8, 0 to 100) |
+| 28 | search page: list of (path `str`, blob id, mode u8), next cursor (`Option<bytes>`), scanned (varint) |
 
 A **conflict** is a path (`str`) then three `Option<entry>` for the base, ours and theirs sides. An **entry** is a tag (0 file: blob id and mode `u8`; 1 directory: tree id). A **diff entry** is a tag (0 added, 1 removed, 2 modified), a path, and the file or files (`blob id, mode u8`), with the old file first when both are present.
 

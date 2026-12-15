@@ -17,7 +17,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use graftwood_core::integrity::open_blob_frame;
-use graftwood_core::{Blob, BlobId, Changeset, ChangesetId, RefName, RepoId, Tree, TreeId};
+use graftwood_core::{
+    Blob, BlobId, Changeset, ChangesetId, RefName, RepoId, RepoPath, Tree, TreeId,
+};
 use graftwood_proto::wire::{
     ClientHello, FrameError, Request, Response, SUPPORTED_VERSIONS, ServerHello, WireError,
     decode_reply, read_frame, write_frame,
@@ -296,6 +298,105 @@ impl Client {
         |repo| Request::IsLanded { repo, id: *id }, Response::Bool(b) => b, "a bool");
     typed!(list_unlanded(after_seq: u64, limit: u64) -> UnlandedPage,
         |repo| Request::ListUnlanded { repo, after_seq, limit }, Response::Unlanded(p) => p, "an unlanded page");
+
+    /// Fail without sending anything if the server's protocol version is too
+    /// old to have an operation.
+    fn require_version(&self, what: &str, min: u16) -> Result<()> {
+        if self.version >= min {
+            Ok(())
+        } else {
+            Err(ClientError::Protocol(format!(
+                "{what} needs protocol version {min}, but the server speaks version {}",
+                self.version
+            )))
+        }
+    }
+
+    /// Changesets on the first-parent line from `start` that touched `path`
+    /// (a file, or a directory for anything beneath it), newest first. Needs
+    /// protocol version 2.
+    pub fn path_history(
+        &mut self,
+        repo: &RepoId,
+        start: &ChangesetId,
+        path: &RepoPath,
+        cursor: Option<PathHistoryCursor>,
+        limit: u64,
+    ) -> Result<PathHistoryPage> {
+        self.require_version("path history", 2)?;
+        let request = Request::PathHistory {
+            repo: repo.clone(),
+            start: *start,
+            path: path.clone(),
+            cursor,
+            limit,
+        };
+        match self.call(request)? {
+            Response::PathHistory(page) => Ok(page),
+            other => unexpected("a path history page", other),
+        }
+    }
+
+    /// Which changeset introduced each line of the file at `path` as of
+    /// `changeset`, or `None` if there is no file there. Needs protocol
+    /// version 2.
+    pub fn blame(
+        &mut self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+        path: &RepoPath,
+    ) -> Result<Option<FileBlame>> {
+        self.require_version("blame", 2)?;
+        let request = Request::Blame {
+            repo: repo.clone(),
+            changeset: *changeset,
+            path: path.clone(),
+        };
+        match self.call(request)? {
+            Response::Blame(blame) => Ok(blame),
+            other => unexpected("blame", other),
+        }
+    }
+
+    /// Where the files `changeset` added were copied or renamed from. Needs
+    /// protocol version 2.
+    pub fn copies_in(&mut self, repo: &RepoId, changeset: &ChangesetId) -> Result<Vec<CopyRecord>> {
+        self.require_version("copy detection", 2)?;
+        match self.call(Request::CopiesIn {
+            repo: repo.clone(),
+            changeset: *changeset,
+        })? {
+            Response::Copies(records) => Ok(records),
+            other => unexpected("copy records", other),
+        }
+    }
+
+    /// Files at `changeset` whose paths match a glob (`*`, `?`, `**`; a
+    /// pattern with no `/` matches names at any depth). Needs protocol
+    /// version 2.
+    pub fn search_paths(
+        &mut self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+        pattern: &str,
+        case_insensitive: bool,
+        cursor: Option<SearchCursor>,
+        limit: u64,
+    ) -> Result<SearchPage> {
+        self.require_version("path search", 2)?;
+        let request = Request::SearchPaths {
+            repo: repo.clone(),
+            changeset: *changeset,
+            pattern: pattern.to_owned(),
+            case_insensitive,
+            cursor,
+            limit,
+        };
+        match self.call(request)? {
+            Response::Search(page) => Ok(page),
+            other => unexpected("a search page", other),
+        }
+    }
 
     /// Ref updates after `after_seq`, waiting up to `wait` for one if there
     /// are none yet.

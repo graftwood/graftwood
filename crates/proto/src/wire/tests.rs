@@ -244,9 +244,48 @@ fn requests() -> Vec<Request> {
             id: cid(1),
         },
         Request::ListUnlanded {
-            repo: r,
+            repo: r.clone(),
             after_seq: 10,
             limit: 100,
+        },
+        Request::PathHistory {
+            repo: r.clone(),
+            start: cid(1),
+            path: RepoPath::new("src/lib.rs").unwrap(),
+            cursor: Some(PathHistoryCursor(cid(2))),
+            limit: 30,
+        },
+        Request::PathHistory {
+            repo: r.clone(),
+            start: cid(1),
+            path: RepoPath::new("a").unwrap(),
+            cursor: None,
+            limit: 1,
+        },
+        Request::Blame {
+            repo: r.clone(),
+            changeset: cid(3),
+            path: RepoPath::new("a/b.txt").unwrap(),
+        },
+        Request::CopiesIn {
+            repo: r.clone(),
+            changeset: cid(4),
+        },
+        Request::SearchPaths {
+            repo: r.clone(),
+            changeset: cid(5),
+            pattern: "src/**/*.rs".into(),
+            case_insensitive: true,
+            cursor: Some(SearchCursor(RepoPath::new("src/a").unwrap())),
+            limit: 100,
+        },
+        Request::SearchPaths {
+            repo: r,
+            changeset: cid(5),
+            pattern: "*".into(),
+            case_insensitive: false,
+            cursor: None,
+            limit: 1,
         },
     ]
 }
@@ -369,6 +408,63 @@ fn responses() -> Vec<Response> {
             scanned_to: 9,
             complete: false,
         }),
+        Response::PathHistory(PathHistoryPage {
+            entries: vec![PathHistoryEntry {
+                id: cid(1),
+                changeset: changeset(),
+            }],
+            next: Some(PathHistoryCursor(cid(2))),
+            scanned: 17,
+        }),
+        Response::PathHistory(PathHistoryPage {
+            entries: vec![],
+            next: None,
+            scanned: 0,
+        }),
+        Response::Blame(Some(FileBlame::Lines(vec![
+            Run {
+                origin: cid(1),
+                origin_line: 0,
+                len: 12,
+            },
+            Run {
+                origin: cid(2),
+                origin_line: 7,
+                len: 3,
+            },
+        ]))),
+        Response::Blame(Some(FileBlame::Lines(vec![]))),
+        Response::Blame(Some(FileBlame::TooLarge)),
+        Response::Blame(Some(FileBlame::Binary)),
+        Response::Blame(None),
+        Response::Copies(vec![
+            CopyRecord {
+                destination: RepoPath::new("b").unwrap(),
+                source: RepoPath::new("a").unwrap(),
+                kind: CopyKind::Rename,
+                similarity: 80,
+            },
+            CopyRecord {
+                destination: RepoPath::new("c").unwrap(),
+                source: RepoPath::new("a").unwrap(),
+                kind: CopyKind::Copy,
+                similarity: 100,
+            },
+        ]),
+        Response::Copies(vec![]),
+        Response::Search(SearchPage {
+            files: vec![(
+                RepoPath::new("src/a.rs").unwrap(),
+                file(1, FileMode::Regular),
+            )],
+            next: Some(SearchCursor(RepoPath::new("src/b").unwrap())),
+            scanned: 40,
+        }),
+        Response::Search(SearchPage {
+            files: vec![],
+            next: None,
+            scanned: 3,
+        }),
     ]
 }
 
@@ -393,11 +489,11 @@ fn every_request_round_trips() {
 }
 
 #[test]
-fn operation_numbers_are_unique_and_cover_zero_to_twenty_four() {
+fn operation_numbers_are_unique_and_cover_zero_to_twenty_eight() {
     let mut codes: Vec<u8> = requests().iter().map(Request::opcode).collect();
     codes.sort();
     codes.dedup();
-    assert_eq!(codes, (0..=24).collect::<Vec<u8>>());
+    assert_eq!(codes, (0..=28).collect::<Vec<u8>>());
 }
 
 #[test]
@@ -487,6 +583,46 @@ fn a_claimed_count_larger_than_the_message_is_rejected_without_allocating() {
     let mut w = graftwood_core::encoding::Writer::default();
     w.varint(1).u8(0).u8(9).varint(1 << 40);
     assert!(decode_reply(&w.finish()).is_err());
+}
+
+#[test]
+fn operations_from_version_two_say_so() {
+    for request in requests() {
+        let expected = if request.opcode() >= 25 { 2 } else { 1 };
+        assert_eq!(request.min_version(), expected, "{request:?}");
+    }
+    assert_eq!(SUPPORTED_VERSIONS, [1, 2]);
+}
+
+#[test]
+fn golden_bytes_pin_version_two() {
+    let repo = RepoId::new("r").unwrap();
+    assert_eq!(
+        Request::Blame {
+            repo: repo.clone(),
+            changeset: cid(7),
+            path: RepoPath::new("f").unwrap()
+        }
+        .encode(1),
+        [[1u8, 26, 1, b'r'].as_slice(), &[7; 32], &[1, b'f']].concat()
+    );
+    assert_eq!(
+        Request::CopiesIn {
+            repo,
+            changeset: cid(0)
+        }
+        .encode(2),
+        [[2u8, 27, 1, b'r'].as_slice(), &[0; 32]].concat()
+    );
+    assert_eq!(encode_reply(1, &Ok(Response::Blame(None))), [1, 0, 26, 0]);
+    assert_eq!(
+        encode_reply(1, &Ok(Response::Blame(Some(FileBlame::Binary)))),
+        [1, 0, 26, 1, 2]
+    );
+    assert_eq!(
+        encode_reply(1, &Ok(Response::Copies(vec![]))),
+        [1, 0, 27, 0]
+    );
 }
 
 #[test]

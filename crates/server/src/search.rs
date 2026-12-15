@@ -167,32 +167,7 @@ fn glob(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-/// Where to resume a search: the first entry to look at, as a path.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SearchCursor(pub RepoPath);
-
-impl SearchCursor {
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.0.as_str().as_bytes().to_vec()
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ServerError> {
-        let text = std::str::from_utf8(bytes).map_err(|_| ServerError::BadCursor)?;
-        RepoPath::new(text)
-            .map(Self)
-            .map_err(|_| ServerError::BadCursor)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SearchPage {
-    pub files: Vec<(RepoPath, FileEntry)>,
-    /// Where to continue, or `None` when the tree is exhausted. A page can be
-    /// empty with a cursor: the call reached its scan limit first.
-    pub next: Option<SearchCursor>,
-    /// Tree entries visited, files and directories.
-    pub scanned: usize,
-}
+pub use graftwood_proto::{SearchCursor, SearchPage};
 
 struct Walk<'a, B, M> {
     server: &'a Server<B, M>,
@@ -297,7 +272,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         Ok(SearchPage {
             files: walk.files,
             next: walk.stopped_at.map(SearchCursor),
-            scanned: walk.scanned,
+            scanned: walk.scanned as u64,
         })
     }
 }

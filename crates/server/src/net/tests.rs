@@ -401,3 +401,51 @@ async fn many_clients_at_once_all_get_answers() {
     }
     running.stop().await;
 }
+
+#[tokio::test]
+async fn operations_from_version_two_are_refused_on_a_version_one_connection() {
+    let (running, _) = start(quick(), Arc::new(AllowAll)).await;
+    let blame = Request::CopiesIn {
+        repo: repo(),
+        changeset: graftwood_core::ChangesetId::from_bytes([1; 32]),
+    };
+
+    // A client that only speaks version 1.
+    let mut old = connect(running.addr).await;
+    let hello = ClientHello {
+        versions: vec![1],
+        client: "old".into(),
+        credentials: vec![],
+    };
+    write_frame(&mut old, &hello.encode()).await.unwrap();
+    let ServerHello::Accepted { version, .. } =
+        ServerHello::decode(&frame(&mut old).await.unwrap()).unwrap()
+    else {
+        panic!("accepted")
+    };
+    assert_eq!(version, 1);
+    let err = call(&mut old, 1, blame.clone()).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::BadRequest);
+    assert!(err.message.contains("version 2"), "{}", err.message);
+    // The connection is still usable, and version 1 operations still work.
+    assert_eq!(call(&mut old, 2, Request::Ping).await, Ok(Response::Pong));
+
+    // A current client gets version 2 and the operation is carried out (the
+    // changeset does not exist, which is a different error).
+    let mut new = connect(running.addr).await;
+    let hello = ClientHello {
+        versions: vec![1, 2],
+        client: "new".into(),
+        credentials: vec![],
+    };
+    write_frame(&mut new, &hello.encode()).await.unwrap();
+    let ServerHello::Accepted { version, .. } =
+        ServerHello::decode(&frame(&mut new).await.unwrap()).unwrap()
+    else {
+        panic!("accepted")
+    };
+    assert_eq!(version, 2);
+    let err = call(&mut new, 1, blame).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::MissingChangeset);
+    running.stop().await;
+}

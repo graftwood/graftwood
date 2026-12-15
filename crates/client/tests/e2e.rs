@@ -8,7 +8,7 @@ use std::time::Duration;
 use graftwood_client::{Client, ClientError, ErrorCode, Options};
 use graftwood_core::{Change, FileMode, RefName, RepoId, RepoPath};
 use graftwood_proto::wire::{ServerHello, write_frame};
-use graftwood_proto::{HistoryMode, LandOutcome, MoveMode, NewChangeset, RefMove};
+use graftwood_proto::{FileBlame, HistoryMode, LandOutcome, MoveMode, NewChangeset, RefMove};
 use graftwood_server::InMemoryServer;
 use graftwood_server::net::{AllowAll, Authenticator, Listener, NetConfig, StaticToken, serve};
 use tokio::sync::oneshot;
@@ -120,7 +120,7 @@ fn the_whole_write_and_read_path_over_tcp_and_a_unix_socket() {
     let r = repo();
 
     let mut c = server.tcp(&options).unwrap();
-    assert_eq!(c.version, 1);
+    assert_eq!(c.version, 2);
     c.ping().unwrap();
 
     let blob = c.upload_blob(&r, b"first file").unwrap();
@@ -453,4 +453,119 @@ fn a_mismatched_key_is_rejected_when_loading() {
     let empty = a.dir.path().join("empty.pem");
     std::fs::write(&empty, "").unwrap();
     assert!(graftwood_server::net::tls::acceptor_from_pem(&empty, &a.files().1).is_err());
+}
+
+#[test]
+fn the_version_two_queries_work_end_to_end() {
+    let server = TestServer::start(Arc::new(AllowAll));
+    let mut c = server.tcp(&Options::default()).unwrap();
+    assert_eq!(c.version, 2);
+    let r = repo();
+    let text = "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n";
+
+    let blob_a = c.upload_blob(&r, text.as_bytes()).unwrap();
+    let a = c
+        .create_changeset(&r, new_cs(vec![], "docs/a.txt", blob_a, "first"))
+        .unwrap();
+    let blob_b = c
+        .upload_blob(&r, format!("{text}iota\n").as_bytes())
+        .unwrap();
+    let b = c
+        .create_changeset(&r, new_cs(vec![a.id], "docs/a.txt", blob_b, "second"))
+        .unwrap();
+    // Rename it.
+    let moved = c
+        .create_changeset(
+            &r,
+            NewChangeset {
+                parents: vec![b.id],
+                changes: vec![
+                    Change::Upsert {
+                        path: RepoPath::new("docs/b.txt").unwrap(),
+                        blob: blob_b,
+                        mode: FileMode::Regular,
+                    },
+                    Change::Delete {
+                        path: RepoPath::new("docs/a.txt").unwrap(),
+                    },
+                ],
+                author: "client test".into(),
+                message: "rename".into(),
+                timestamp_secs: 1,
+            },
+        )
+        .unwrap();
+
+    let history = c
+        .path_history(&r, &b.id, &RepoPath::new("docs/a.txt").unwrap(), None, 10)
+        .unwrap();
+    assert_eq!(
+        history.entries.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [b.id, a.id]
+    );
+    assert!(history.next.is_none());
+    let first = c
+        .path_history(&r, &b.id, &RepoPath::new("docs").unwrap(), None, 1)
+        .unwrap();
+    assert_eq!(first.entries.len(), 1);
+    assert!(first.next.is_some(), "a directory pages like a file");
+
+    let Some(FileBlame::Lines(runs)) = c
+        .blame(&r, &b.id, &RepoPath::new("docs/a.txt").unwrap())
+        .unwrap()
+    else {
+        panic!("line blame")
+    };
+    assert_eq!(
+        runs.iter().map(|x| (x.origin, x.len)).collect::<Vec<_>>(),
+        [(a.id, 8), (b.id, 1)]
+    );
+    assert_eq!(
+        c.blame(&r, &b.id, &RepoPath::new("missing").unwrap())
+            .unwrap(),
+        None
+    );
+
+    let copies = c.copies_in(&r, &moved.id).unwrap();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].source.as_str(), "docs/a.txt");
+
+    let found = c
+        .search_paths(&r, &moved.id, "*.txt", false, None, 10)
+        .unwrap();
+    assert_eq!(
+        found
+            .files
+            .iter()
+            .map(|(p, _)| p.to_string())
+            .collect::<Vec<_>>(),
+        ["docs/b.txt"]
+    );
+    let err = c
+        .search_paths(&r, &moved.id, "a//b", false, None, 10)
+        .unwrap_err();
+    assert_eq!(err.code(), Some(ErrorCode::BadRequest));
+    c.ping().unwrap();
+}
+
+#[test]
+fn a_server_that_speaks_only_version_one_gets_no_version_two_requests() {
+    // The fake accepts with version 1 and fails the test if it is sent anything.
+    let mut c = Client::connect_tcp(fake_server(vec![]), &Options::default()).unwrap();
+    assert_eq!(c.version, 1);
+    let id = graftwood_core::ChangesetId::from_bytes([1; 32]);
+    let p = RepoPath::new("f").unwrap();
+    for err in [
+        c.path_history(&repo(), &id, &p, None, 1).err().unwrap(),
+        c.blame(&repo(), &id, &p).err().unwrap(),
+        c.copies_in(&repo(), &id).err().unwrap(),
+        c.search_paths(&repo(), &id, "*", false, None, 1)
+            .err()
+            .unwrap(),
+    ] {
+        assert!(
+            matches!(&err, ClientError::Protocol(m) if m.contains("version 2")),
+            "{err}"
+        );
+    }
 }

@@ -32,27 +32,7 @@ pub const MAX_BLAME_BYTES: usize = 4 * 1024 * 1024;
 /// Most lines blame will track in a file.
 pub const MAX_BLAME_LINES: usize = 100_000;
 
-/// A run of consecutive lines with one origin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Run {
-    /// The changeset that introduced these lines.
-    pub origin: ChangesetId,
-    /// The line (counting from 0) in the origin's version of the file where
-    /// the run starts.
-    pub origin_line: u32,
-    pub len: u32,
-}
-
-/// Blame of one version of one file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FileBlame {
-    /// The runs, in file order. Their lengths add up to the number of lines.
-    Lines(Vec<Run>),
-    /// More than [`MAX_BLAME_BYTES`] bytes or [`MAX_BLAME_LINES`] lines.
-    TooLarge,
-    /// Not text.
-    Binary,
-}
+pub use graftwood_proto::{FileBlame, Run};
 
 /// The value for a changeset: blame for each file it wrote, sorted by path.
 #[derive(Clone, Debug, PartialEq, Eq)]

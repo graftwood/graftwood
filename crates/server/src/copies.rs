@@ -40,22 +40,7 @@ const MAX_COMPARISONS: usize = 10_000;
 /// Most files in a parent tree searched for exact copies.
 const MAX_TREE_FILES: usize = 20_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CopyKind {
-    /// The source was deleted by the same changeset.
-    Rename,
-    /// The source still exists.
-    Copy,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CopyRecord {
-    pub destination: RepoPath,
-    pub source: RepoPath,
-    pub kind: CopyKind,
-    /// 100 for identical content, otherwise the share of lines in common.
-    pub similarity: u8,
-}
+pub use graftwood_proto::{CopyKind, CopyRecord};
 
 pub struct Copies;
 

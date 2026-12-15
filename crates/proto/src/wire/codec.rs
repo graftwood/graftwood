@@ -17,7 +17,7 @@ use super::message::{ClientHello, Reply, Request, Response, ServerHello};
 use crate::types::*;
 
 /// Protocol versions this crate speaks.
-pub const SUPPORTED_VERSIONS: &[u16] = &[1];
+pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2];
 
 /// The marker that opens every hello, so a stray connection is recognised.
 pub const MAGIC: &[u8] = b"graftwood-rpc";
@@ -666,6 +666,137 @@ fn get_revert_request(r: &mut Reader<'_>) -> R<RevertRequest> {
     })
 }
 
+fn put_path_cursor(w: &mut Writer, c: &PathHistoryCursor) {
+    w.bytes(&c.to_bytes());
+}
+
+fn get_path_cursor(r: &mut Reader<'_>) -> R<PathHistoryCursor> {
+    PathHistoryCursor::from_bytes(r.bytes()?).map_err(|_| bad("path history cursor"))
+}
+
+fn put_search_cursor(w: &mut Writer, c: &SearchCursor) {
+    w.bytes(&c.to_bytes());
+}
+
+fn get_search_cursor(r: &mut Reader<'_>) -> R<SearchCursor> {
+    SearchCursor::from_bytes(r.bytes()?).map_err(|_| bad("search cursor"))
+}
+
+fn put_file_blame(w: &mut Writer, blame: &FileBlame) {
+    match blame {
+        FileBlame::Lines(runs) => {
+            w.u8(0);
+            put_seq(w, runs, |w, run| {
+                put_cid(w, &run.origin);
+                w.varint(u64::from(run.origin_line))
+                    .varint(u64::from(run.len));
+            });
+        }
+        FileBlame::TooLarge => {
+            w.u8(1);
+        }
+        FileBlame::Binary => {
+            w.u8(2);
+        }
+    }
+}
+
+fn get_file_blame(r: &mut Reader<'_>) -> R<FileBlame> {
+    match r.u8()? {
+        0 => {
+            let line =
+                |r: &mut Reader<'_>| u32::try_from(r.varint()?).map_err(|_| bad("line number"));
+            Ok(FileBlame::Lines(get_seq(r, 34, |r| {
+                Ok(Run {
+                    origin: get_cid(r)?,
+                    origin_line: line(r)?,
+                    len: line(r)?,
+                })
+            })?))
+        }
+        1 => Ok(FileBlame::TooLarge),
+        2 => Ok(FileBlame::Binary),
+        tag => Err(DecodeError::UnknownTag {
+            field: "blame",
+            tag,
+        }),
+    }
+}
+
+fn put_copy(w: &mut Writer, c: &CopyRecord) {
+    w.str(c.destination.as_str())
+        .str(c.source.as_str())
+        .u8(match c.kind {
+            CopyKind::Rename => 0,
+            CopyKind::Copy => 1,
+        });
+    w.u8(c.similarity);
+}
+
+fn get_copy(r: &mut Reader<'_>) -> R<CopyRecord> {
+    let destination = get_path(r)?;
+    let source = get_path(r)?;
+    let kind = match r.u8()? {
+        0 => CopyKind::Rename,
+        1 => CopyKind::Copy,
+        tag => {
+            return Err(DecodeError::UnknownTag {
+                field: "copy kind",
+                tag,
+            });
+        }
+    };
+    let similarity = r.u8()?;
+    if similarity > 100 {
+        return Err(bad("similarity"));
+    }
+    Ok(CopyRecord {
+        destination,
+        source,
+        kind,
+        similarity,
+    })
+}
+
+fn put_path_history_page(w: &mut Writer, p: &PathHistoryPage) {
+    put_seq(w, &p.entries, |w, e| {
+        put_cid(w, &e.id);
+        put_changeset(w, &e.changeset);
+    });
+    put_opt(w, &p.next, put_path_cursor);
+    w.varint(p.scanned);
+}
+
+fn get_path_history_page(r: &mut Reader<'_>) -> R<PathHistoryPage> {
+    Ok(PathHistoryPage {
+        entries: get_seq(r, 33, |r| {
+            Ok(PathHistoryEntry {
+                id: get_cid(r)?,
+                changeset: get_changeset(r)?,
+            })
+        })?,
+        next: get_opt(r, get_path_cursor)?,
+        scanned: r.varint()?,
+    })
+}
+
+fn put_search_page(w: &mut Writer, p: &SearchPage) {
+    put_seq(w, &p.files, |w, (path, entry)| {
+        w.str(path.as_str());
+        put_file_entry(w, entry);
+    });
+    put_opt(w, &p.next, put_search_cursor);
+    w.varint(p.scanned);
+}
+
+fn get_search_page(r: &mut Reader<'_>) -> R<SearchPage> {
+    Ok(SearchPage {
+        files: get_seq(r, 35, |r| Ok((get_path(r)?, get_file_entry(r)?)))?,
+        next: get_opt(r, get_search_cursor)?,
+        scanned: r.varint()?,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Requests
 
@@ -698,6 +829,10 @@ impl Request {
             Self::IsAncestor { .. } => 22,
             Self::IsLanded { .. } => 23,
             Self::ListUnlanded { .. } => 24,
+            Self::PathHistory { .. } => 25,
+            Self::Blame { .. } => 26,
+            Self::CopiesIn { .. } => 27,
+            Self::SearchPaths { .. } => 28,
         }
     }
 
@@ -845,6 +980,47 @@ impl Request {
                 put_repo(&mut w, repo);
                 w.varint(*after_seq).varint(*limit);
             }
+            Self::PathHistory {
+                repo,
+                start,
+                path,
+                cursor,
+                limit,
+            } => {
+                put_repo(&mut w, repo);
+                put_cid(&mut w, start);
+                w.str(path.as_str());
+                put_opt(&mut w, cursor, put_path_cursor);
+                w.varint(*limit);
+            }
+            Self::Blame {
+                repo,
+                changeset,
+                path,
+            } => {
+                put_repo(&mut w, repo);
+                put_cid(&mut w, changeset);
+                w.str(path.as_str());
+            }
+            Self::CopiesIn { repo, changeset } => {
+                put_repo(&mut w, repo);
+                put_cid(&mut w, changeset);
+            }
+            Self::SearchPaths {
+                repo,
+                changeset,
+                pattern,
+                case_insensitive,
+                cursor,
+                limit,
+            } => {
+                put_repo(&mut w, repo);
+                put_cid(&mut w, changeset);
+                w.str(pattern);
+                put_bool(&mut w, *case_insensitive);
+                put_opt(&mut w, cursor, put_search_cursor);
+                w.varint(*limit);
+            }
         }
         w.finish()
     }
@@ -969,6 +1145,30 @@ impl Request {
                 after_seq: r.varint()?,
                 limit: r.varint()?,
             },
+            25 => Self::PathHistory {
+                repo: get_repo(&mut r)?,
+                start: get_cid(&mut r)?,
+                path: get_path(&mut r)?,
+                cursor: get_opt(&mut r, get_path_cursor)?,
+                limit: r.varint()?,
+            },
+            26 => Self::Blame {
+                repo: get_repo(&mut r)?,
+                changeset: get_cid(&mut r)?,
+                path: get_path(&mut r)?,
+            },
+            27 => Self::CopiesIn {
+                repo: get_repo(&mut r)?,
+                changeset: get_cid(&mut r)?,
+            },
+            28 => Self::SearchPaths {
+                repo: get_repo(&mut r)?,
+                changeset: get_cid(&mut r)?,
+                pattern: r.str()?.to_owned(),
+                case_insensitive: get_bool(&mut r)?,
+                cursor: get_opt(&mut r, get_search_cursor)?,
+                limit: r.varint()?,
+            },
             tag => {
                 return Err(DecodeError::UnknownTag {
                     field: "operation",
@@ -1015,6 +1215,10 @@ impl Response {
             Self::Bases(_) => 21,
             Self::Bool(_) => 22,
             Self::Unlanded(_) => 24,
+            Self::PathHistory(_) => 25,
+            Self::Blame(_) => 26,
+            Self::Copies(_) => 27,
+            Self::Search(_) => 28,
         }
     }
 }
@@ -1071,6 +1275,10 @@ fn put_response(w: &mut Writer, response: &Response) {
         Response::Bases(ids) => put_seq(w, ids, put_cid),
         Response::Bool(b) => put_bool(w, *b),
         Response::Unlanded(p) => put_unlanded(w, p),
+        Response::PathHistory(p) => put_path_history_page(w, p),
+        Response::Blame(b) => put_opt(w, b, put_file_blame),
+        Response::Copies(c) => put_seq(w, c, put_copy),
+        Response::Search(p) => put_search_page(w, p),
     }
 }
 
@@ -1124,6 +1332,10 @@ fn get_response(r: &mut Reader<'_>, kind: u8) -> R<Response> {
         21 => Response::Bases(get_seq(r, 32, get_cid)?),
         22 => Response::Bool(get_bool(r)?),
         24 => Response::Unlanded(get_unlanded(r)?),
+        25 => Response::PathHistory(get_path_history_page(r)?),
+        26 => Response::Blame(get_opt(r, get_file_blame)?),
+        27 => Response::Copies(get_seq(r, 6, get_copy)?),
+        28 => Response::Search(get_search_page(r)?),
         tag => {
             return Err(DecodeError::UnknownTag {
                 field: "response",
