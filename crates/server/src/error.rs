@@ -5,7 +5,7 @@ use std::fmt;
 
 use graftwood_core::blob::BlobTooLarge;
 use graftwood_core::integrity::IntegrityError;
-use graftwood_core::{BlobId, ChangesetId, TreeId};
+use graftwood_core::{BlobId, ChangesetError, ChangesetId, TreeId};
 use graftwood_store::StoreError;
 
 use crate::tree_ops::ChangeError;
@@ -31,6 +31,17 @@ pub enum ServerError {
     /// A tree that something refers to is not in the store, which means the
     /// store is damaged.
     MissingTree(TreeId),
+    /// A changeset refers to a blob that has not been uploaded.
+    MissingBlob(BlobId),
+    /// The fields of a new changeset are inconsistent: a repeated parent or a
+    /// path changed twice.
+    InvalidChangeset(ChangesetError),
+    /// A text field is longer than allowed.
+    TooLong {
+        what: &'static str,
+        limit: usize,
+        got: usize,
+    },
     /// A request named more items than one call accepts.
     TooMany {
         what: &'static str,
@@ -51,6 +62,11 @@ impl fmt::Display for ServerError {
             Self::InvalidChange(err) => write!(f, "invalid change: {err}"),
             Self::MissingChangeset(id) => write!(f, "changeset {id} does not exist"),
             Self::MissingTree(id) => write!(f, "tree {id} is missing from the store"),
+            Self::MissingBlob(id) => write!(f, "blob {id} has not been uploaded"),
+            Self::InvalidChangeset(err) => write!(f, "invalid changeset: {err}"),
+            Self::TooLong { what, limit, got } => {
+                write!(f, "{what} is {got} bytes, the limit is {limit}")
+            }
             Self::TooMany { what, limit, got } => {
                 write!(f, "{got} {what} in one request, the limit is {limit}")
             }
@@ -65,6 +81,7 @@ impl Error for ServerError {
             Self::BlobTooLarge(err) => Some(err),
             Self::BadFrame(err) => Some(err),
             Self::InvalidChange(err) => Some(err),
+            Self::InvalidChangeset(err) => Some(err),
             _ => None,
         }
     }

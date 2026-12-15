@@ -237,7 +237,11 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         }
     }
 
-    fn cached_root(&self, repo: &RepoId, id: &ChangesetId) -> Result<Option<TreeId>, ServerError> {
+    pub(crate) fn cached_root(
+        &self,
+        repo: &RepoId,
+        id: &ChangesetId,
+    ) -> Result<Option<TreeId>, ServerError> {
         let Some(bytes) =
             DerivedStore::get(self.meta(), repo, ROOT_TREE_KIND, ROOT_TREE_VERSION, id)?
         else {
@@ -252,7 +256,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         Ok(Some(TreeId::from_bytes(array)))
     }
 
-    fn cache_root(
+    pub(crate) fn cache_root(
         &self,
         repo: &RepoId,
         id: &ChangesetId,
