@@ -200,6 +200,69 @@ fn conflict_name(kind: ConflictKind) -> &'static str {
     }
 }
 
+pub fn restore_cmd(ctx: &Ctx, paths: Vec<String>) -> Result<Report> {
+    let mut wc = ctx.working_copy()?;
+    let config = ctx.config(Some(&wc))?;
+    let repo = wc.repo()?;
+    let cache = ctx.cache(&config)?;
+    // Most restores are served from the cache and never need the server.
+    let mut client = ctx.connect(&config).ok();
+    let restored = match client.as_mut() {
+        Some(client) => {
+            let mut remote = Remote::new(client, &cache, repo);
+            wc.restore(&mut remote, &paths)?
+        }
+        None => {
+            let mut offline = OfflineSource;
+            let mut remote = Remote::new(&mut offline, &cache, repo);
+            wc.restore(&mut remote, &paths)?
+        }
+    };
+    Ok(Report::new(
+        "restore",
+        restored
+            .iter()
+            .map(|p| format!("restored {p}\n"))
+            .collect::<String>()
+            + if restored.is_empty() {
+                "nothing to restore\n"
+            } else {
+                ""
+            },
+        json!({"restored": restored}),
+    ))
+}
+
+/// A source with nothing in it, for work that should need only the cache.
+struct OfflineSource;
+
+impl graftwood_client::fetch::ObjectSource for OfflineSource {
+    fn root_tree(
+        &mut self,
+        _: &RepoId,
+        _: &ChangesetId,
+    ) -> std::result::Result<Option<graftwood_core::TreeId>, graftwood_client::ClientError> {
+        Err(graftwood_client::ClientError::Closed)
+    }
+
+    fn tree(
+        &mut self,
+        _: &RepoId,
+        _: &graftwood_core::TreeId,
+    ) -> std::result::Result<Option<graftwood_core::Tree>, graftwood_client::ClientError> {
+        Err(graftwood_client::ClientError::Closed)
+    }
+
+    fn blob(
+        &mut self,
+        _: &RepoId,
+        _: &BlobId,
+    ) -> std::result::Result<Option<(Vec<u8>, graftwood_core::Blob)>, graftwood_client::ClientError>
+    {
+        Err(graftwood_client::ClientError::Closed)
+    }
+}
+
 pub fn diff_cmd(ctx: &Ctx, paths: Vec<String>) -> Result<Report> {
     let wc = ctx.working_copy()?;
     let config = ctx.config(Some(&wc))?;

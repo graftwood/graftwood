@@ -51,6 +51,11 @@ enum Command {
     },
     /// Show what changed in the working copy.
     Status,
+    /// Discard local changes to files, putting them back as in the base.
+    Restore {
+        #[arg(required = true)]
+        paths: Vec<String>,
+    },
     /// Show the changes as a unified diff.
     Diff { paths: Vec<String> },
     /// Show history, of the repository or of one path.
@@ -144,6 +149,7 @@ fn run(cli: Cli) -> Result<Report, CliError> {
     match cli.command {
         Command::Checkout { rev, dir, sparse } => commands::checkout_cmd(&ctx, &rev, dir, sparse),
         Command::Status => commands::status_cmd(&ctx),
+        Command::Restore { paths } => commands::restore_cmd(&ctx, paths),
         Command::Diff { paths } => commands::diff_cmd(&ctx, paths),
         Command::Log { path, rev, limit } => commands::log_cmd(&ctx, &rev, path, limit),
         Command::Blame { path, rev } => commands::blame_cmd(&ctx, &path, &rev),
