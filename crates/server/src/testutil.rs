@@ -249,3 +249,63 @@ impl TreeStore for Faulty {
         self.inner.contains_tree(repo, id)
     }
 }
+
+// ---------------------------------------------------------------------------
+// Creating changesets through the real API
+
+/// Create a changeset the way a client would: upload each file's content, then
+/// create the changeset naming the blobs. `files` are created or replaced and
+/// `deletes` are removed. `tag` is the message, so it keeps otherwise equal
+/// changesets distinct. Panics if the server refuses.
+pub fn make(
+    server: &InMemoryServer,
+    parents: &[ChangesetId],
+    files: &[(&str, &str)],
+    deletes: &[&str],
+    tag: &str,
+) -> ChangesetId {
+    let mut changes: Vec<Change> = Vec::new();
+    for (p, content) in files {
+        let blob = server
+            .upload_blob(&repo(), content.as_bytes().to_vec())
+            .unwrap();
+        changes.push(Change::Upsert {
+            path: path(p),
+            blob,
+            mode: FileMode::Regular,
+        });
+    }
+    changes.extend(deletes.iter().map(|p| delete(p)));
+    server
+        .create_changeset(
+            &repo(),
+            crate::NewChangeset {
+                parents: parents.to_vec(),
+                changes,
+                author: "tester".into(),
+                message: tag.into(),
+                timestamp_secs: 1_700_000_000,
+            },
+        )
+        .unwrap_or_else(|err| panic!("creating {tag:?}: {err}"))
+        .id
+}
+
+/// The files at a changeset as `(path, content)` pairs, reading each blob.
+pub fn contents(server: &InMemoryServer, id: &ChangesetId) -> Vec<(String, String)> {
+    use graftwood_store::BlobStore;
+    server
+        .files_at(&repo(), id)
+        .unwrap()
+        .into_iter()
+        .map(|(p, f)| {
+            let blob = BlobStore::get(server.blobs(), &repo(), &f.blob)
+                .unwrap()
+                .expect("blob exists");
+            (
+                p.to_string(),
+                String::from_utf8(blob.content().to_vec()).unwrap(),
+            )
+        })
+        .collect()
+}
