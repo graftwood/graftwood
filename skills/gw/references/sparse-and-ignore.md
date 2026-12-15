@@ -41,3 +41,7 @@ build/
 Ignored files do not show in `gw status` and are not committed. Tracked files are never affected by ignore rules. To commit an ignored file on purpose, name it: `gw commit -m "..." path/to/file.cfg`.
 
 `.gwignore` itself is a normal file: commit it so everyone shares the rules.
+
+## Browsing without downloading: `gw mount`
+
+`gw mount main` serves a read-only view of a revision over loopback NFS and prints the command that mounts it. Nothing is downloaded until something is read. It is for a person who wants to look around a huge repository. Mounting needs administrator privileges, so do not try it unless asked. To edit, use an ordinary (possibly sparse) working copy.

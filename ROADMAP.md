@@ -119,7 +119,7 @@ Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real se
 - [x] 5.9 Update to a new base, including local-change handling and conflict UX
 - [x] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
 - [x] 5.11 Config file and server addressing
-- [-] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS): moved to "Deferred" below, since it is platform-specific and needs privileges to mount that CI does not have
+- [x] 5.12 Virtualized checkout (files materialized on demand): a read-only view of any revision served over loopback NFS by `gw mount`, built on a platform-independent virtual tree. Writes are not supported (edit in an ordinary working copy), and listing a directory fetches the files in it, because a file's size is only known from its content. A FUSE front end and writable overlays are possible later
 - [x] 5.18 Expose the Phase 4 queries to clients: wire operations (a new protocol version, ADR 0020) and `graftwood-client` methods for path history, blame, copies, path search, and for ancestry and merge-base queries if not yet exposed. The server-side queries exist and are tested (4.3 to 4.8). Needed by `gw log <path>` and `gw blame` (5.10)
 
 Agent support (so that coding agents can use `gw` well, not just humans):
@@ -275,9 +275,8 @@ Server container image on GitHub Container Registry (`ghcr.io`):
 - [ ] 11.32 Ship the agent skill (task 5.14) inside the `gw` operating-system packages, where agent tools can find it
 
 ## Deferred
-Work that is wanted but waits on something outside the code:
-- [ ] D.1 Virtualized checkout (was 5.12): files materialized on demand through FUSE or a loopback NFS server, per platform. It needs privileges to mount (root, or macFUSE), so it cannot be tested in CI as it stands. Do it after the daemon (Phase 6), which would serve it.
-- [ ] D.2 Record the first real-agent baseline for the skill (follow-up to 5.16): enable the `skill-eval` workflow with an API key, review the results, and commit `eval/baseline.json`.
+Work that waits on something outside the code:
+- [ ] D.1 Record the first real-agent baseline for the skill (follow-up to 5.16): enable the `skill-eval` workflow with an API key, review the results, and commit `eval/baseline.json`.
 
 ## Out of scope (for now)
 Code review, code search, CI and a web UI. The Scion page treats these as separate systems that a migration has to replace, so graftwood only exposes APIs they can build on.

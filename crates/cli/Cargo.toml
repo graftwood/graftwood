@@ -11,13 +11,18 @@ name = "gw"
 path = "src/main.rs"
 
 [dependencies]
+async-trait = "0.1.92"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 graftwood-client.workspace = true
 graftwood-core.workspace = true
 graftwood-proto.workspace = true
+nfsserve = "0.11.0"
 serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
 
 [dev-dependencies]
 graftwood-server = { path = "../server" }
+nfs3_client = { version = "0.10.0", features = ["tokio"] }
+nfs3_types = "0.6.0"
 tempfile = "3"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }

@@ -56,6 +56,7 @@ pub fn commands() -> Value {
             "result": "string", "changeset": "string?", "undoes": "string?", "paths": "array?",
         },
         "refs": { "refs": "array" },
+        "mount": { "revision": "string?", "address": "string?", "port": "int?", "mount": "object?", "stopped": "bool?" },
         "skill": { "action": "string", "version": "string", "path": "string?", "result": "string?", "files": "array?" },
         "sparse": {
             "directories": "array", "added": "int?", "removed": "int?",

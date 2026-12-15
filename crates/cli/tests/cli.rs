@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use common::*;
 use graftwood_server::net::StaticToken;
-use serde_json::Value;
 
 #[test]
 fn the_everyday_loop_checkout_edit_diff_commit_land_log_blame() {
@@ -371,37 +370,6 @@ fn credentials_are_required_when_the_server_wants_them() {
 
 // ---- the machine-readable contract (task 5.13) ----
 
-fn types_match(spec: &str, value: &Value) -> bool {
-    spec.split('|').any(|t| match t {
-        "string" => value.is_string(),
-        "int" => value.is_u64() || value.is_i64(),
-        "bool" => value.is_boolean(),
-        "array" => value.is_array(),
-        "object" => value.is_object(),
-        "null" => value.is_null(),
-        other => panic!("unknown type {other:?} in the schema"),
-    })
-}
-
-/// Check a document against a shape from `gw schema`: every required field is
-/// there with an allowed type. Extra fields are allowed, as they may be added.
-fn conforms(value: &Value, shape: &Value, what: &str) {
-    for (field, spec) in shape.as_object().expect("a shape is an object") {
-        let spec = spec.as_str().expect("a type is a string");
-        let (spec, optional) = spec.strip_suffix('?').map_or((spec, false), |s| (s, true));
-        match value.get(field) {
-            None => assert!(
-                optional,
-                "{what}: the field {field:?} is missing in {value}"
-            ),
-            Some(v) => assert!(
-                types_match(spec, v),
-                "{what}: {field:?} should be {spec} but is {v}"
-            ),
-        }
-    }
-}
-
 #[test]
 fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_documented() {
     let env = Env::new();
@@ -412,7 +380,9 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
     let mut c = env.client();
     let text = "1\n2\n3\n4\n5\n6\n";
     let v1 = publish(&mut c, None, &[("f.txt", text), ("d/g.txt", "g\n")], &[]);
-    let mut seen: std::collections::BTreeSet<String> = ["schema".to_owned()].into();
+    // `mount` serves until stopped, so tests/mount.rs checks its announcement.
+    let mut seen: std::collections::BTreeSet<String> =
+        ["schema".to_owned(), "mount".to_owned()].into();
     let mut check = |run: &Run, what: &str| {
         let v = run.json();
         assert_eq!(v["schema"], 1, "{what}");

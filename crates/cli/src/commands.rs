@@ -781,3 +781,63 @@ pub fn sparse_cmd(ctx: &Ctx, action: &str, dirs: Vec<String>) -> Result<Report> 
         json!({"directories": wc.sparse()?, "added": change.added, "removed": change.removed}),
     ))
 }
+
+/// Serve a read-only virtual checkout of `rev` over NFS until stopped. The
+/// report (with the commands that mount it) is handed to `announce` as soon
+/// as the server is listening.
+pub fn mount_cmd(
+    ctx: &Ctx,
+    rev: &str,
+    bind: &str,
+    port: u16,
+    announce: &dyn Fn(&Report),
+) -> Result<()> {
+    use nfsserve::tcp::{NFSTcp, NFSTcpListener};
+
+    let wc = ctx.working_copy().ok();
+    let config = ctx.config(wc.as_ref())?;
+    let repo = config.require_repo()?.clone();
+    let mut client = ctx.connect(&config)?;
+    let id = resolve_rev(&mut client, &repo, wc.as_ref(), rev)?;
+    let when = client
+        .get_changeset(&repo, &id)?
+        .map_or(0, |c| c.timestamp_secs());
+    let cache = Arc::new(ctx.cache(&config)?);
+    let tree = graftwood_client::virtualfs::VirtualTree::open(client, cache, repo, &id, when)?;
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| {
+            CliError::new(
+                ErrorKind::Failed,
+                format!("cannot start the NFS server: {e}"),
+            )
+        })?;
+    runtime.block_on(async {
+        let listener = NFSTcpListener::bind(&format!("{bind}:{port}"), crate::nfs::View::new(tree))
+            .await
+            .map_err(|e| CliError::new(ErrorKind::Failed, format!("cannot listen on {bind}:{port}: {e}")))?;
+        let port = listener.get_listen_port();
+        let options = format!("nolocks,vers=3,tcp,rsize=131072,actimeo=120,port={port},mountport={port}");
+        let macos = format!("mount_nfs -o {options} {bind}:/ /path/to/mountpoint");
+        let linux = format!("mount.nfs -o user,noacl,{options} {bind}:/ /path/to/mountpoint");
+        announce(&Report::new(
+            "mount",
+            format!(
+                "serving {} read-only on {bind}:{port}; files are fetched when first read.\nmount it (this needs the privileges mount always needs):\n  macOS: {macos}\n  Linux: {linux}\nstop serving with Ctrl-C.\n",
+                short(&id)
+            ),
+            json!({"revision": id.to_hex(), "address": bind, "port": port, "mount": {"macos": macos, "linux": linux}}),
+        ));
+        let stop = async {
+            let _ = tokio::signal::ctrl_c().await;
+        };
+        tokio::select! {
+            result = listener.handle_forever() => {
+                result.map_err(|e| CliError::new(ErrorKind::Failed, format!("the NFS server stopped: {e}")))
+            }
+            () = stop => Ok(()),
+        }
+    })
+}
