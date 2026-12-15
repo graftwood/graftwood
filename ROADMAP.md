@@ -105,7 +105,7 @@ Added during the phase:
 
 ## Phase 5: Client and working copy (`cli`)
 Goal: a usable client that never needs a full local copy.
-Exit criteria: check out, edit, commit and update against a local server, including a sparse checkout.
+Exit criteria: check out, edit, commit and update against a local server, including a sparse checkout. (`crates/server/tests/process.rs`, `the_gw_client_works_against_the_real_server_process`, does this with the real binaries.)
 Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real server. Tasks 5.13 to 5.17 depend on the commands of 5.10 and the config of 5.11.
 
 - [x] 5.1 Client library with a bounded local object cache and eviction policy
