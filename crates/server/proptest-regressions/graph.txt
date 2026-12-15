@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0aaec0306e0664c81f0c26748a846d5ddc70ced6f5e3b02c2dee69c718fea0d8 # shrinks to spec = [[], [0], [1]], covered = [Index(4525665180475322032), Index(4443965449641044918), Index(475915011310198455)]

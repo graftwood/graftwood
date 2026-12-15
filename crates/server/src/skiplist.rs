@@ -101,7 +101,6 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// use skip lists where they exist and fall back to walking one step at a
     /// time where they do not, so they are always correct and fast once the
     /// type has been computed (eagerly, or by backfill).
-    #[allow(dead_code)] // Used by the queries in task 4.4.
     pub(crate) fn skip_list(
         &self,
         repo: &RepoId,
