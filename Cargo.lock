@@ -332,6 +332,18 @@ name = "graftwood-cli"
 version = "0.1.0"
 
 [[package]]
+name = "graftwood-client"
+version = "0.1.0"
+dependencies = [
+ "graftwood-core",
+ "graftwood-proto",
+ "graftwood-server",
+ "graftwood-store",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "graftwood-core"
 version = "0.1.0"
 dependencies = [

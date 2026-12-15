@@ -1,0 +1,296 @@
+//! The client against a real server over real sockets.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener};
+use std::sync::Arc;
+use std::time::Duration;
+
+use graftwood_client::{Client, ClientError, ErrorCode, Options};
+use graftwood_core::{Change, FileMode, RefName, RepoId, RepoPath};
+use graftwood_proto::wire::{ServerHello, write_frame};
+use graftwood_proto::{HistoryMode, LandOutcome, MoveMode, NewChangeset, RefMove};
+use graftwood_server::InMemoryServer;
+use graftwood_server::net::{AllowAll, Authenticator, Listener, NetConfig, StaticToken, serve};
+use tokio::sync::oneshot;
+
+/// A server running on its own thread and runtime.
+struct TestServer {
+    addr: Option<SocketAddr>,
+    socket: Option<std::path::PathBuf>,
+    stop: Option<oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    _dir: tempfile::TempDir,
+}
+
+impl TestServer {
+    fn start(auth: Arc<dyn Authenticator>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s.sock");
+        let (tx, rx) = oneshot::channel::<()>();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let sock = socket.clone();
+        let thread = std::thread::spawn(move || {
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(async move {
+                    let tcp = Listener::tcp("127.0.0.1:0").await.unwrap();
+                    ready_tx.send(tcp.local_addr().unwrap()).unwrap();
+                    let unix = Listener::unix(&sock).unwrap();
+                    let server = Arc::new(InMemoryServer::in_memory());
+                    serve(vec![tcp, unix], server, NetConfig::default(), auth, async {
+                        let _ = rx.await;
+                    })
+                    .await;
+                });
+        });
+        let addr = ready_rx.recv().unwrap();
+        // The unix listener is created right after the TCP one.
+        for _ in 0..100 {
+            if socket.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Self {
+            addr: Some(addr),
+            socket: Some(socket),
+            stop: Some(tx),
+            thread: Some(thread),
+            _dir: dir,
+        }
+    }
+
+    fn tcp(&self, options: &Options) -> Result<Client, ClientError> {
+        Client::connect_tcp(self.addr.unwrap(), options)
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        let _ = self.stop.take().map(|tx| tx.send(()));
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn repo() -> RepoId {
+    RepoId::new("project").unwrap()
+}
+
+fn main_ref() -> RefName {
+    RefName::new("main").unwrap()
+}
+
+fn new_cs(
+    parents: Vec<graftwood_core::ChangesetId>,
+    path: &str,
+    blob: graftwood_core::BlobId,
+    msg: &str,
+) -> NewChangeset {
+    NewChangeset {
+        parents,
+        changes: vec![Change::Upsert {
+            path: RepoPath::new(path).unwrap(),
+            blob,
+            mode: FileMode::Regular,
+        }],
+        author: "client test".into(),
+        message: msg.into(),
+        timestamp_secs: 1,
+    }
+}
+
+#[test]
+fn the_whole_write_and_read_path_over_tcp_and_a_unix_socket() {
+    let server = TestServer::start(Arc::new(AllowAll));
+    let options = Options::default();
+    let r = repo();
+
+    let mut c = server.tcp(&options).unwrap();
+    assert_eq!(c.version, 1);
+    c.ping().unwrap();
+
+    let blob = c.upload_blob(&r, b"first file").unwrap();
+    assert_eq!(c.missing_blobs(&r, &[blob]).unwrap(), vec![]);
+    let a = c
+        .create_changeset(&r, new_cs(vec![], "a.txt", blob, "first"))
+        .unwrap();
+    let LandOutcome::Landed { tip, .. } = c.land(&r, &a.id, &main_ref()).unwrap() else {
+        panic!("expected a landing")
+    };
+    assert_eq!(tip, a.id);
+
+    let blob2 = c.upload_blob(&r, b"second file").unwrap();
+    let b = c
+        .create_changeset(&r, new_cs(vec![a.id], "b.txt", blob2, "second"))
+        .unwrap();
+    c.land(&r, &b.id, &main_ref()).unwrap();
+    assert_eq!(c.get_ref(&r, &main_ref()).unwrap(), Some(b.id));
+
+    // A second client, over the unix socket, sees the same repository.
+    let mut u = Client::connect_unix(server.socket.as_ref().unwrap(), &options).unwrap();
+    let history = u
+        .history(&r, &b.id, HistoryMode::FirstParent, None, 10)
+        .unwrap();
+    assert_eq!(
+        history.entries.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [b.id, a.id]
+    );
+    assert!(u.is_ancestor(&r, &a.id, &b.id).unwrap());
+    assert!(u.is_landed(&r, &a.id).unwrap());
+    let root = u.get_root_tree(&r, &b.id).unwrap().unwrap();
+    let tree = u.get_tree(&r, &root).unwrap().unwrap();
+    assert_eq!(tree.len(), 2);
+    assert_eq!(u.get_blob(&r, &blob2).unwrap().unwrap(), b"second file");
+    assert_eq!(u.diff_changesets(&r, &a.id, &b.id).unwrap().len(), 1);
+
+    // Refs, including a lost race as an answer.
+    let rel = RefName::new("release/1").unwrap();
+    assert!(matches!(
+        u.move_ref(&r, &rel, None, a.id, MoveMode::FastForwardOnly)
+            .unwrap(),
+        RefMove::Moved { .. }
+    ));
+    assert_eq!(
+        u.move_ref(&r, &rel, None, b.id, MoveMode::FastForwardOnly)
+            .unwrap(),
+        RefMove::Mismatch {
+            current: Some(a.id)
+        }
+    );
+    assert_eq!(u.list_refs(&r).unwrap().len(), 2);
+    let updates = u.ref_updates(&r, 0, 100, Duration::ZERO).unwrap();
+    assert_eq!(updates.len(), 3);
+}
+
+#[test]
+fn errors_arrive_with_their_codes_and_the_connection_stays_usable() {
+    let server = TestServer::start(Arc::new(AllowAll));
+    let mut c = server.tcp(&Options::default()).unwrap();
+    let r = repo();
+
+    let ghost = graftwood_core::ChangesetId::from_bytes([3; 32]);
+    let err = c.land(&r, &ghost, &main_ref()).unwrap_err();
+    assert_eq!(err.code(), Some(ErrorCode::MissingChangeset));
+
+    let missing = graftwood_core::BlobId::of(b"never uploaded");
+    let err = c
+        .create_changeset(&r, new_cs(vec![], "f", missing, "x"))
+        .unwrap_err();
+    assert_eq!(err.code(), Some(ErrorCode::MissingBlob));
+
+    assert_eq!(c.get_blob(&r, &missing).unwrap(), None);
+    c.ping().unwrap();
+}
+
+#[test]
+fn credentials_are_checked() {
+    let server = TestServer::start(Arc::new(StaticToken::new("sesame")));
+
+    let err = server.tcp(&Options::default()).err().unwrap();
+    assert_eq!(err.code(), Some(ErrorCode::Unauthorized));
+
+    let options = Options {
+        credentials: b"sesame".to_vec(),
+        ..Options::default()
+    };
+    server.tcp(&options).unwrap().ping().unwrap();
+}
+
+#[test]
+fn a_waiting_subscriber_is_woken_by_a_ref_move() {
+    let server = TestServer::start(Arc::new(AllowAll));
+    let addr = server.addr.unwrap();
+    let r = repo();
+
+    let mut writer = server.tcp(&Options::default()).unwrap();
+    let blob = writer.upload_blob(&r, b"x").unwrap();
+    let cs = writer
+        .create_changeset(&r, new_cs(vec![], "x", blob, "x"))
+        .unwrap();
+
+    let r2 = r.clone();
+    let waiter = std::thread::spawn(move || {
+        let mut c = Client::connect_tcp(addr, &Options::default()).unwrap();
+        let started = std::time::Instant::now();
+        let updates = c.ref_updates(&r2, 0, 10, Duration::from_secs(10)).unwrap();
+        (updates, started.elapsed())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    writer.land(&r, &cs.id, &main_ref()).unwrap();
+
+    let (updates, waited) = waiter.join().unwrap();
+    assert_eq!(updates.len(), 1);
+    assert!(
+        waited < Duration::from_secs(5),
+        "woken early, not after the full wait: {waited:?}"
+    );
+}
+
+/// A fake server that answers the handshake and then serves the bytes it is
+/// given as the reply to the first request.
+fn fake_server(reply: Vec<u8>) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let (mut s, _) = listener.accept().unwrap();
+        let _ = graftwood_proto::wire::read_frame(&mut s, 1 << 20).unwrap();
+        let hello = ServerHello::Accepted {
+            version: 1,
+            server: "fake".into(),
+            max_frame: 1 << 20,
+        };
+        write_frame(&mut s, &hello.encode()).unwrap();
+        let _ = graftwood_proto::wire::read_frame(&mut s, 1 << 20).unwrap();
+        write_frame(&mut s, &reply).unwrap();
+        let mut sink = Vec::new();
+        let _ = s.read_to_end(&mut sink);
+        let _ = s.flush();
+    });
+    addr
+}
+
+#[test]
+fn a_blob_that_is_not_the_one_asked_for_is_refused() {
+    let wanted = graftwood_core::BlobId::of(b"what I asked for");
+    let impostor = graftwood_core::frame::encode(b"something else").unwrap();
+    let reply = graftwood_proto::wire::encode_reply(
+        1,
+        &Ok(graftwood_proto::wire::Response::Blob(Some(impostor))),
+    );
+    let mut c = Client::connect_tcp(fake_server(reply), &Options::default()).unwrap();
+    let err = c.get_blob(&repo(), &wanted).unwrap_err();
+    assert!(matches!(err, ClientError::Protocol(_)), "{err}");
+}
+
+#[test]
+fn replies_that_are_garbage_or_for_another_request_are_protocol_errors() {
+    let mut c = Client::connect_tcp(fake_server(vec![1, 2, 3]), &Options::default()).unwrap();
+    assert!(matches!(c.ping().unwrap_err(), ClientError::Protocol(_)));
+
+    let wrong_id =
+        graftwood_proto::wire::encode_reply(99, &Ok(graftwood_proto::wire::Response::Pong));
+    let mut c = Client::connect_tcp(fake_server(wrong_id), &Options::default()).unwrap();
+    assert!(matches!(c.ping().unwrap_err(), ClientError::Protocol(_)));
+}
+
+#[test]
+fn a_reply_of_the_wrong_kind_is_a_protocol_error() {
+    let reply = graftwood_proto::wire::encode_reply(1, &Ok(graftwood_proto::wire::Response::Pong));
+    let mut c = Client::connect_tcp(fake_server(reply), &Options::default()).unwrap();
+    let err = c.list_refs(&repo()).unwrap_err();
+    assert!(matches!(err, ClientError::Protocol(_)), "{err}");
+}
+
+#[test]
+fn connecting_to_nothing_is_an_io_error() {
+    let port = {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let err = Client::connect_tcp(("127.0.0.1", port), &Options::default())
+        .err()
+        .unwrap();
+    assert!(matches!(err, ClientError::Io(_)));
+}
