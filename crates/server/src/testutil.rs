@@ -111,6 +111,8 @@ pub struct Faulty {
     /// Make the next swaps lose: they report a mismatch and write nothing, as
     /// if another writer had moved the ref first.
     pub lose_swaps: AtomicUsize,
+    /// Fail writes of derived data whose kind starts with `test-`.
+    pub fail_derived_put: AtomicUsize,
 }
 
 impl Faulty {
@@ -123,6 +125,7 @@ impl Faulty {
             fail_swap_before: AtomicUsize::new(0),
             fail_swap_after: AtomicUsize::new(0),
             lose_swaps: AtomicUsize::new(0),
+            fail_derived_put: AtomicUsize::new(0),
         }
     }
 }
@@ -238,6 +241,10 @@ impl DerivedStore for Faulty {
         id: &ChangesetId,
         value: &[u8],
     ) -> Result<(), StoreError> {
+        // Only the kinds tests define, not the server's own cached roots.
+        if kind.starts_with("test-") && take(&self.fail_derived_put) {
+            return Err(injected());
+        }
         DerivedStore::put(&*self.inner, repo, kind, version, id, value)
     }
 }

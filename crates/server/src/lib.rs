@@ -9,6 +9,7 @@
 pub mod blobs;
 pub mod changesets;
 pub mod create;
+pub mod derive;
 pub mod diff;
 pub mod dispatch;
 pub mod error;
@@ -56,6 +57,8 @@ pub struct Server<B, M> {
     meta: M,
     limits: Limits,
     ref_signal: signal::RefSignal,
+    /// Derived-data types computed as soon as a changeset is created.
+    eager: Vec<derive::EagerHook<B, M>>,
 }
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
@@ -65,6 +68,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             meta,
             limits: Limits::default(),
             ref_signal: signal::RefSignal::default(),
+            eager: Vec::new(),
         }
     }
 

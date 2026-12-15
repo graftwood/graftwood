@@ -120,6 +120,9 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
 
         let appended = self.meta().append(repo, changeset)?;
         self.cache_root(repo, &id, &root)?;
+        if appended.is_new {
+            self.derive_eager(repo, &id);
+        }
         Ok(CreatedChangeset {
             id,
             seq: appended.entry.seq,
