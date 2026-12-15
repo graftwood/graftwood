@@ -10,6 +10,7 @@ pub mod blobs;
 pub mod changesets;
 pub mod create;
 pub mod diff;
+pub mod dispatch;
 pub mod error;
 pub mod graph;
 pub mod history;
