@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-The repo is a freshly scaffolded Rust Cargo workspace (edition 2024). `core` implements the Phase 1 data model (IDs, paths, trees, changesets, canonical encoding, blob framing, integrity checks), `proto` and `store` hold only trait definitions, and the binaries are stubs that print "not yet implemented".
+The repo is a freshly scaffolded Rust Cargo workspace (edition 2024). `core` implements the Phase 1 data model (IDs, paths, trees, changesets, canonical encoding, blob framing, integrity checks), `store` implements the Phase 2 storage layer (traits, an in-memory store, a filesystem blob store, SQLite and S3 backends), `proto` holds only a trait definition, and the binaries are stubs that print "not yet implemented".
 
 Progress is tracked in `ROADMAP.md`. When you finish a roadmap item, check it off in the same change. Project skills in `.claude/skills/` (`roadmap`, `adr`) describe how to update the roadmap and record decisions.
 
@@ -22,9 +22,11 @@ Manage branches and PRs with the `gh-stack` skill (`gh stack`), even for a singl
 ### Workspace layout (`crates/`)
 - `core` (lib): objects, changesets, refs, derived-data trait. Everything else depends on it.
 - `proto` (lib): `ObjectService` trait. The server, cache and daemon are meant to implement it identically.
-- `store` (lib): `BlobStore`, `ChangesetLog` and `RefStore` traits. The ref store uses compare-and-swap.
+- `store` (lib): the storage traits (`BlobStore`, `ChangesetLog`, `AncestryIndex`, `RefStore`, `DerivedStore`) and their backends: `MemoryStore`, `FsBlobStore`, `SqliteStore` and `S3BlobStore`. Every call takes a `RepoId`. See ADR 0012.
 - `server`, `cache`, `daemon` (bins): the three tiers described below.
 - `cli` (bin `gw`): the client.
+
+Storage backends must pass the shared suite in `crates/store/src/conformance.rs`: call it from the backend's own tests. `crates/store/tests/crash.rs` kills child processes mid-write and checks recovery, so it spawns processes and takes several seconds. SQLite schema changes are new entries at the end of `MIGRATIONS` in `crates/store/src/sqlite/mod.rs`, never edits to an existing one. To exercise the S3 backend against a real service, set `GRAFTWOOD_TEST_S3_ENDPOINT` (for example to a local VersityGW, as in the `s3` job of `.github/workflows/ci.yml`). Without it those tests use an in-process fake server and skip the rest.
 
 Bin crates list no dependencies yet. Add path dependencies (and matching `[workspace.dependencies]` entries for proto and store) as they start using them. Third-party dependencies are added per crate with `cargo add` and must pass `cargo deny check`. The byte-level object format is specified in `docs/encoding.md`. `crates/core/tests/golden.rs` pins exact bytes and IDs: if a golden test fails, an ID or encoding changed. Revert the change or treat it as a format change (new format version or hash context, plus an ADR). Never regenerate the vectors just to make tests pass. IDs are `[u8; 32]` BLAKE3 hashes. Design decisions are recorded as ADRs in `docs/adr/` (hash, RPC, metadata store, multi-repo model, canonical encoding, blob store, platforms, CLI name). Read them before changing those areas.
 
