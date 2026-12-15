@@ -13,6 +13,7 @@
 //! `/`), `.` and `..` components, NUL, components over [`MAX_NAME_LEN`] bytes
 //! and paths over [`MAX_PATH_LEN`] bytes.
 
+use std::borrow::Borrow;
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
@@ -118,6 +119,12 @@ impl fmt::Debug for Name {
 
 impl AsRef<str> for Name {
     fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Borrow<str> for Name {
+    fn borrow(&self) -> &str {
         &self.0
     }
 }
