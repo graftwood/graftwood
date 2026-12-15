@@ -77,6 +77,9 @@ Merging:
 - [ ] 3.15 Server-side rebase
 - [ ] 3.16 Revert API (create a changeset that undoes a given one)
 
+Added during the phase:
+- [x] 3.17 Tree object storage (`TreeStore`): trees are needed by 3.4 and Phase 2 stored only blobs
+
 ## Phase 4: Derived data
 Goal: fast ancestry, blame and history queries without a local repo.
 Exit criteria: each type can be computed eagerly or lazily and passes tests against a naive reference implementation.
