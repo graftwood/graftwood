@@ -108,6 +108,9 @@ pub struct Faulty {
     pub fail_swap_before: AtomicUsize,
     /// Fail ref swaps after they have committed.
     pub fail_swap_after: AtomicUsize,
+    /// Make the next swaps lose: they report a mismatch and write nothing, as
+    /// if another writer had moved the ref first.
+    pub lose_swaps: AtomicUsize,
 }
 
 impl Faulty {
@@ -119,6 +122,7 @@ impl Faulty {
             fail_put_tree: AtomicUsize::new(0),
             fail_swap_before: AtomicUsize::new(0),
             fail_swap_after: AtomicUsize::new(0),
+            lose_swaps: AtomicUsize::new(0),
         }
     }
 }
@@ -193,6 +197,11 @@ impl RefStore for Faulty {
         if take(&self.fail_swap_before) {
             return Err(injected());
         }
+        if take(&self.lose_swaps) {
+            return Ok(CasOutcome::Mismatch {
+                current: RefStore::get(&*self.inner, repo, name)?,
+            });
+        }
         let outcome = self.inner.compare_and_swap(repo, name, expected, new)?;
         if take(&self.fail_swap_after) {
             return Err(injected());
@@ -257,13 +266,17 @@ impl TreeStore for Faulty {
 /// create the changeset naming the blobs. `files` are created or replaced and
 /// `deletes` are removed. `tag` is the message, so it keeps otherwise equal
 /// changesets distinct. Panics if the server refuses.
-pub fn make(
-    server: &InMemoryServer,
+pub fn make<B, M>(
+    server: &crate::Server<B, M>,
     parents: &[ChangesetId],
     files: &[(&str, &str)],
     deletes: &[&str],
     tag: &str,
-) -> ChangesetId {
+) -> ChangesetId
+where
+    B: graftwood_store::BlobStore,
+    M: graftwood_store::MetaStore,
+{
     let mut changes: Vec<Change> = Vec::new();
     for (p, content) in files {
         let blob = server
@@ -292,7 +305,11 @@ pub fn make(
 }
 
 /// The files at a changeset as `(path, content)` pairs, reading each blob.
-pub fn contents(server: &InMemoryServer, id: &ChangesetId) -> Vec<(String, String)> {
+pub fn contents<B, M>(server: &crate::Server<B, M>, id: &ChangesetId) -> Vec<(String, String)>
+where
+    B: graftwood_store::BlobStore,
+    M: graftwood_store::MetaStore,
+{
     use graftwood_store::BlobStore;
     server
         .files_at(&repo(), id)
