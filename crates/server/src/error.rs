@@ -55,6 +55,11 @@ pub enum ServerError {
     /// Two histories share more than one best common ancestor (they have
     /// merged each other), so there is no single base to compare against.
     MultipleMergeBases(Vec<ChangesetId>),
+    /// A changeset cannot be rebased: it is a root, or it is a merge.
+    CannotRebase {
+        id: ChangesetId,
+        reason: &'static str,
+    },
     /// A request named more items than one call accepts.
     TooMany {
         what: &'static str,
@@ -96,6 +101,7 @@ impl fmt::Display for ServerError {
             Self::MultipleMergeBases(bases) => {
                 write!(f, "the histories have {} merge bases, not one", bases.len())
             }
+            Self::CannotRebase { id, reason } => write!(f, "cannot rebase {id}: {reason}"),
             Self::TooMany { what, limit, got } => {
                 write!(f, "{got} {what} in one request, the limit is {limit}")
             }
