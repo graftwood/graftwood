@@ -40,7 +40,7 @@ Goal: durable, swappable storage behind the existing traits.
 Exit criteria: every implementation passes the shared conformance suite, and crash-safety is tested.
 Depends: Phase 1, 0.6.
 
-- [ ] 2.1 Shared conformance test suite (generic over trait implementations)
+- [x] 2.1 Shared conformance test suite (generic over trait implementations)
 - [ ] 2.2 In-memory `BlobStore`, `ChangesetLog`, `RefStore`
 - [ ] 2.3 Local-filesystem `BlobStore` (atomic writes, content-address layout)
 - [ ] 2.4 Durable `ChangesetLog` (append-only, idempotent on repeated append of the same ID)

@@ -1,25 +1,33 @@
-//! Storage abstractions. Scion uses a distributed database for the changeset
-//! log and refs, and cloud blob storage for content.
+//! Storage traits and implementations.
+//!
+//! Scion keeps the changeset log, refs and derived data in a distributed
+//! database and file content in cloud blob storage. graftwood does the same
+//! behind small traits, so backends can be swapped (ADR 0012):
+//!
+//! | Trait | What it stores |
+//! |---|---|
+//! | [`BlobStore`] | file content, as storage frames, keyed by blob ID |
+//! | [`ChangesetLog`] | the append-only log of changesets |
+//! | [`AncestryIndex`] | parents and generation numbers, for fast graph queries |
+//! | [`RefStore`] | refs, with compare-and-swap and an update log |
+//! | [`DerivedStore`] | derived data, keyed by kind, version and changeset |
+//!
+//! Every operation is scoped to a [`RepoId`](graftwood_core::RepoId), so one
+//! store serves many repositories (ADR 0004). All traits are synchronous and
+//! `Send + Sync`: a server calls them from worker threads, and backends that
+//! talk to the network block on it.
+//!
+//! The [`conformance`] module is a suite that every implementation must pass.
 
-use graftwood_core::{BlobId, Changeset, ChangesetId, RefName};
+pub mod blob;
+pub mod conformance;
+pub mod derived;
+pub mod error;
+pub mod log;
+pub mod refs;
 
-pub trait BlobStore {
-    fn get(&self, id: &BlobId) -> Option<Vec<u8>>;
-    fn put(&mut self, id: BlobId, data: Vec<u8>);
-}
-
-pub trait ChangesetLog {
-    fn get(&self, id: &ChangesetId) -> Option<Changeset>;
-    fn append(&mut self, id: ChangesetId, changeset: Changeset);
-}
-
-pub trait RefStore {
-    fn get(&self, name: &RefName) -> Option<ChangesetId>;
-    /// Compare-and-swap. Returns false if `expected` did not match.
-    fn compare_and_swap(
-        &mut self,
-        name: &RefName,
-        expected: Option<ChangesetId>,
-        new: ChangesetId,
-    ) -> bool;
-}
+pub use blob::BlobStore;
+pub use derived::{DerivedStore, MAX_DERIVED_KIND_LEN, validate_derived_kind};
+pub use error::StoreError;
+pub use log::{AncestryIndex, Appended, ChangesetLog, LogEntry};
+pub use refs::{CasOutcome, RefStore, RefUpdate};
