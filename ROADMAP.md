@@ -43,7 +43,7 @@ Depends: Phase 1, 0.6.
 - [x] 2.1 Shared conformance test suite (generic over trait implementations)
 - [x] 2.2 In-memory `BlobStore`, `ChangesetLog`, `RefStore`
 - [x] 2.3 Local-filesystem `BlobStore` (atomic writes, content-address layout)
-- [ ] 2.4 Durable `ChangesetLog` (append-only, idempotent on repeated append of the same ID)
+- [x] 2.4 Durable `ChangesetLog` (append-only, idempotent on repeated append of the same ID)
 - [ ] 2.5 Durable `RefStore` with real compare-and-swap, and a ref-update log for subscribers
 - [ ] 2.6 Derived-data table(s): keyed by (type, changeset ID), written back by the server
 - [ ] 2.7 Index for changeset lookup by ancestry (parents, generation numbers)

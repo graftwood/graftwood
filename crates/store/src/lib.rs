@@ -27,6 +27,7 @@ pub mod filesystem;
 pub mod log;
 pub mod memory;
 pub mod refs;
+pub mod sqlite;
 
 pub use blob::BlobStore;
 pub use derived::{DerivedStore, MAX_DERIVED_KIND_LEN, validate_derived_kind};
@@ -35,3 +36,4 @@ pub use filesystem::FsBlobStore;
 pub use log::{AncestryIndex, Appended, ChangesetLog, LogEntry};
 pub use memory::MemoryStore;
 pub use refs::{CasOutcome, RefStore, RefUpdate};
+pub use sqlite::SqliteStore;
