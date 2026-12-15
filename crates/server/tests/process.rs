@@ -1,0 +1,443 @@
+//! The real `graftwood-server` binary, run as a process.
+
+use std::io::Write;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use graftwood_client::{Client, Options};
+use graftwood_core::{Change, FileMode, RefName, RepoId, RepoPath};
+use graftwood_proto::NewChangeset;
+
+const BIN: &str = env!("CARGO_BIN_EXE_graftwood-server");
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+struct Site {
+    dir: tempfile::TempDir,
+    tcp: u16,
+    health: u16,
+}
+
+impl Site {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+            tcp: free_port(),
+            health: free_port(),
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn config(&self) -> String {
+        format!(
+            r#"
+            [listen]
+            tcp = "127.0.0.1:{}"
+            unix = "{}"
+            [storage]
+            database = "{}"
+            [storage.blobs]
+            kind = "fs"
+            path = "{}"
+            [limits]
+            shutdown_grace_secs = 5
+            [health]
+            listen = "127.0.0.1:{}"
+            "#,
+            self.tcp,
+            self.path("gw.sock").display(),
+            self.path("data/meta.db").display(),
+            self.path("data/blobs").display(),
+            self.health,
+        )
+    }
+
+    fn write_config(&self) -> PathBuf {
+        let path = self.path("config.toml");
+        std::fs::write(&path, self.config()).unwrap();
+        path
+    }
+
+    fn command(&self) -> Command {
+        let mut c = Command::new(BIN);
+        c.env_clear().stdout(Stdio::piped()).stderr(Stdio::piped());
+        c
+    }
+
+    fn start(&self, extra_env: &[(&str, &str)]) -> Server {
+        let config = self.write_config();
+        let mut cmd = self.command();
+        cmd.arg("--config")
+            .arg(&config)
+            .envs(extra_env.iter().copied());
+        let child = cmd.spawn().unwrap();
+        let server = Server {
+            child: Some(child),
+            health: self.health,
+        };
+        server.wait_healthy();
+        server
+    }
+}
+
+struct Server {
+    child: Option<Child>,
+    health: u16,
+}
+
+impl Server {
+    fn wait_healthy(&self) {
+        let addr = format!("127.0.0.1:{}", self.health).parse().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if graftwood_server::process::health::check(addr, Duration::from_secs(1)).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("the server never became healthy");
+    }
+
+    fn signal(&self, name: &str) {
+        let pid = self.child.as_ref().unwrap().id().to_string();
+        assert!(
+            Command::new("kill")
+                .args([name, &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    /// Wait for exit and return (success, stderr).
+    fn finish(mut self) -> (std::process::ExitStatus, String) {
+        let child = self.child.take().unwrap();
+        let out = wait_with_timeout(child, Duration::from_secs(20));
+        (out.0, out.1)
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn wait_with_timeout(mut child: Child, limit: Duration) -> (std::process::ExitStatus, String) {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            if let Some(mut e) = child.stderr.take() {
+                std::io::Read::read_to_string(&mut e, &mut stderr).unwrap();
+            }
+            return (status, stderr);
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("the process did not exit in time");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn repo() -> RepoId {
+    RepoId::new("project").unwrap()
+}
+
+fn commit(
+    c: &mut Client,
+    content: &[u8],
+    parents: Vec<graftwood_core::ChangesetId>,
+) -> graftwood_core::ChangesetId {
+    let blob = c.upload_blob(&repo(), content).unwrap();
+    c.create_changeset(
+        &repo(),
+        NewChangeset {
+            parents,
+            changes: vec![Change::Upsert {
+                path: RepoPath::new("f").unwrap(),
+                blob,
+                mode: FileMode::Regular,
+            }],
+            author: "process test".into(),
+            message: String::from_utf8_lossy(content).into_owned(),
+            timestamp_secs: 1,
+        },
+    )
+    .unwrap()
+    .id
+}
+
+#[test]
+fn serves_clients_survives_a_restart_and_stops_cleanly_on_sigterm() {
+    let site = Site::new();
+    let main = RefName::new("main").unwrap();
+
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let first = commit(&mut c, b"one", vec![]);
+    let second = commit(&mut c, b"two", vec![first]);
+    c.land(&repo(), &second, &main).unwrap();
+    // The unix socket reaches the same server.
+    Client::connect_unix(site.path("gw.sock"), &Options::default())
+        .unwrap()
+        .ping()
+        .unwrap();
+    drop(c);
+
+    server.signal("-TERM");
+    let (status, stderr) = server.finish();
+    assert!(status.success(), "{status:?}\n{stderr}");
+    assert!(stderr.contains("stopped"), "{stderr}");
+    assert!(!site.path("gw.sock").exists(), "the socket file is removed");
+
+    // A second run on the same data sees everything.
+    let server = site.start(&[]);
+    let mut c = Client::connect_unix(site.path("gw.sock"), &Options::default()).unwrap();
+    assert_eq!(c.get_ref(&repo(), &main).unwrap(), Some(second));
+    assert_eq!(
+        c.history(
+            &repo(),
+            &second,
+            graftwood_proto::HistoryMode::FirstParent,
+            None,
+            10
+        )
+        .unwrap()
+        .entries
+        .len(),
+        2
+    );
+    drop(c);
+    server.signal("-INT");
+    assert!(server.finish().0.success());
+}
+
+#[test]
+fn health_command_reports_the_state_of_a_running_server() {
+    let site = Site::new();
+    let server = site.start(&[]);
+    let status = site
+        .command()
+        .arg("--config")
+        .arg(site.path("config.toml"))
+        .arg("health")
+        .status()
+        .unwrap();
+    assert!(status.success());
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    // Nothing is listening any more.
+    let status = site
+        .command()
+        .arg("--config")
+        .arg(site.path("config.toml"))
+        .arg("health")
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+}
+
+#[test]
+fn a_running_request_is_answered_even_when_shutdown_begins() {
+    let site = Site::new();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let repo = repo();
+    let waiter = std::thread::spawn(move || c.ref_updates(&repo, 0, 10, Duration::from_secs(2)));
+    std::thread::sleep(Duration::from_millis(400));
+    server.signal("-TERM");
+    let answer = waiter.join().unwrap();
+    assert_eq!(answer.unwrap().len(), 0, "answered, not cut off");
+    assert!(server.finish().0.success());
+}
+
+#[test]
+fn the_token_comes_from_the_environment_and_is_enforced() {
+    let site = Site::new();
+    let server = site.start(&[("GRAFTWOOD_TOKEN", "s3cr3t-token")]);
+    let denied = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default());
+    assert_eq!(
+        denied.err().unwrap().code(),
+        Some(graftwood_client::ErrorCode::Unauthorized)
+    );
+    let options = Options {
+        credentials: b"s3cr3t-token".to_vec(),
+        ..Options::default()
+    };
+    Client::connect_tcp(("127.0.0.1", site.tcp), &options)
+        .unwrap()
+        .ping()
+        .unwrap();
+    server.signal("-TERM");
+    let (status, stderr) = server.finish();
+    assert!(status.success());
+    assert!(
+        !stderr.contains("s3cr3t-token"),
+        "the token must never be logged"
+    );
+}
+
+#[test]
+fn the_environment_alone_can_configure_a_server() {
+    let site = Site::new();
+    let tcp = format!("127.0.0.1:{}", site.tcp);
+    let health = format!("127.0.0.1:{}", site.health);
+    let db = site.path("e/meta.db").display().to_string();
+    let blobs = site.path("e/blobs").display().to_string();
+    let mut cmd = site.command();
+    cmd.envs([
+        ("GRAFTWOOD_LISTEN_TCP", tcp.as_str()),
+        ("GRAFTWOOD_HEALTH_LISTEN", health.as_str()),
+        ("GRAFTWOOD_DATABASE", db.as_str()),
+        ("GRAFTWOOD_BLOBS_PATH", blobs.as_str()),
+        ("GRAFTWOOD_LOG_FORMAT", "json"),
+    ]);
+    let server = Server {
+        child: Some(cmd.spawn().unwrap()),
+        health: site.health,
+    };
+    server.wait_healthy();
+    Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default())
+        .unwrap()
+        .ping()
+        .unwrap();
+    server.signal("-TERM");
+    let (status, stderr) = server.finish();
+    assert!(status.success());
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l.starts_with('{') && l.contains("\"message\"")),
+        "JSON logs: {stderr}"
+    );
+}
+
+fn run_failing(site: &Site, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String) {
+    let mut cmd = site.command();
+    cmd.args(args).envs(env.iter().copied());
+    let out = cmd.output().unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn configuration_mistakes_exit_2_with_a_clear_message() {
+    let site = Site::new();
+    let config = site.write_config();
+    let config = config.to_str().unwrap();
+
+    // No config at all: nothing to listen on.
+    let (code, err) = run_failing(&site, &[], &[]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("nothing to listen on"), "{err}");
+
+    // A file that does not exist, and one with a typo.
+    let (code, err) = run_failing(&site, &["--config", "/no/such/file.toml"], &[]);
+    assert_eq!(
+        (code, err.contains("cannot read")),
+        (Some(2), true),
+        "{err}"
+    );
+    let typo = site.path("typo.toml");
+    std::fs::write(&typo, "[listen]\ntpc = \"127.0.0.1:1\"\n").unwrap();
+    let (code, err) = run_failing(&site, &["--config", typo.to_str().unwrap()], &[]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("tpc"), "{err}");
+
+    // Listening on the network without TLS and a token.
+    let (code, err) = run_failing(
+        &site,
+        &["--config", config],
+        &[("GRAFTWOOD_LISTEN_TCP", "0.0.0.0:7878")],
+    );
+    assert_eq!(code, Some(2));
+    assert!(err.contains("allow_insecure"), "{err}");
+
+    let (code, err) = run_failing(&site, &["--bogus"], &[]);
+    assert_eq!((code, err.contains("--bogus")), (Some(2), true));
+
+    let (code, _) = run_failing(&site, &["--config", config, "check-config"], &[]);
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn a_port_already_in_use_is_a_runtime_failure_not_a_hang() {
+    let site = Site::new();
+    let _taken = TcpListener::bind(("127.0.0.1", site.tcp)).unwrap();
+    let config = site.write_config();
+    let out = site
+        .command()
+        .arg("--config")
+        .arg(&config)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot listen"));
+}
+
+#[test]
+fn a_database_that_is_not_a_database_is_a_clear_failure() {
+    let site = Site::new();
+    std::fs::create_dir_all(site.path("data")).unwrap();
+    std::fs::write(
+        site.path("data/meta.db"),
+        b"this is not sqlite at all, just text",
+    )
+    .unwrap();
+    let config = site.write_config();
+    let out = site
+        .command()
+        .arg("--config")
+        .arg(&config)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot open the database"));
+}
+
+#[test]
+fn version_and_help_work_without_a_config() {
+    let site = Site::new();
+    for flag in ["--version", "--help"] {
+        let out = site.command().arg(flag).output().unwrap();
+        assert!(out.status.success());
+        assert!(!out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn a_stale_socket_from_a_crashed_run_does_not_block_startup() {
+    let site = Site::new();
+    let server = site.start(&[]);
+    // Simulate a crash: kill -9 leaves the socket file behind.
+    server.signal("-KILL");
+    let (_status, _) = server.finish();
+    assert!(Path::new(&site.path("gw.sock")).exists());
+    let again = site.start(&[]);
+    Client::connect_unix(site.path("gw.sock"), &Options::default())
+        .unwrap()
+        .ping()
+        .unwrap();
+    again.signal("-TERM");
+    assert!(again.finish().0.success());
+    let _ = std::io::stdout().flush();
+}

@@ -20,6 +20,7 @@ pub mod limits;
 pub mod merge;
 pub mod merge_op;
 pub mod net;
+pub mod process;
 pub mod rebase;
 pub mod refs;
 pub mod revert;

@@ -1,0 +1,583 @@
+//! The server process's configuration (task 3.20, ADR 0022).
+//!
+//! A TOML file describes everything but secrets. Secrets (the access token,
+//! the S3 keys) come from the environment only, so the file can be kept in
+//! version control and printed in bug reports. A few environment variables
+//! also override file settings, so a container can be configured without a
+//! file at all.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use graftwood_store::S3Config;
+use serde::Deserialize;
+
+use crate::Limits;
+use crate::net::NetConfig;
+
+#[derive(Debug)]
+pub struct ConfigError(pub String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+fn err<T>(message: impl Into<String>) -> Result<T, ConfigError> {
+    Err(ConfigError(message.into()))
+}
+
+/// The whole file. Unknown keys are errors, so a misspelt setting is noticed
+/// rather than silently ignored.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Config {
+    pub listen: Listen,
+    pub tls: Option<Tls>,
+    pub storage: Storage,
+    pub limits: LimitsConfig,
+    pub log: Log,
+    pub health: Health,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Listen {
+    /// `host:port` for the TCP listener (TLS if `[tls]` is set).
+    pub tcp: Option<String>,
+    /// Path of a unix socket, created owner-only.
+    pub unix: Option<PathBuf>,
+    /// Serve plain, unauthenticated TCP on an address that is not loopback.
+    /// Off by default, because it exposes the repository to the network.
+    pub allow_insecure: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tls {
+    pub cert: PathBuf,
+    pub key: PathBuf,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Storage {
+    /// The SQLite database holding the changeset log, refs and trees.
+    pub database: Option<PathBuf>,
+    pub blobs: Option<Blobs>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Blobs {
+    /// Blobs as files under a directory.
+    Fs { path: PathBuf },
+    /// Blobs in an S3-compatible bucket. The keys come from the environment:
+    /// `GRAFTWOOD_S3_ACCESS_KEY`, `GRAFTWOOD_S3_SECRET_KEY` and optionally
+    /// `GRAFTWOOD_S3_SESSION_TOKEN`.
+    S3 {
+        endpoint: String,
+        bucket: String,
+        region: String,
+        #[serde(default)]
+        path_style: bool,
+        #[serde(default)]
+        key_prefix: String,
+    },
+}
+
+/// Every number here has a safe default. Durations are whole seconds.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct LimitsConfig {
+    pub max_connections: usize,
+    pub handshake_timeout_secs: u64,
+    pub idle_timeout_secs: u64,
+    pub stall_timeout_secs: u64,
+    pub shutdown_grace_secs: u64,
+    /// Threads available to run requests, which is also the most requests
+    /// (including long polls) in flight at once.
+    pub max_blocking_threads: usize,
+    /// The largest blob accepted, in bytes.
+    pub max_blob_bytes: u64,
+}
+
+impl Default for LimitsConfig {
+    fn default() -> Self {
+        let net = NetConfig::default();
+        Self {
+            max_connections: net.max_connections,
+            handshake_timeout_secs: net.handshake_timeout.as_secs(),
+            idle_timeout_secs: net.idle_timeout.as_secs(),
+            stall_timeout_secs: net.stall_timeout.as_secs(),
+            shutdown_grace_secs: net.shutdown_grace.as_secs(),
+            max_blocking_threads: 512,
+            max_blob_bytes: Limits::default().max_blob_bytes,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Log {
+    /// A level (`error`, `warn`, `info`, `debug`, `trace`) or a full filter
+    /// such as `info,graftwood_server::net=debug`.
+    pub level: String,
+    /// `text` or `json`.
+    pub format: String,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self {
+            level: "info".into(),
+            format: "text".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Health {
+    /// `host:port` for the health endpoint, which answers `GET /healthz`.
+    /// Off when unset.
+    pub listen: Option<String>,
+}
+
+/// Where each secret comes from, resolved once at startup.
+#[derive(Clone)]
+pub struct Secrets {
+    pub token: Option<String>,
+    pub s3_access_key: Option<String>,
+    pub s3_secret_key: Option<String>,
+    pub s3_session_token: Option<String>,
+}
+
+impl fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secrets(<redacted>)")
+    }
+}
+
+impl Secrets {
+    pub fn from_env(env: &HashMap<String, String>) -> Self {
+        let get = |name: &str| env.get(name).filter(|v| !v.is_empty()).cloned();
+        Self {
+            token: get("GRAFTWOOD_TOKEN"),
+            s3_access_key: get("GRAFTWOOD_S3_ACCESS_KEY"),
+            s3_secret_key: get("GRAFTWOOD_S3_SECRET_KEY"),
+            s3_session_token: get("GRAFTWOOD_S3_SESSION_TOKEN"),
+        }
+    }
+}
+
+impl Config {
+    /// Read a config file. A missing file is an error: asking for a file and
+    /// getting defaults would hide a typo in the path.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| ConfigError(format!("cannot read {}: {e}", path.display())))?;
+        Self::parse(&text).map_err(|e| ConfigError(format!("{}: {e}", path.display())))
+    }
+
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        toml::from_str(text).map_err(|e| ConfigError(e.to_string()))
+    }
+
+    /// Apply the environment's overrides.
+    ///
+    /// | Variable | Setting |
+    /// |---|---|
+    /// | `GRAFTWOOD_LISTEN_TCP` | `listen.tcp` |
+    /// | `GRAFTWOOD_LISTEN_UNIX` | `listen.unix` |
+    /// | `GRAFTWOOD_DATABASE` | `storage.database` |
+    /// | `GRAFTWOOD_BLOBS_PATH` | `storage.blobs` as a filesystem store |
+    /// | `GRAFTWOOD_HEALTH_LISTEN` | `health.listen` |
+    /// | `GRAFTWOOD_LOG` | `log.level` |
+    /// | `GRAFTWOOD_LOG_FORMAT` | `log.format` |
+    pub fn apply_env(&mut self, env: &HashMap<String, String>) {
+        let get = |name: &str| env.get(name).filter(|v| !v.is_empty()).cloned();
+        if let Some(v) = get("GRAFTWOOD_LISTEN_TCP") {
+            self.listen.tcp = Some(v);
+        }
+        if let Some(v) = get("GRAFTWOOD_LISTEN_UNIX") {
+            self.listen.unix = Some(v.into());
+        }
+        if let Some(v) = get("GRAFTWOOD_DATABASE") {
+            self.storage.database = Some(v.into());
+        }
+        if let Some(v) = get("GRAFTWOOD_BLOBS_PATH") {
+            self.storage.blobs = Some(Blobs::Fs { path: v.into() });
+        }
+        if let Some(v) = get("GRAFTWOOD_HEALTH_LISTEN") {
+            self.health.listen = Some(v);
+        }
+        if let Some(v) = get("GRAFTWOOD_LOG") {
+            self.log.level = v;
+        }
+        if let Some(v) = get("GRAFTWOOD_LOG_FORMAT") {
+            self.log.format = v;
+        }
+    }
+
+    /// Check the whole configuration before anything is opened, so a mistake
+    /// is one clear message at startup and not a failure later.
+    pub fn validate(&self, secrets: &Secrets) -> Result<(), ConfigError> {
+        if self.listen.tcp.is_none() && self.listen.unix.is_none() {
+            return err("nothing to listen on: set listen.tcp or listen.unix");
+        }
+        if self.storage.database.is_none() {
+            return err("storage.database is required (the path of the SQLite database)");
+        }
+        match &self.storage.blobs {
+            None => return err("storage.blobs is required (kind = \"fs\" or \"s3\")"),
+            Some(Blobs::S3 { .. }) => {
+                if secrets.s3_access_key.is_none() || secrets.s3_secret_key.is_none() {
+                    return err(
+                        "S3 storage needs GRAFTWOOD_S3_ACCESS_KEY and GRAFTWOOD_S3_SECRET_KEY \
+                         in the environment",
+                    );
+                }
+            }
+            Some(Blobs::Fs { .. }) => {}
+        }
+
+        if let Some(addr) = &self.listen.tcp {
+            let parsed: SocketAddr = addr.parse().map_err(|_| {
+                ConfigError(format!(
+                    "listen.tcp {addr:?} is not a host:port address (use an IP, not a name)"
+                ))
+            })?;
+            let protected = self.tls.is_some() && secrets.token.is_some();
+            if !parsed.ip().is_loopback() && !protected && !self.listen.allow_insecure {
+                return err(format!(
+                    "listen.tcp {addr} is reachable from the network, but is not protected by both \
+                     TLS ([tls]) and a token (GRAFTWOOD_TOKEN). Set both, listen on loopback, or \
+                     set listen.allow_insecure = true to accept the risk"
+                ));
+            }
+        }
+        if let Some(addr) = &self.health.listen {
+            let parsed: SocketAddr = addr.parse().map_err(|_| {
+                ConfigError(format!("health.listen {addr:?} is not a host:port address"))
+            })?;
+            if !parsed.ip().is_loopback() && !self.listen.allow_insecure {
+                // The endpoint reveals nothing, but it is unauthenticated and
+                // answers anyone, so it should stay on a trusted interface.
+                tracing::warn!("health.listen {addr} is not on loopback");
+            }
+        }
+        if self.tls.is_some() && self.listen.tcp.is_none() {
+            return err("[tls] is set but listen.tcp is not: TLS applies to the TCP listener");
+        }
+        if !matches!(self.log.format.as_str(), "text" | "json") {
+            return err(format!(
+                "log.format {:?} must be \"text\" or \"json\"",
+                self.log.format
+            ));
+        }
+        let l = &self.limits;
+        if l.max_connections == 0 || l.max_blocking_threads == 0 {
+            return err(
+                "limits.max_connections and limits.max_blocking_threads must be at least 1",
+            );
+        }
+        if l.max_blocking_threads < 4 {
+            return err("limits.max_blocking_threads must be at least 4");
+        }
+        for (name, value) in [
+            ("handshake_timeout_secs", l.handshake_timeout_secs),
+            ("idle_timeout_secs", l.idle_timeout_secs),
+            ("stall_timeout_secs", l.stall_timeout_secs),
+        ] {
+            if value == 0 {
+                return err(format!("limits.{name} must be at least 1"));
+            }
+        }
+        if l.max_blob_bytes == 0 {
+            return err("limits.max_blob_bytes must be at least 1");
+        }
+        Ok(())
+    }
+
+    pub fn net_config(&self) -> NetConfig {
+        let l = &self.limits;
+        NetConfig {
+            max_connections: l.max_connections,
+            handshake_timeout: Duration::from_secs(l.handshake_timeout_secs),
+            idle_timeout: Duration::from_secs(l.idle_timeout_secs),
+            stall_timeout: Duration::from_secs(l.stall_timeout_secs),
+            shutdown_grace: Duration::from_secs(l.shutdown_grace_secs),
+            ..NetConfig::default()
+        }
+    }
+
+    pub fn server_limits(&self) -> Limits {
+        Limits {
+            max_blob_bytes: self.limits.max_blob_bytes,
+            ..Limits::default()
+        }
+    }
+
+    /// The S3 settings, if S3 is configured. Validated to have keys.
+    pub fn s3_config(&self, secrets: &Secrets) -> Option<S3Config> {
+        let Some(Blobs::S3 {
+            endpoint,
+            bucket,
+            region,
+            path_style,
+            key_prefix,
+        }) = &self.storage.blobs
+        else {
+            return None;
+        };
+        let mut config = S3Config::new(
+            endpoint,
+            bucket,
+            region,
+            secrets.s3_access_key.clone()?,
+            secrets.s3_secret_key.clone()?,
+        );
+        config.path_style = *path_style;
+        config.key_prefix = key_prefix.clone();
+        config.session_token = secrets.s3_session_token.clone();
+        Some(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn secrets(token: bool) -> Secrets {
+        Secrets {
+            token: token.then(|| "t".to_owned()),
+            s3_access_key: None,
+            s3_secret_key: None,
+            s3_session_token: None,
+        }
+    }
+
+    fn base() -> Config {
+        Config::parse(
+            r#"
+            [listen]
+            tcp = "127.0.0.1:7878"
+            [storage]
+            database = "/data/meta.db"
+            [storage.blobs]
+            kind = "fs"
+            path = "/data/blobs"
+            "#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_minimal_config_is_valid_and_gets_defaults() {
+        let config = base();
+        config.validate(&secrets(false)).unwrap();
+        assert_eq!(config.log.level, "info");
+        assert_eq!(
+            config.limits.max_connections,
+            NetConfig::default().max_connections
+        );
+    }
+
+    #[test]
+    fn a_full_config_parses() {
+        let config = Config::parse(
+            r#"
+            [listen]
+            tcp = "0.0.0.0:7878"
+            unix = "/run/gw.sock"
+            [tls]
+            cert = "/c.pem"
+            key = "/k.pem"
+            [storage]
+            database = "/d.db"
+            [storage.blobs]
+            kind = "s3"
+            endpoint = "https://s3.example.com"
+            bucket = "b"
+            region = "r"
+            path_style = true
+            key_prefix = "gw/"
+            [limits]
+            max_connections = 10
+            idle_timeout_secs = 5
+            [log]
+            level = "debug"
+            format = "json"
+            [health]
+            listen = "127.0.0.1:8080"
+            "#,
+        )
+        .unwrap();
+        let mut s = secrets(true);
+        s.s3_access_key = Some("a".into());
+        s.s3_secret_key = Some("s".into());
+        config.validate(&s).unwrap();
+        let s3 = config.s3_config(&s).unwrap();
+        assert!(s3.path_style);
+        assert_eq!(s3.key_prefix, "gw/");
+        assert_eq!(config.net_config().idle_timeout, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn unknown_keys_and_bad_syntax_are_errors() {
+        assert!(Config::parse("[listen]\ntpc = \"x\"").is_err());
+        assert!(Config::parse("surprise = 1").is_err());
+        assert!(Config::parse("[storage.blobs]\nkind = \"tape\"").is_err());
+        assert!(Config::parse("[[[").is_err());
+    }
+
+    #[test]
+    fn missing_pieces_are_named() {
+        let mut c = base();
+        c.listen.tcp = None;
+        assert!(
+            c.validate(&secrets(false))
+                .unwrap_err()
+                .0
+                .contains("listen")
+        );
+        let mut c = base();
+        c.storage.database = None;
+        assert!(
+            c.validate(&secrets(false))
+                .unwrap_err()
+                .0
+                .contains("database")
+        );
+        let mut c = base();
+        c.storage.blobs = None;
+        assert!(c.validate(&secrets(false)).unwrap_err().0.contains("blobs"));
+    }
+
+    #[test]
+    fn s3_without_keys_is_refused() {
+        let mut c = base();
+        c.storage.blobs = Some(Blobs::S3 {
+            endpoint: "http://x".into(),
+            bucket: "b".into(),
+            region: "r".into(),
+            path_style: false,
+            key_prefix: String::new(),
+        });
+        assert!(
+            c.validate(&secrets(false))
+                .unwrap_err()
+                .0
+                .contains("GRAFTWOOD_S3_ACCESS_KEY")
+        );
+    }
+
+    #[test]
+    fn exposing_the_server_needs_tls_and_a_token_or_explicit_consent() {
+        let mut c = base();
+        c.listen.tcp = Some("0.0.0.0:7878".into());
+        assert!(
+            c.validate(&secrets(true))
+                .unwrap_err()
+                .0
+                .contains("allow_insecure")
+        );
+        assert!(c.validate(&secrets(false)).is_err());
+
+        c.tls = Some(Tls {
+            cert: "/c".into(),
+            key: "/k".into(),
+        });
+        assert!(
+            c.validate(&secrets(false)).is_err(),
+            "TLS without a token is not enough"
+        );
+        c.validate(&secrets(true)).unwrap();
+
+        c.tls = None;
+        c.listen.allow_insecure = true;
+        c.validate(&secrets(false)).unwrap();
+
+        // Loopback needs no protection.
+        let mut c = base();
+        c.listen.tcp = Some("[::1]:7878".into());
+        c.validate(&secrets(false)).unwrap();
+    }
+
+    #[test]
+    fn host_names_and_bad_addresses_are_refused() {
+        for bad in ["localhost:7878", "7878", "127.0.0.1", "1.2.3.4:notaport"] {
+            let mut c = base();
+            c.listen.tcp = Some(bad.into());
+            assert!(c.validate(&secrets(false)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn nonsense_limits_are_refused() {
+        let mut c = base();
+        c.limits.max_connections = 0;
+        assert!(c.validate(&secrets(false)).is_err());
+        let mut c = base();
+        c.limits.idle_timeout_secs = 0;
+        assert!(c.validate(&secrets(false)).is_err());
+        let mut c = base();
+        c.limits.max_blocking_threads = 2;
+        assert!(c.validate(&secrets(false)).is_err());
+        let mut c = base();
+        c.log.format = "xml".into();
+        assert!(c.validate(&secrets(false)).is_err());
+        let mut c = base();
+        c.tls = Some(Tls {
+            cert: "/c".into(),
+            key: "/k".into(),
+        });
+        c.listen.tcp = None;
+        c.listen.unix = Some("/s".into());
+        assert!(c.validate(&secrets(false)).unwrap_err().0.contains("TLS"));
+    }
+
+    #[test]
+    fn the_environment_overrides_the_file_and_empty_values_are_ignored() {
+        let mut c = base();
+        let env: HashMap<String, String> = [
+            ("GRAFTWOOD_LISTEN_TCP", "127.0.0.1:9999"),
+            ("GRAFTWOOD_DATABASE", "/other.db"),
+            ("GRAFTWOOD_BLOBS_PATH", "/other-blobs"),
+            ("GRAFTWOOD_LOG", "debug"),
+            ("GRAFTWOOD_LOG_FORMAT", ""),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+        c.apply_env(&env);
+        assert_eq!(c.listen.tcp.as_deref(), Some("127.0.0.1:9999"));
+        assert_eq!(c.storage.database.as_deref(), Some(Path::new("/other.db")));
+        assert!(
+            matches!(&c.storage.blobs, Some(Blobs::Fs { path }) if path == Path::new("/other-blobs"))
+        );
+        assert_eq!(c.log.level, "debug");
+        assert_eq!(c.log.format, "text");
+    }
+
+    #[test]
+    fn secrets_are_never_printed() {
+        let env: HashMap<String, String> =
+            [("GRAFTWOOD_TOKEN".to_owned(), "hunter2".to_owned())].into();
+        let s = Secrets::from_env(&env);
+        assert_eq!(s.token.as_deref(), Some("hunter2"));
+        assert!(!format!("{s:?}").contains("hunter2"));
+    }
+
+    #[test]
+    fn a_missing_file_is_an_error() {
+        assert!(Config::load(Path::new("/definitely/not/here.toml")).is_err());
+    }
+}
