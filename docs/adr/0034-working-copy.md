@@ -13,3 +13,8 @@ Status: Proposed. Roadmap: 5.4 and 5.5. Chosen by Claude while building Phase 5,
 ## Consequences
 - A working copy created by an older `gw` whose state version differs is refused, never guessed at.
 - Empty directories are not tracked, as in the repository itself.
+
+## Sparse checkouts (task 5.5)
+- **Cone rule.** A sparse working copy holds everything under each chosen directory, plus the files directly in every directory above a chosen one, so the top of the tree (a README, a build file) is always there. Nothing else is fetched: the client does not request the trees or blobs of directories outside the cone, so a huge repository costs nothing to hold a small part of.
+- **The set can change.** Widening fetches and writes the new files. Narrowing removes files that leave the cone, and is refused if any of them has uncommitted edits unless the caller forces it. Untracked files are never removed.
+- **Files outside the cone are not tracked,** so they cannot be reported as deleted, and a new file created there is an ordinary untracked file. A changeset made from a sparse working copy lists only what changed, so everything outside the cone is carried over unchanged by the server.

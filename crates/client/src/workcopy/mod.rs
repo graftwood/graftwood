@@ -15,10 +15,12 @@
 
 mod checkout;
 mod scan;
+mod sparse;
 mod state;
 
 pub use checkout::checkout;
 pub use scan::{Status, WorkChange};
+pub use sparse::{SparseChange, SparseSelector, normalize_sparse};
 pub use state::{TrackedFile, WorkingCopy};
 
 use std::fmt;

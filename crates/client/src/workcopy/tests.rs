@@ -7,8 +7,8 @@ use graftwood_core::{BlobId, ChangesetId, FileMode, RepoId};
 use super::checkout::{ensure_parents, remove_file};
 use super::*;
 use crate::cache::DiskCache;
+use crate::fetch::Remote;
 use crate::fetch::tests::Mock;
-use crate::fetch::{All, Remote};
 
 fn repo() -> RepoId {
     RepoId::new("work").unwrap()
@@ -40,7 +40,7 @@ impl Fixture {
             Some("localhost:1"),
             &mut remote,
             changeset,
-            &All,
+            &[],
         )
     }
 }
@@ -457,4 +457,254 @@ fn many_random_edits_are_reported_exactly() {
             (false, false) => {}
         }
     }
+}
+
+// ---- sparse checkouts ----
+
+fn tree_of_five(mock: &mut Mock) -> ChangesetId {
+    mock.add(
+        2,
+        &[
+            ("README.md", "readme\n"),
+            ("Cargo.toml", "cargo\n"),
+            ("src/lib.rs", "lib\n"),
+            ("src/util/mod.rs", "util\n"),
+            ("src/util/deep/x.rs", "x\n"),
+            ("src/other/y.rs", "y\n"),
+            ("docs/guide.md", "guide\n"),
+            ("docs/api/index.md", "index\n"),
+            ("tests/it.rs", "it\n"),
+        ],
+    )
+}
+
+fn sparse_checkout(
+    fx: &mut Fixture,
+    changeset: &ChangesetId,
+    dirs: &[&str],
+) -> Result<WorkingCopy> {
+    let dirs: Vec<String> = dirs.iter().map(|d| (*d).to_owned()).collect();
+    let mut remote = Remote::new(&mut fx.mock, &fx.cache, repo());
+    checkout(&fx.root, &repo(), None, &mut remote, changeset, &dirs)
+}
+
+fn present(root: &Path) -> Vec<String> {
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+        for e in fs::read_dir(dir).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name == ".gw" {
+                continue;
+            }
+            let path = if rel.is_empty() {
+                name
+            } else {
+                format!("{rel}/{name}")
+            };
+            if e.file_type().unwrap().is_dir() {
+                walk(&e.path(), &path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, "", &mut out);
+    out.sort();
+    out
+}
+
+#[test]
+fn a_sparse_checkout_holds_the_chosen_directories_and_the_files_above_them() {
+    let mut fx = Fixture::new();
+    let v = tree_of_five(&mut fx.mock);
+    let wc = sparse_checkout(&mut fx, &v, &["src/util"]).unwrap();
+    assert_eq!(
+        present(&fx.root),
+        [
+            "Cargo.toml",
+            "README.md",
+            "src/lib.rs",
+            "src/util/deep/x.rs",
+            "src/util/mod.rs"
+        ]
+    );
+    assert_eq!(wc.sparse().unwrap(), ["src/util"]);
+    assert!(wc.status().unwrap().is_clean());
+    assert_eq!(
+        WorkingCopy::open(&fx.root).unwrap().sparse().unwrap(),
+        ["src/util"],
+        "remembered"
+    );
+}
+
+#[test]
+fn a_sparse_checkout_never_asks_for_what_it_does_not_want() {
+    let mut fx = Fixture::new();
+    let v = tree_of_five(&mut fx.mock);
+    let unwanted: Vec<String> = [
+        "docs/guide.md",
+        "docs/api/index.md",
+        "tests/it.rs",
+        "src/other/y.rs",
+    ]
+    .iter()
+    .map(|p| {
+        BlobId::of(match *p {
+            "docs/guide.md" => b"guide\n".as_slice(),
+            "docs/api/index.md" => b"index\n",
+            "tests/it.rs" => b"it\n",
+            _ => b"y\n",
+        })
+        .to_hex()[..8]
+            .to_owned()
+    })
+    .collect();
+    sparse_checkout(&mut fx, &v, &["src/util"]).unwrap();
+    for entry in &fx.mock.log {
+        for hex in &unwanted {
+            assert!(
+                !entry.contains(hex),
+                "asked for something unwanted: {entry}"
+            );
+        }
+    }
+    // Trees: root, src, src/util, src/util/deep. Not docs, tests or src/other.
+    assert_eq!(
+        fx.mock.log.iter().filter(|l| l.starts_with("tree")).count(),
+        4
+    );
+}
+
+#[test]
+fn a_file_created_outside_the_sparse_set_is_just_a_new_file() {
+    let mut fx = Fixture::new();
+    let v = tree_of_five(&mut fx.mock);
+    let wc = sparse_checkout(&mut fx, &v, &["src/util"]).unwrap();
+    fs::create_dir_all(fx.root.join("docs")).unwrap();
+    fs::write(fx.root.join("docs/mine.md"), "mine").unwrap();
+    assert_eq!(names(&wc.status().unwrap()), ["A docs/mine.md"]);
+}
+
+#[test]
+fn the_sparse_set_can_be_widened_and_narrowed() {
+    let mut fx = Fixture::new();
+    let v = tree_of_five(&mut fx.mock);
+    let mut wc = sparse_checkout(&mut fx, &v, &["src/util"]).unwrap();
+
+    let mut remote = Remote::new(&mut fx.mock, &fx.cache, repo());
+    let change = wc
+        .set_sparse_dirs(&mut remote, &["src/util".into(), "docs".into()], false)
+        .unwrap();
+    assert_eq!(
+        change,
+        SparseChange {
+            added: 2,
+            removed: 0
+        }
+    );
+    assert!(present(&fx.root).contains(&"docs/api/index.md".to_owned()));
+    assert!(wc.status().unwrap().is_clean());
+
+    let mut remote = Remote::new(&mut fx.mock, &fx.cache, repo());
+    let change = wc
+        .set_sparse_dirs(&mut remote, &["docs".into()], false)
+        .unwrap();
+    assert_eq!(
+        change.removed, 3,
+        "src/util/mod.rs, deep/x.rs and src/lib.rs: above docs only the root files remain"
+    );
+    assert_eq!(
+        present(&fx.root),
+        [
+            "Cargo.toml",
+            "README.md",
+            "docs/api/index.md",
+            "docs/guide.md"
+        ]
+    );
+    assert!(
+        !fx.root.join("src").exists(),
+        "directories left empty are removed"
+    );
+    assert_eq!(wc.sparse().unwrap(), ["docs"]);
+    assert!(wc.status().unwrap().is_clean());
+
+    // Back to everything.
+    let mut remote = Remote::new(&mut fx.mock, &fx.cache, repo());
+    wc.set_sparse_dirs(&mut remote, &[], false).unwrap();
+    assert_eq!(present(&fx.root).len(), 9);
+    assert!(wc.sparse().unwrap().is_empty());
+}
+
+#[test]
+fn narrowing_never_silently_discards_edits() {
+    let mut fx = Fixture::new();
+    let v = tree_of_five(&mut fx.mock);
+    let mut wc = sparse_checkout(&mut fx, &v, &["src/util", "docs"]).unwrap();
+    fs::write(fx.root.join("docs/guide.md"), "my edit\n").unwrap();
+    let mut remote = Remote::new(&mut fx.mock, &fx.cache, repo());
+    let err = wc
+        .set_sparse_dirs(&mut remote, &["src/util".into()], false)
+        .unwrap_err();
+    assert!(
+        matches!(&err, WorkError::Refused(m) if m.contains("docs/guide.md")),
+        "{err}"
+    );
+    assert_eq!(read(&fx.root, "docs/guide.md"), "my edit\n");
+    assert_eq!(
+        wc.sparse().unwrap(),
+        ["docs", "src/util"],
+        "unchanged after a refusal"
+    );
+
+    // An edit elsewhere does not matter, and force discards.
+    let mut remote = Remote::new(&mut fx.mock, &fx.cache, repo());
+    wc.set_sparse_dirs(&mut remote, &["src/util".into()], true)
+        .unwrap();
+    assert!(!fx.root.join("docs/guide.md").exists());
+}
+
+#[test]
+fn directory_lists_are_cleaned_up_and_bad_ones_refused() {
+    let list =
+        |dirs: &[&str]| normalize_sparse(&dirs.iter().map(|d| (*d).to_owned()).collect::<Vec<_>>());
+    assert_eq!(
+        list(&["b/", "/a", "a", "a/inner", " c "]).unwrap(),
+        ["a", "b", "c"]
+    );
+    assert_eq!(list(&[]).unwrap(), Vec::<String>::new());
+    for bad in [&[""][..], &["a//b"], &["../x"], &["a/../b"], &["a\0b"]] {
+        assert!(list(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn the_selector_follows_the_cone_rule() {
+    use crate::fetch::Selector;
+    let s = SparseSelector::new(vec!["src/util".into(), "docs".into()]);
+    for (path, dir, expected) in [
+        ("", true, true),
+        ("src", true, true),
+        ("src/util", true, true),
+        ("src/util/deep", true, true),
+        ("src/other", true, false),
+        ("docs", true, true),
+        ("tests", true, false),
+        ("README.md", false, true),
+        ("src/lib.rs", false, true),
+        ("src/util/mod.rs", false, true),
+        ("src/other/y.rs", false, false),
+        ("tests/it.rs", false, false),
+        ("srcx/f", false, false),
+        ("src/utility/f", false, false),
+    ] {
+        let got = if dir {
+            s.wants_dir(path)
+        } else {
+            s.wants_file(path)
+        };
+        assert_eq!(got, expected, "{path} (dir: {dir})");
+    }
+    let all = SparseSelector::default();
+    assert!(all.wants_dir("anything") && all.wants_file("any/thing"));
 }

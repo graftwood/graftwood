@@ -9,9 +9,10 @@ use graftwood_core::{ChangesetId, FileMode, RepoId, RepoPath};
 use graftwood_proto::FileEntry;
 
 use super::scan::{Probe, now_ns, probe};
+use super::sparse::{SparseSelector, normalize_sparse};
 use super::state::{TrackedFile, WorkingCopy};
 use super::{Result, WorkError};
-use crate::fetch::{ObjectSource, Remote, Selector};
+use crate::fetch::{ObjectSource, Remote};
 
 static TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -132,8 +133,8 @@ pub(crate) fn remove_file(root: &Path, rel: &str) -> Result<()> {
     Ok(())
 }
 
-/// Create a working copy in `root` holding the files `selector` wants of
-/// `changeset`. `root` is created if need be, and must be empty. The state
+/// Create a working copy in `root` holding the files of `changeset` that
+/// the sparse set wants (all of them if it is empty, see [`SparseSelector`]). `root` is created if need be, and must be empty. The state
 /// records the base only when every file is in place, so an interrupted
 /// checkout is visibly unfinished, and running it again finishes it: files
 /// already written are checked rather than fetched again.
@@ -143,8 +144,10 @@ pub fn checkout<S: ObjectSource>(
     server: Option<&str>,
     remote: &mut Remote<'_, S>,
     changeset: &ChangesetId,
-    selector: &dyn Selector,
+    sparse: &[String],
 ) -> Result<WorkingCopy> {
+    let sparse = normalize_sparse(sparse)?;
+    let selector = SparseSelector::new(sparse.clone());
     fs::create_dir_all(root)?;
     let mut wc = if WorkingCopy::state_dir(root).join("state.db").exists() {
         let wc = WorkingCopy::open(root)?;
@@ -165,8 +168,9 @@ pub fn checkout<S: ObjectSource>(
         WorkingCopy::create(root, repo, server)?
     };
     let tree = remote.root_tree(changeset)?;
-    let files = remote.list_files(&tree, selector)?;
+    let files = remote.list_files(&tree, &selector)?;
     write_files(&mut wc, remote, &files)?;
+    wc.set_sparse(&sparse)?;
     wc.set_base(changeset, &tree)?;
     Ok(wc)
 }
