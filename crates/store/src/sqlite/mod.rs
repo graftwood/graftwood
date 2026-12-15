@@ -1,0 +1,202 @@
+//! A durable store on SQLite (ADR 0013).
+//!
+//! One database file holds every repository. Tables are keyed by repository
+//! name first, and IDs are stored as 32-byte blobs. The database runs in WAL
+//! mode with full synchronization (and a full drive flush on macOS), so a
+//! transaction that returned has reached disk, and readers never block the
+//! writer.
+//!
+//! Every write that must be atomic (an append with its parent checks and
+//! sequence number, a compare-and-swap with its log entry) runs in an
+//! `IMMEDIATE` transaction. That takes SQLite's write lock up front, which
+//! serializes writers across threads and across processes sharing the file.
+//!
+//! The schema is versioned with SQLite's `user_version` and upgraded in
+//! transactions when a database is opened. A database written by a newer
+//! version of this code is refused rather than risked.
+
+mod changesets;
+
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use rusqlite::{Connection, Transaction};
+
+use crate::StoreError;
+
+/// How long a writer waits for another process's write lock.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
+
+type Migration = fn(&Transaction<'_>) -> rusqlite::Result<()>;
+
+/// Schema upgrades in order. Entry `i` takes a database from version `i` to
+/// `i + 1`. Never edit or reorder an entry that has shipped: add a new one.
+const MIGRATIONS: &[Migration] = &[migrate_to_v1];
+
+/// The newest schema version this code understands.
+pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
+
+fn migrate_to_v1(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE changesets (
+             repo    TEXT    NOT NULL,
+             seq     INTEGER NOT NULL,
+             id      BLOB    NOT NULL,
+             encoded BLOB    NOT NULL,
+             PRIMARY KEY (repo, seq)
+         ) WITHOUT ROWID;
+         CREATE UNIQUE INDEX changesets_by_id ON changesets (repo, id);",
+    )
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(err: rusqlite::Error) -> Self {
+        StoreError::backend(err)
+    }
+}
+
+/// A store backed by one SQLite database.
+pub struct SqliteStore {
+    conn: Mutex<Connection>,
+}
+
+impl SqliteStore {
+    /// Open or create the database at `path`, upgrading its schema if needed.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        Self::init(Connection::open(path)?)
+    }
+
+    /// A private in-memory database, for tests. It disappears when dropped.
+    pub fn open_in_memory() -> Result<Self, StoreError> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut conn: Connection) -> Result<Self, StoreError> {
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        // Returns a row (the mode now in effect), so read it and ignore it.
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        // On macOS a plain fsync does not flush the drive's cache, so ask for
+        // the full flush. Other platforms ignore this setting.
+        conn.pragma_update(None, "fullfsync", "ON")?;
+        migrate(&mut conn)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    /// The schema version of the open database.
+    pub fn schema_version(&self) -> Result<u32, StoreError> {
+        self.with_conn(|conn| user_version(conn))
+    }
+
+    /// Run `f` with exclusive use of the connection.
+    fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| StoreError::backend_msg("sqlite connection lock poisoned"))?;
+        f(&mut conn)
+    }
+}
+
+fn user_version(conn: &Connection) -> Result<u32, StoreError> {
+    Ok(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))?)
+}
+
+/// Bring the database up to [`SCHEMA_VERSION`], one transaction per step.
+fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
+    let current = user_version(conn)?;
+    if current > SCHEMA_VERSION {
+        return Err(StoreError::backend_msg(format!(
+            "database schema version {current} is newer than this build supports \
+             ({SCHEMA_VERSION}); upgrade graftwood or use a different database"
+        )));
+    }
+    for (index, step) in MIGRATIONS.iter().enumerate().skip(current as usize) {
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        // Another process may have upgraded while this one waited for the lock.
+        if user_version(&tx)? as usize > index {
+            continue;
+        }
+        step(&tx)?;
+        tx.pragma_update(None, "user_version", index as u32 + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+/// Read a 32-byte ID back from a blob column.
+fn id_bytes(raw: Vec<u8>) -> Result<[u8; 32], StoreError> {
+    <[u8; 32]>::try_from(raw.as_slice()).map_err(|_| {
+        StoreError::backend_msg(format!("stored ID has {} bytes, expected 32", raw.len()))
+    })
+}
+
+/// Clamp a `u64` to what SQLite can store as a signed integer.
+fn sql_int(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_database_is_at_the_latest_version() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn reopening_keeps_the_version_and_does_not_rerun_migrations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("graftwood.db");
+        drop(SqliteStore::open(&path).unwrap());
+        let again = SqliteStore::open(&path).unwrap();
+        assert_eq!(again.schema_version().unwrap(), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_newer_database_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("graftwood.db");
+        drop(SqliteStore::open(&path).unwrap());
+        let raw = Connection::open(&path).unwrap();
+        raw.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        drop(raw);
+
+        let err = SqliteStore::open(&path).err().expect("must refuse");
+        let message = err.to_string();
+        assert!(message.contains("newer than this build"), "{message}");
+    }
+
+    #[test]
+    fn the_database_uses_wal_and_full_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SqliteStore::open(dir.path().join("g.db")).unwrap();
+        store
+            .with_conn(|conn| {
+                let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+                assert_eq!(mode, "wal");
+                let sync: i64 = conn.query_row("PRAGMA synchronous", [], |r| r.get(0))?;
+                assert_eq!(sync, 2, "FULL");
+                let full: i64 = conn.query_row("PRAGMA fullfsync", [], |r| r.get(0))?;
+                assert_eq!(full, 1);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn id_bytes_checks_the_length() {
+        assert!(id_bytes(vec![0; 32]).is_ok());
+        assert!(id_bytes(vec![0; 31]).is_err());
+        assert!(id_bytes(vec![]).is_err());
+    }
+}
