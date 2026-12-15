@@ -69,7 +69,7 @@ Query path:
 - [x] 3.9 Merge-base computation (naive first, then via skip lists in Phase 4)
 - [x] 3.10 Diff between two changesets and diff against a merge base
 - [x] 3.11 Paginated history API
-- [ ] 3.12 Ref read and ref-update subscription API (CI needs "main moved" notifications)
+- [x] 3.12 Ref read and ref-update subscription API (CI needs "main moved" notifications)
 
 Merging:
 - [x] 3.13 Three-way tree merge algorithm and conflict representation (open design decision)

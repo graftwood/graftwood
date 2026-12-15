@@ -10,8 +10,10 @@
 //! changeset descends from the current one, so history is never discarded,
 //! unless the caller explicitly forces it.
 
+use std::time::{Duration, Instant};
+
 use graftwood_core::{ChangesetId, RefName, RepoId};
-use graftwood_store::{BlobStore, CasOutcome, MetaStore, RefStore};
+use graftwood_store::{BlobStore, CasOutcome, MetaStore, RefStore, RefUpdate};
 
 use crate::{Server, ServerError};
 
@@ -92,12 +94,64 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             .meta()
             .compare_and_swap(repo, name, expected, Some(new))?;
         Ok(match outcome {
-            CasOutcome::Updated { seq } => RefMove::Moved { seq },
+            CasOutcome::Updated { seq } => {
+                self.ref_signal().notify();
+                RefMove::Moved { seq }
+            }
             CasOutcome::Unchanged => RefMove::Unchanged,
             // Already there: an earlier attempt of this same move succeeded.
             CasOutcome::Mismatch { current } if current == Some(new) => RefMove::Unchanged,
             CasOutcome::Mismatch { current } => RefMove::Mismatch { current },
         })
+    }
+
+    /// Ref updates after position `after_seq` in the repository's update log,
+    /// oldest first, up to `limit`. Pass 0 to start from the beginning, and the
+    /// `seq` of the last update seen to continue from there. Each move is
+    /// reported once and in order, so a subscriber that remembers the last
+    /// `seq` never misses or repeats one.
+    pub fn ref_updates(
+        &self,
+        repo: &RepoId,
+        after_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<RefUpdate>, ServerError> {
+        let limit = limit.clamp(1, self.limits().max_ref_updates_page.max(1));
+        Ok(RefStore::ref_updates(self.meta(), repo, after_seq, limit)?)
+    }
+
+    /// Like [`ref_updates`](Self::ref_updates), but if there is nothing yet,
+    /// wait up to `timeout` (capped by the server's limit) for a ref to move.
+    /// Returns an empty list if the time runs out first, and the caller
+    /// simply calls again. This is how CI learns that `main` moved without
+    /// polling.
+    ///
+    /// A move made through this server wakes the wait immediately. Moves made
+    /// by another server sharing the same store are noticed within a short
+    /// polling interval.
+    pub fn wait_for_ref_updates(
+        &self,
+        repo: &RepoId,
+        after_seq: u64,
+        limit: usize,
+        timeout: Duration,
+    ) -> Result<Vec<RefUpdate>, ServerError> {
+        const RECHECK: Duration = Duration::from_millis(200);
+        let deadline = Instant::now() + timeout.min(self.limits().max_wait);
+        loop {
+            // Read the counter before the store: a move in between changes it,
+            // so the wait below returns at once instead of missing it.
+            let seen = self.ref_signal().current();
+            let updates = self.ref_updates(repo, after_seq, limit)?;
+            if !updates.is_empty() {
+                return Ok(updates);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(updates);
+            }
+            self.ref_signal().wait_changed(seen, remaining.min(RECHECK));
+        }
     }
 
     /// Delete a release ref, if it currently holds `expected`. `main` cannot
@@ -117,7 +171,10 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
                 .meta()
                 .compare_and_swap(repo, name, Some(expected), None)?
             {
-                CasOutcome::Updated { seq } => RefMove::Moved { seq },
+                CasOutcome::Updated { seq } => {
+                    self.ref_signal().notify();
+                    RefMove::Moved { seq }
+                }
                 CasOutcome::Unchanged => RefMove::Unchanged,
                 // Already deleted by an earlier attempt of this same call.
                 CasOutcome::Mismatch { current: None } => RefMove::Unchanged,
@@ -458,5 +515,276 @@ mod tests {
             server.get_ref(&repo(), &name("main")).unwrap(),
             Some(winner)
         );
+    }
+}
+
+#[cfg(test)]
+mod subscription_tests {
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use graftwood_store::MemoryStore;
+
+    use super::*;
+    use crate::testutil::*;
+    use crate::{InMemoryServer, Limits, Server};
+
+    fn name(text: &str) -> RefName {
+        RefName::new(text).unwrap()
+    }
+
+    fn node(server: &InMemoryServer, parents: &[ChangesetId], tag: &str) -> ChangesetId {
+        commit_raw(server, parents, vec![file(&format!("{tag}.txt"), tag)], tag)
+    }
+
+    /// A chain of changesets and `main` moved along it, returning the changesets.
+    fn advance_main(server: &InMemoryServer, count: usize) -> Vec<ChangesetId> {
+        let mut ids: Vec<ChangesetId> = Vec::new();
+        for i in 0..count {
+            let parents: Vec<ChangesetId> = ids.last().copied().into_iter().collect();
+            let id = node(server, &parents, &format!("m{i}"));
+            let expected = ids.last().copied();
+            server
+                .move_ref(
+                    &repo(),
+                    &name("main"),
+                    expected,
+                    id,
+                    MoveMode::FastForwardOnly,
+                )
+                .unwrap();
+            ids.push(id);
+        }
+        ids
+    }
+
+    #[test]
+    fn updates_can_be_read_from_any_position() {
+        let server = InMemoryServer::in_memory();
+        let ids = advance_main(&server, 5);
+        let all = server.ref_updates(&repo(), 0, 100).unwrap();
+        assert_eq!(all.len(), 5);
+        assert_eq!(all[4].new, Some(ids[4]));
+
+        let tail = server.ref_updates(&repo(), 3, 100).unwrap();
+        assert_eq!(tail.iter().map(|u| u.seq).collect::<Vec<_>>(), [4, 5]);
+        assert_eq!(server.ref_updates(&repo(), 1, 2).unwrap().len(), 2);
+        assert!(server.ref_updates(&repo(), 5, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn waiting_returns_at_once_when_updates_already_exist() {
+        let server = InMemoryServer::in_memory();
+        advance_main(&server, 2);
+        let started = Instant::now();
+        let got = server
+            .wait_for_ref_updates(&repo(), 0, 10, Duration::from_secs(30))
+            .unwrap();
+        assert_eq!(got.len(), 2);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn waiting_gives_up_with_nothing_after_the_timeout() {
+        let server = InMemoryServer::in_memory();
+        advance_main(&server, 1);
+        let started = Instant::now();
+        let got = server
+            .wait_for_ref_updates(&repo(), 1, 10, Duration::from_millis(250))
+            .unwrap();
+        assert!(got.is_empty());
+        let elapsed = started.elapsed();
+        assert!(elapsed >= Duration::from_millis(250), "{elapsed:?}");
+        assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+    }
+
+    #[test]
+    fn a_waiter_wakes_when_a_ref_moves() {
+        let server = Arc::new(InMemoryServer::in_memory());
+        let first = node(&server, &[], "first");
+        server
+            .move_ref(
+                &repo(),
+                &name("main"),
+                None,
+                first,
+                MoveMode::FastForwardOnly,
+            )
+            .unwrap();
+
+        let waiter = {
+            let server = Arc::clone(&server);
+            thread::spawn(move || {
+                let started = Instant::now();
+                let got = server
+                    .wait_for_ref_updates(&repo(), 1, 10, Duration::from_secs(20))
+                    .unwrap();
+                (got, started.elapsed())
+            })
+        };
+        thread::sleep(Duration::from_millis(150));
+        let second = node(&server, &[first], "second");
+        server
+            .move_ref(
+                &repo(),
+                &name("main"),
+                Some(first),
+                second,
+                MoveMode::FastForwardOnly,
+            )
+            .unwrap();
+
+        let (got, waited) = waiter.join().unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].new, Some(second));
+        assert!(waited < Duration::from_secs(5), "woke after {waited:?}");
+    }
+
+    #[test]
+    fn a_waiter_notices_moves_made_through_another_server_on_the_same_store() {
+        // Two server instances over one store, as two processes would be.
+        let store = Arc::new(MemoryStore::new());
+        let a = Arc::new(Server::new(Arc::clone(&store), Arc::clone(&store)));
+        let b = Server::new(Arc::clone(&store), Arc::clone(&store));
+        let c = commit_raw_on(&b, "c");
+
+        let waiter = {
+            let a = Arc::clone(&a);
+            thread::spawn(move || {
+                let started = Instant::now();
+                let got = a
+                    .wait_for_ref_updates(&repo(), 0, 10, Duration::from_secs(20))
+                    .unwrap();
+                (got, started.elapsed())
+            })
+        };
+        thread::sleep(Duration::from_millis(100));
+        b.move_ref(&repo(), &name("main"), None, c, MoveMode::FastForwardOnly)
+            .unwrap();
+
+        let (got, waited) = waiter.join().unwrap();
+        assert_eq!(got.len(), 1);
+        assert!(waited < Duration::from_secs(5), "noticed after {waited:?}");
+    }
+
+    fn commit_raw_on(
+        server: &Server<Arc<MemoryStore>, Arc<MemoryStore>>,
+        tag: &str,
+    ) -> ChangesetId {
+        use graftwood_core::Changeset;
+        use graftwood_store::ChangesetLog;
+        let cs = Changeset::new(vec![], vec![file("f", tag)], "t".into(), tag.into(), 1).unwrap();
+        server.meta().append(&repo(), &cs).unwrap().entry.id
+    }
+
+    #[test]
+    fn every_waiter_wakes() {
+        let server = Arc::new(InMemoryServer::in_memory());
+        let c = node(&server, &[], "c");
+        let waiters: Vec<_> = (0..5)
+            .map(|_| {
+                let server = Arc::clone(&server);
+                thread::spawn(move || {
+                    server
+                        .wait_for_ref_updates(&repo(), 0, 10, Duration::from_secs(20))
+                        .unwrap()
+                        .len()
+                })
+            })
+            .collect();
+        thread::sleep(Duration::from_millis(150));
+        server
+            .move_ref(&repo(), &name("main"), None, c, MoveMode::FastForwardOnly)
+            .unwrap();
+        for waiter in waiters {
+            assert_eq!(waiter.join().unwrap(), 1);
+        }
+    }
+
+    #[test]
+    fn a_subscriber_sees_every_update_once_and_in_order() {
+        let server = Arc::new(InMemoryServer::in_memory());
+        const MOVES: usize = 12;
+
+        let consumer = {
+            let server = Arc::clone(&server);
+            thread::spawn(move || {
+                let mut seen = Vec::new();
+                let mut position = 0;
+                while seen.len() < MOVES {
+                    let updates = server
+                        .wait_for_ref_updates(&repo(), position, 3, Duration::from_secs(20))
+                        .unwrap();
+                    assert!(!updates.is_empty(), "timed out");
+                    for update in updates {
+                        assert_eq!(update.seq, position + 1, "no gaps and no repeats");
+                        position = update.seq;
+                        seen.push(update);
+                    }
+                }
+                seen
+            })
+        };
+        let ids = advance_main(&server, MOVES);
+        let seen = consumer.join().unwrap();
+        assert_eq!(seen.iter().map(|u| u.new.unwrap()).collect::<Vec<_>>(), ids);
+    }
+
+    #[test]
+    fn deleting_a_ref_is_an_update_subscribers_hear_about() {
+        let server = InMemoryServer::in_memory();
+        let c = node(&server, &[], "c");
+        let release = name("release/1.0");
+        server
+            .move_ref(&repo(), &release, None, c, MoveMode::FastForwardOnly)
+            .unwrap();
+        let before = server.ref_signal().current();
+        server.delete_ref(&repo(), &release, c).unwrap();
+        assert_eq!(server.ref_signal().current(), before + 1);
+
+        let updates = server
+            .wait_for_ref_updates(&repo(), 1, 10, Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(updates.len(), 1);
+        assert_eq!((updates[0].old, updates[0].new), (Some(c), None));
+    }
+
+    #[test]
+    fn the_wait_is_capped_by_the_servers_limit() {
+        let server = InMemoryServer::in_memory().with_limits(Limits {
+            max_wait: Duration::from_millis(200),
+            ..Limits::default()
+        });
+        let started = Instant::now();
+        let got = server
+            .wait_for_ref_updates(&repo(), 0, 10, Duration::from_secs(3600))
+            .unwrap();
+        assert!(got.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn failed_and_repeated_moves_do_not_wake_anyone() {
+        let server = InMemoryServer::in_memory();
+        let ids = advance_main(&server, 2);
+        let before = server.ref_signal().current();
+        // A mismatch, a repeat, and a refused name: none changes a ref.
+        let _ = server.move_ref(
+            &repo(),
+            &name("main"),
+            Some(ids[0]),
+            ids[1],
+            MoveMode::FastForwardOnly,
+        );
+        let _ = server.move_ref(
+            &repo(),
+            &name("main"),
+            Some(ids[1]),
+            ids[1],
+            MoveMode::FastForwardOnly,
+        );
+        let _ = server.move_ref(&repo(), &name("dev"), None, ids[1], MoveMode::Force);
+        assert_eq!(server.ref_signal().current(), before);
     }
 }

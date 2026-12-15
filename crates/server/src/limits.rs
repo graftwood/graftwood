@@ -1,5 +1,7 @@
 //! Limits a deployment places on requests.
 
+use std::time::Duration;
+
 use graftwood_core::MAX_BLOB_SIZE;
 
 /// Caps that keep one request from using unbounded memory or time. The
@@ -21,6 +23,10 @@ pub struct Limits {
     pub max_parents: usize,
     /// Most changesets returned in one page of history.
     pub max_history_page: usize,
+    /// Most ref updates returned in one call.
+    pub max_ref_updates_page: usize,
+    /// Longest a call may wait for a ref to move.
+    pub max_wait: Duration,
 }
 
 impl Default for Limits {
@@ -33,6 +39,8 @@ impl Default for Limits {
             max_author_bytes: 1024,
             max_parents: 16,
             max_history_page: 1000,
+            max_ref_updates_page: 1000,
+            max_wait: Duration::from_secs(60),
         }
     }
 }
