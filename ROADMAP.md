@@ -29,7 +29,7 @@ Depends: 0.4, 0.5, 0.8.
 - [x] 1.2 `Tree` canonical encoding (sorted entries, entry kinds: file, executable, symlink, dir)
 - [x] 1.3 `Changeset` canonical encoding and ID derivation
 - [x] 1.4 Path type with validation and normalization (no `..`, no empty components, length limits)
-- [ ] 1.5 Compression framing for blobs (blobs are stored compressed and content-addressed)
+- [x] 1.5 Compression framing for blobs (blobs are stored compressed and content-addressed)
 - [x] 1.6 Large-file policy: size limit or chunking decision, and binary file handling
 - [ ] 1.7 Integrity verification helpers: re-hash on fetch and reject mismatches
 - [ ] 1.8 Golden test vectors and property tests (encode/decode round-trips, hash stability across versions)

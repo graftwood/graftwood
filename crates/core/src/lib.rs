@@ -4,6 +4,7 @@ pub mod blob;
 pub mod changeset;
 pub mod derived;
 pub mod encoding;
+pub mod frame;
 pub mod id;
 pub mod object;
 pub mod path;
