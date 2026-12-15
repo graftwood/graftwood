@@ -13,6 +13,7 @@ pub mod config;
 pub mod fetch;
 pub mod ignore;
 pub mod parallel;
+pub mod workcopy;
 
 use std::fmt;
 use std::io::{Read, Write};

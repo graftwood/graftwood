@@ -250,13 +250,22 @@ pub(crate) mod tests {
         /// Add a version of the repository made of `files`, returning the
         /// changeset naming it.
         pub fn add(&mut self, tag: u8, files: &[(&str, &str)]) -> ChangesetId {
+            let entries: Vec<(&str, &str, FileMode)> = files
+                .iter()
+                .map(|(p, c)| (*p, *c, FileMode::Regular))
+                .collect();
+            self.add_entries(tag, &entries)
+        }
+
+        /// Like [`add`](Self::add), with a mode for each file.
+        pub fn add_entries(&mut self, tag: u8, files: &[(&str, &str, FileMode)]) -> ChangesetId {
             #[derive(Default)]
             struct Dir {
-                files: BTreeMap<String, BlobId>,
+                files: BTreeMap<String, (BlobId, FileMode)>,
                 dirs: BTreeMap<String, Dir>,
             }
             let mut root = Dir::default();
-            for (path, content) in files {
+            for (path, content, mode) in files {
                 let blob = Blob::new(content.as_bytes().to_vec()).unwrap();
                 self.blobs.insert(
                     blob.id(),
@@ -268,16 +277,16 @@ pub(crate) mod tests {
                 for part in parts {
                     dir = dir.dirs.entry(part.to_owned()).or_default();
                 }
-                dir.files.insert(name.to_owned(), blob.id());
+                dir.files.insert(name.to_owned(), (blob.id(), *mode));
             }
             fn store(mock: &mut Mock, dir: &Dir) -> TreeId {
                 let mut tree = Tree::new();
-                for (name, blob) in &dir.files {
+                for (name, (blob, mode)) in &dir.files {
                     tree.insert(
                         Name::new(name).unwrap(),
                         TreeEntry::File {
                             blob: *blob,
-                            mode: FileMode::Regular,
+                            mode: *mode,
                         },
                     );
                 }
