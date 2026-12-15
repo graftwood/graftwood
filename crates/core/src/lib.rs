@@ -9,7 +9,7 @@ pub mod path;
 pub mod refs;
 pub mod tree;
 
-pub use changeset::{Change, Changeset, ChangesetId};
+pub use changeset::{Change, Changeset, ChangesetError, ChangesetId};
 pub use encoding::DecodeError;
 pub use object::{BlobId, TreeId};
 pub use path::{Name, PathError, RepoPath};
