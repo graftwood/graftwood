@@ -1,3 +1,3 @@
-fn main() {
-    println!("graftwood-server: not yet implemented");
+fn main() -> std::process::ExitCode {
+    graftwood_server::process::main()
 }
