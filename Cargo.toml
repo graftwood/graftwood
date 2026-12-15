@@ -12,3 +12,4 @@ publish = false
 graftwood-core = { path = "crates/core" }
 graftwood-proto = { path = "crates/proto" }
 graftwood-store = { path = "crates/store" }
+graftwood-client = { path = "crates/client" }

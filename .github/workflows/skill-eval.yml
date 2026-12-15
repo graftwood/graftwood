@@ -1,0 +1,66 @@
+name: skill-eval
+
+# Measures whether a real agent can use gw with the skill (task 5.16). It
+# costs money and takes a while, so it runs weekly and on request, and only
+# once someone has turned it on by setting the repository variable
+# SKILL_EVAL_ENABLED to "true" and the secret ANTHROPIC_API_KEY.
+#
+# Results are kept as an artifact. If eval/baseline.json exists the run is
+# compared with it and fails on a regression. Create or refresh the baseline
+# with `gw-skill-eval baseline` from a run you trust.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      repeat:
+        description: Runs of each scenario
+        default: "3"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  eval:
+    name: evaluate the skill with a real agent
+    if: ${{ vars.SKILL_EVAL_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace
+      - run: npm install -g @anthropic-ai/claude-code
+      - name: Run the scenarios with the skill
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: >
+          target/debug/gw-skill-eval run
+          --agent-cmd 'claude -p "$PROMPT" --allowedTools Bash --max-turns 40'
+          --repeat ${{ inputs.repeat || '3' }}
+          --results eval-out/results.jsonl
+      - name: Run the scenarios without the skill, for comparison
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: >
+          target/debug/gw-skill-eval run --no-skill
+          --agent-cmd 'claude -p "$PROMPT" --allowedTools Bash --max-turns 40'
+          --repeat ${{ inputs.repeat || '3' }}
+          --results eval-out/results.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: skill-eval-results
+          path: eval-out/results.jsonl
+      - name: Compare with the baseline
+        run: |
+          if [ -f eval/baseline.json ]; then
+            target/debug/gw-skill-eval compare --results eval-out/results.jsonl --baseline eval/baseline.json
+          else
+            echo "No eval/baseline.json yet: nothing to compare with."
+          fi
