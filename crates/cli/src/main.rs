@@ -4,6 +4,7 @@ mod commands;
 mod ctx;
 mod report;
 mod schema;
+mod skill;
 mod timefmt;
 mod udiff;
 
@@ -124,12 +125,38 @@ enum Command {
     Refs,
     /// Print what `--json` output and exit codes look like, as JSON.
     Schema,
+    /// The agent skill: install it for agent tools, or print it.
+    Skill {
+        #[command(subcommand)]
+        action: SkillAction,
+    },
     /// Choose which directories the working copy holds: list, set DIR..., add DIR...
     Sparse {
         #[arg(value_parser = ["list", "set", "add"])]
         action: String,
         dirs: Vec<String>,
     },
+}
+
+#[derive(Subcommand)]
+enum SkillAction {
+    /// Copy the skill, matched to this version of gw, where agent tools look for skills.
+    Install {
+        /// Into ~/.claude/skills (the default).
+        #[arg(long, conflicts_with_all = ["project", "to"])]
+        user: bool,
+        /// Into .claude/skills of the working copy (or the current directory).
+        #[arg(long, conflicts_with_all = ["user", "to"])]
+        project: bool,
+        /// Into this skills directory.
+        #[arg(long, value_name = "DIR", conflicts_with_all = ["user", "project"])]
+        to: Option<PathBuf>,
+        /// Replace a copy that was edited or was not written by gw.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Print the whole skill as one document.
+    Print,
 }
 
 fn run(cli: Cli) -> Result<Report, CliError> {
@@ -178,6 +205,26 @@ fn run(cli: Cli) -> Result<Report, CliError> {
         Command::Land { rev, target } => commands::land_cmd(&ctx, &rev, &target),
         Command::Rebase { onto } => commands::rebase_cmd(&ctx, &onto),
         Command::Revert { rev, onto } => commands::revert_cmd(&ctx, &rev, &onto),
+        Command::Skill { action } => match action {
+            SkillAction::Print => Ok(skill::print()),
+            SkillAction::Install {
+                user: _,
+                project,
+                to,
+                force,
+            } => {
+                let place = match (project, to) {
+                    (_, Some(dir)) => skill::Place::Dir(dir),
+                    (true, None) => skill::Place::Project,
+                    (false, None) => skill::Place::User,
+                };
+                let root = ctx
+                    .working_copy()
+                    .map(|wc| wc.root().to_path_buf())
+                    .unwrap_or_else(|_| ctx.dir.clone());
+                skill::install(place, &root, &ctx.env, force)
+            }
+        },
         Command::Refs => commands::refs_cmd(&ctx),
         Command::Schema => Ok(Report::new(
             "schema",

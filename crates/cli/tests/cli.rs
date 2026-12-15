@@ -439,6 +439,10 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
     );
     check(&env.gw_in(&a, &["--json", "refs"], &[]), "refs");
     check(
+        &env.gw_in(&a, &["--json", "skill", "print"], &[]),
+        "skill print",
+    );
+    check(
         &env.gw_in(&a, &["--json", "sparse", "list"], &[]),
         "sparse list",
     );
