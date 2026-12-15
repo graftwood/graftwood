@@ -132,18 +132,30 @@ impl FsBlobStore {
     }
 }
 
+/// An I/O failure that says what was being done and to which path.
+fn context(operation: &str, path: &Path, err: io::Error) -> io::Error {
+    io::Error::new(err.kind(), format!("{operation} {}: {err}", path.display()))
+}
+
 /// Flush a directory's entries to disk, so a rename into it survives a crash.
 fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
+    File::open(dir)
+        .and_then(|d| d.sync_all())
+        .map_err(|err| context("sync directory", dir, err))
 }
 
 fn write_atomically(tmp: &Path, dest: &Path, frame: &[u8]) -> io::Result<()> {
     {
-        let mut file = OpenOptions::new().write(true).create_new(true).open(tmp)?;
-        file.write_all(frame)?;
-        file.sync_all()?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(tmp)
+            .map_err(|err| context("create", tmp, err))?;
+        file.write_all(frame)
+            .map_err(|err| context("write", tmp, err))?;
+        file.sync_all().map_err(|err| context("sync", tmp, err))?;
     }
-    fs::rename(tmp, dest)?;
+    fs::rename(tmp, dest).map_err(|err| context("rename to", dest, err))?;
     if let Some(dir) = dest.parent() {
         sync_dir(dir)?;
     }
@@ -157,8 +169,11 @@ impl BlobStore for FsBlobStore {
             return Ok(());
         }
         let dir = dest.parent().expect("blob paths have a parent");
-        fs::create_dir_all(dir).map_err(StoreError::backend)?;
-        fs::create_dir_all(self.tmp_dir(repo)).map_err(StoreError::backend)?;
+        let tmp_dir = self.tmp_dir(repo);
+        for needed in [dir, tmp_dir.as_path()] {
+            fs::create_dir_all(needed)
+                .map_err(|err| StoreError::backend(context("create directory", needed, err)))?;
+        }
 
         let tmp = self.temp_path(repo);
         if let Err(err) = write_atomically(&tmp, &dest, frame) {
