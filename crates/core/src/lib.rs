@@ -5,6 +5,7 @@ pub mod changeset;
 pub mod derived;
 pub mod encoding;
 pub mod frame;
+pub mod glob;
 pub mod id;
 pub mod integrity;
 pub mod log;

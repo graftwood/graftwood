@@ -11,6 +11,7 @@
 pub mod cache;
 pub mod config;
 pub mod fetch;
+pub mod ignore;
 pub mod parallel;
 
 use std::fmt;

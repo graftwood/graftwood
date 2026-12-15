@@ -128,7 +128,7 @@ impl PathPattern {
             };
             if p == "**" {
                 next.push(s);
-            } else if glob(p, component) {
+            } else if graftwood_core::glob::component_matches(p, component) {
                 next.push(s + 1);
             }
         }
@@ -138,33 +138,6 @@ impl PathPattern {
     fn accepts(&self, states: &[usize]) -> bool {
         states.contains(&self.components.len())
     }
-}
-
-/// Match one component against a pattern with `*` and `?`.
-fn glob(pattern: &str, text: &str) -> bool {
-    let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
-    let (mut pi, mut ti) = (0, 0);
-    let (mut star, mut mark) = (None, 0);
-    while ti < t.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) && p[pi] != '*' {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            mark = ti;
-            pi += 1;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            mark += 1;
-            ti = mark;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
 }
 
 pub use graftwood_proto::{SearchCursor, SearchPage};
@@ -348,7 +321,11 @@ mod tests {
             ("exact", "Exact", false),
             ("*é*", "café", true),
         ] {
-            assert_eq!(glob(p, t), expected, "{p} vs {t}");
+            assert_eq!(
+                graftwood_core::glob::component_matches(p, t),
+                expected,
+                "{p} vs {t}"
+            );
         }
     }
 
