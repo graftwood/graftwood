@@ -100,6 +100,9 @@ Depends: Phase 3 (3.4 and 3.8).
 - [x] 4.7 Copy and rename detection
 - [x] 4.8 Path-based file search
 
+Added during the phase:
+- [x] 4.9 Operations: `graftwood-server derive backfill|verify|recompute` for each derived type, and eager derivation of the cheap types by default (`[derived] eager`)
+
 ## Phase 5: Client and working copy (`cli`)
 Goal: a usable client that never needs a full local copy.
 Exit criteria: check out, edit, commit and update against a local server, including a sparse checkout.
@@ -117,6 +120,7 @@ Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real se
 - [ ] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
 - [ ] 5.11 Config file and server addressing
 - [ ] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS), platform-specific and deferred until the rest works
+- [ ] 5.18 Expose the Phase 4 queries to clients: wire operations (a new protocol version, ADR 0020) and `graftwood-client` methods for path history, blame, copies, path search, and for ancestry and merge-base queries if not yet exposed. The server-side queries exist and are tested (4.3 to 4.8). Needed by `gw log <path>` and `gw blame` (5.10)
 
 Agent support (so that coding agents can use `gw` well, not just humans):
 - [ ] 5.13 Machine-readable behaviour for every `gw` command: `--json` output with documented, versioned schemas, no prompts or interactive screens unless asked for, stable exit codes with a documented meaning, and errors that name the cause and the next step in a form a program can read

@@ -16,3 +16,6 @@ Defining each type from its parents' values is what lets derived data be compute
 ## Consequences
 - Types must be deterministic: the same inputs give the same bytes. `verify` relies on it.
 - A type's value for a changeset can only depend on that changeset, its ancestors and their content.
+
+## Operations
+`graftwood-server derive backfill|verify|recompute KIND REPO` runs the tooling against the stores (task 4.9). `[derived] eager` in the configuration chooses which types are computed as changesets arrive. The default is `skip-list` and `path-index`, which are cheap, and `blame` and `copies` are off because they read file contents.

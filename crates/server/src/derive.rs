@@ -200,6 +200,82 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
     }
 }
 
+/// The derived-data types a deployment can backfill, by kind name.
+pub const KINDS: &[&str] = &["skip-list", "path-index", "blame", "copies"];
+
+/// What a maintenance run does to each changeset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Maintenance {
+    /// Compute what is missing.
+    Backfill,
+    /// Check stored values against a fresh computation, changing nothing.
+    Verify,
+    /// Compute everything again, replacing what is stored.
+    Recompute,
+}
+
+/// One batch of maintenance, in terms any kind can report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MaintenanceStep {
+    pub progress: crate::backfill::BackfillProgress,
+    /// For verification: changesets with no value, and with a wrong one.
+    pub missing: usize,
+    pub mismatched: usize,
+}
+
+impl<B: BlobStore, M: MetaStore> Server<B, M> {
+    /// Run one batch of `what` for the derived type named `kind`, resuming
+    /// after log position `after_seq`. `None` if the kind is not known.
+    pub fn maintain(
+        &self,
+        kind: &str,
+        what: Maintenance,
+        repo: &RepoId,
+        after_seq: u64,
+        batch: usize,
+    ) -> Option<Result<MaintenanceStep, ServerError>> {
+        fn step<T: DerivedType, B: BlobStore, M: MetaStore>(
+            server: &Server<B, M>,
+            what: Maintenance,
+            repo: &RepoId,
+            after_seq: u64,
+            batch: usize,
+        ) -> Result<MaintenanceStep, ServerError> {
+            Ok(match what {
+                Maintenance::Backfill => MaintenanceStep {
+                    progress: server.backfill::<T>(repo, after_seq, batch)?,
+                    missing: 0,
+                    mismatched: 0,
+                },
+                Maintenance::Recompute => MaintenanceStep {
+                    progress: server.recompute::<T>(repo, after_seq, batch)?,
+                    missing: 0,
+                    mismatched: 0,
+                },
+                Maintenance::Verify => {
+                    let report = server.verify::<T>(repo, after_seq, batch)?;
+                    MaintenanceStep {
+                        progress: report.progress,
+                        missing: report.missing.len(),
+                        mismatched: report.mismatched.len(),
+                    }
+                }
+            })
+        }
+        use crate::blame::Blame;
+        use crate::copies::Copies;
+        use crate::path_history::PathIndex;
+        use crate::skiplist::Skips;
+        Some(match kind {
+            "skip-list" => step::<Skips, B, M>(self, what, repo, after_seq, batch),
+            "path-index" => step::<PathIndex, B, M>(self, what, repo, after_seq, batch),
+            "blame" => step::<Blame, B, M>(self, what, repo, after_seq, batch),
+            "copies" => step::<Copies, B, M>(self, what, repo, after_seq, batch),
+            _ => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::atomic::Ordering;
@@ -293,6 +369,38 @@ pub(crate) mod tests {
             ));
         }
         ids
+    }
+
+    #[test]
+    fn the_registry_names_every_real_type_and_runs_each_of_them() {
+        use crate::blame::Blame;
+        use crate::copies::Copies;
+        use crate::path_history::PathIndex;
+        use crate::skiplist::Skips;
+        let names = [Skips::KIND, PathIndex::KIND, Blame::KIND, Copies::KIND];
+        assert_eq!(KINDS, names);
+
+        let server = InMemoryServer::in_memory();
+        make(&server, &[], &[("f", "a\n")], &[], "c0");
+        for kind in KINDS {
+            for what in [
+                Maintenance::Backfill,
+                Maintenance::Verify,
+                Maintenance::Recompute,
+            ] {
+                let step = server
+                    .maintain(kind, what, &repo(), 0, 10)
+                    .expect("known kind")
+                    .unwrap();
+                assert_eq!(step.progress.checked, 1, "{kind} {what:?}");
+                assert_eq!((step.missing, step.mismatched), (0, 0));
+            }
+        }
+        assert!(
+            server
+                .maintain("nonsense", Maintenance::Backfill, &repo(), 0, 10)
+                .is_none()
+        );
     }
 
     #[test]

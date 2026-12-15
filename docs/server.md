@@ -4,7 +4,7 @@
 graftwood-server [--config FILE] [serve | health | check-config]
 ```
 
-`serve` (the default) runs the server. `health` asks a running server's health endpoint whether it is well and exits 0 if so, which is what a container health check should run. `check-config` validates the configuration and exits. `GRAFTWOOD_CONFIG` can name the file instead of `--config`.
+`serve` (the default) runs the server. `derive` maintains derived data (see below). `health` asks a running server's health endpoint whether it is well and exits 0 if so, which is what a container health check should run. `check-config` validates the configuration and exits. `GRAFTWOOD_CONFIG` can name the file instead of `--config`.
 
 Exit codes: 0 success, 1 a runtime failure (a port in use, a database that cannot be opened), 2 a usage or configuration error. SIGTERM and SIGINT start a graceful shutdown: the server stops accepting, answers requests already running, closes idle connections, waits up to `limits.shutdown_grace_secs`, removes its socket file, and exits 0.
 
@@ -53,6 +53,9 @@ format = "text"                     # or "json"
 
 [health]
 listen = "127.0.0.1:7879"           # GET /healthz; off when unset
+
+[derived]
+eager = ["skip-list", "path-index"] # types computed as changesets arrive (the default)
 ```
 
 At least one of `listen.tcp` and `listen.unix`, `storage.database` and `storage.blobs` are required.
@@ -91,3 +94,17 @@ The server refuses to start with a TCP address that is not loopback unless the c
 ## Threads
 
 Every request runs on the blocking thread pool, and a long poll for ref updates holds one thread for its wait. `limits.max_blocking_threads` is therefore the real concurrency limit. `limits.max_connections` bounds how many clients may be connected, most of which are usually idle.
+
+## Derived data
+
+Skip lists, the path index, blame and copy detection are derived from changesets and stored beside them (ADR 0023). Queries are always correct, and are fast where the derived data exists. `derived.eager` lists the types computed as each changeset is created: `skip-list` and `path-index` by default, which are cheap and make ancestry, merge-base and path-history queries fast. `blame` and `copies` read file contents, so they are off unless listed, and are computed on demand otherwise.
+
+For data that is missing (a repository that predates a type, or a type newly enabled) or wrong (after a bug fix to a type), maintain it directly in the stores:
+
+```
+graftwood-server --config FILE derive backfill  KIND REPO [--batch N]
+graftwood-server --config FILE derive verify    KIND REPO [--batch N]
+graftwood-server --config FILE derive recompute KIND REPO [--batch N]
+```
+
+`KIND` is `skip-list`, `path-index`, `blame` or `copies`. `backfill` computes what is missing, `verify` checks stored values against a fresh computation and exits 1 if any is missing or wrong (it changes nothing), and `recompute` replaces everything. Each works through the repository in log order in batches, reports progress on stderr, and can be stopped and run again. A changeset's stored value is checked against its parents' stored values, so one damaged value is reported along with its direct children.

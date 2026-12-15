@@ -33,6 +33,8 @@ struct Site {
     dir: tempfile::TempDir,
     tcp: u16,
     health: u16,
+    /// More TOML appended to the generated configuration.
+    extra: String,
 }
 
 impl Site {
@@ -41,6 +43,7 @@ impl Site {
             dir: tempfile::tempdir().unwrap(),
             tcp: free_port(),
             health: free_port(),
+            extra: String::new(),
         }
     }
 
@@ -69,7 +72,7 @@ impl Site {
             self.path("data/meta.db").display(),
             self.path("data/blobs").display(),
             self.health,
-        )
+        ) + &self.extra
     }
 
     fn write_config(&self) -> PathBuf {
@@ -476,4 +479,103 @@ fn a_stale_socket_from_a_crashed_run_does_not_block_startup() {
     again.signal("-TERM");
     assert!(again.finish().0.success());
     let _ = std::io::stdout().flush();
+}
+
+#[test]
+fn derive_commands_fill_check_and_redo_derived_data() {
+    let mut site = Site::new();
+    site.extra = "[derived]\neager = []\n".into();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let first = commit(&mut c, b"one\n", vec![]);
+    let second = commit(&mut c, b"two\n", vec![first]);
+    commit(&mut c, b"three\n", vec![second]);
+    drop(c);
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    let config = site.path("config.toml");
+    let run = |args: &[&str]| {
+        let out = site
+            .command()
+            .arg("--config")
+            .arg(&config)
+            .arg("derive")
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    for kind in ["skip-list", "path-index", "blame", "copies"] {
+        // Nothing is derived yet, so verification finds everything missing.
+        let (code, out, _) = run(&["verify", kind, "project"]);
+        assert_eq!(code, Some(1), "{kind}: {out}");
+        assert!(out.contains("3 missing"), "{out}");
+
+        let (code, out, err) = run(&["backfill", kind, "project", "--batch", "2"]);
+        assert_eq!(code, Some(0), "{kind}: {err}");
+        assert!(out.contains("3 checked, 3 computed"), "{out}");
+        assert!(
+            err.contains("at log position"),
+            "progress is reported: {err}"
+        );
+
+        let (code, out, _) = run(&["verify", kind, "project"]);
+        assert_eq!(
+            (code, out.contains("0 missing, 0 wrong")),
+            (Some(0), true),
+            "{kind}: {out}"
+        );
+        let (code, out, _) = run(&["backfill", kind, "project"]);
+        assert_eq!(
+            (code, out.contains("0 computed")),
+            (Some(0), true),
+            "a second backfill has nothing to do: {out}"
+        );
+        let (code, out, _) = run(&["recompute", kind, "project"]);
+        assert_eq!((code, out.contains("3 computed")), (Some(0), true), "{out}");
+    }
+
+    // An empty repository is fine, and bad requests are usage errors.
+    assert_eq!(run(&["backfill", "blame", "empty"]).0, Some(0));
+    assert_eq!(run(&["backfill", "nonsense", "project"]).0, Some(2));
+    assert_eq!(run(&["frobnicate", "blame", "project"]).0, Some(2));
+    assert_eq!(run(&["backfill", "blame"]).0, Some(2));
+    assert_eq!(run(&["backfill", "blame", "Not Valid"]).0, Some(2));
+    assert_eq!(
+        run(&["backfill", "blame", "project", "--batch", "0"]).0,
+        Some(2)
+    );
+}
+
+#[test]
+fn the_default_server_keeps_the_cheap_derived_types_up_to_date_as_changesets_arrive() {
+    let mut site = Site::new();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let first = commit(&mut c, b"one\n", vec![]);
+    commit(&mut c, b"two\n", vec![first]);
+    drop(c);
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    let config = site.path("config.toml");
+    let verify = |kind: &str| {
+        site.command()
+            .arg("--config")
+            .arg(&config)
+            .args(["derive", "verify", kind, "project"])
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    assert_eq!(verify("skip-list"), Some(0), "eager by default");
+    assert_eq!(verify("path-index"), Some(0), "eager by default");
+    assert_eq!(verify("blame"), Some(1), "not derived until asked for");
 }
