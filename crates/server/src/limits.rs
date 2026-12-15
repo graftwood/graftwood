@@ -19,6 +19,8 @@ pub struct Limits {
     pub max_author_bytes: usize,
     /// Most parents of one changeset.
     pub max_parents: usize,
+    /// Most changesets returned in one page of history.
+    pub max_history_page: usize,
 }
 
 impl Default for Limits {
@@ -30,6 +32,7 @@ impl Default for Limits {
             max_message_bytes: 1 << 20,
             max_author_bytes: 1024,
             max_parents: 16,
+            max_history_page: 1000,
         }
     }
 }
