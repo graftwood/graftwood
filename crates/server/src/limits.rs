@@ -11,6 +11,14 @@ pub struct Limits {
     pub max_blob_bytes: u64,
     /// Most blob IDs in one "which of these are missing" query.
     pub max_ids_per_query: usize,
+    /// Most changes in one changeset.
+    pub max_changes_per_changeset: usize,
+    /// Longest changeset message, in bytes.
+    pub max_message_bytes: usize,
+    /// Longest author string, in bytes.
+    pub max_author_bytes: usize,
+    /// Most parents of one changeset.
+    pub max_parents: usize,
 }
 
 impl Default for Limits {
@@ -18,6 +26,10 @@ impl Default for Limits {
         Self {
             max_blob_bytes: MAX_BLOB_SIZE,
             max_ids_per_query: 100_000,
+            max_changes_per_changeset: 100_000,
+            max_message_bytes: 1 << 20,
+            max_author_bytes: 1024,
+            max_parents: 16,
         }
     }
 }

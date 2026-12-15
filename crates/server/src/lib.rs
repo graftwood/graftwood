@@ -8,6 +8,7 @@
 
 pub mod blobs;
 pub mod changesets;
+pub mod create;
 pub mod error;
 pub mod limits;
 pub mod tree_ops;
@@ -19,6 +20,7 @@ use std::sync::Arc;
 
 use graftwood_store::{BlobStore, MemoryStore, MetaStore};
 
+pub use create::{CreatedChangeset, NewChangeset};
 pub use error::ServerError;
 pub use limits::Limits;
 pub use tree_ops::{ChangeError, FileEntry};

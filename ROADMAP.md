@@ -57,7 +57,7 @@ Depends: Phase 2, 0.5.
 
 Write path:
 - [x] 3.1 Blob upload API (content-addressed, idempotent, verifies the hash)
-- [ ] 3.2 Create a changeset from a list of changes against a parent (server-side, no push)
+- [x] 3.2 Create a changeset from a list of changes against a parent (server-side, no push)
 - [ ] 3.3 Idempotency and retry semantics for changeset creation
 - [x] 3.4 Tree materialization at a changeset by applying changes along the first-parent chain (cached, since changesets store only deltas)
 - [ ] 3.5 Ref move via compare-and-swap (main and release refs only), with the update log
