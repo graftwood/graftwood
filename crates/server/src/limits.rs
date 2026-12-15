@@ -27,6 +27,8 @@ pub struct Limits {
     pub max_ref_updates_page: usize,
     /// Longest a call may wait for a ref to move.
     pub max_wait: Duration,
+    /// Most log entries one call to list unlanded changesets looks at.
+    pub max_unlanded_scan: usize,
 }
 
 impl Default for Limits {
@@ -41,6 +43,7 @@ impl Default for Limits {
             max_history_page: 1000,
             max_ref_updates_page: 1000,
             max_wait: Duration::from_secs(60),
+            max_unlanded_scan: 10_000,
         }
     }
 }

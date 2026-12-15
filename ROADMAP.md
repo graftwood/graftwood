@@ -62,7 +62,7 @@ Write path:
 - [x] 3.4 Tree materialization at a changeset by applying changes along the first-parent chain (cached, since changesets store only deltas)
 - [x] 3.5 Ref move via compare-and-swap (main and release refs only), with the update log
 - [x] 3.6 Land flow: submit a changeset based on a stale `main`, and the server rebases it onto the current head (this is the main agent-scale workflow)
-- [ ] 3.7 Lifecycle of unlanded (unreferenced) changesets, since there are no per-change refs: retention, visibility and cleanup
+- [x] 3.7 Lifecycle of unlanded (unreferenced) changesets, since there are no per-change refs: retention, visibility and cleanup. Definition, visibility and the retention policy (ADR 0019) are done here. Deleting abandoned work needs arrival times and deletes, which the stores lack, so that is task 8.4
 
 Query path:
 - [x] 3.8 `ObjectService` implementation: get changeset, tree, blob
