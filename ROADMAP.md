@@ -152,7 +152,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [ ] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
 - [ ] 8.8 Fuzzing of encoders, path handling and RPC handlers
 - [ ] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
-- [ ] 8.10 Packaging and deployment (container images, example manifests)
+- [ ] 8.10 Container images and example deployment manifests (operating-system packages are Phase 11)
 
 ## Phase 9: Migration and interop
 Superseded by Phase 10, which covers git import and export in full. The tasks below are kept for history and not to be built as written.
@@ -201,6 +201,49 @@ Verification and documentation:
 - [ ] 10.23 Migration guide: how to import a repository, verify it, and cut over, plus a table of what is lost and what is kept in each direction
 - [ ] 10.24 Decide whether ongoing two-way sync (a live mirror between a git remote and graftwood) is in scope. If yes, add tasks for conflict handling and loop prevention in this phase
 
+## Phase 11: Release and packaging
+Goal: publish signed, verifiable releases of the binaries (`gw`, `graftwood-server`, `graftwood-cache`, `graftwood-daemon`) as `deb` and `rpm` packages for Linux and `pkg` installers for macOS.
+Exit criteria: pushing a version tag produces signed `deb`, `rpm` and notarized `pkg` artifacts on a draft GitHub release, each one installs, runs, upgrades and removes cleanly on a clean machine, and a release runbook exists.
+Depends: Phase 0 (CI). The pipeline, package layout and signing can be built and tested against the current stub binaries. The first real release (11.23) waits for working binaries: tasks 3.8 for the server, 5.10 for the client and Phase 6 for the cache and daemon.
+
+Decisions (each gets an ADR before the work that depends on it):
+- [ ] 11.1 Release policy: semantic versioning (the 0.x meaning), tag format (`vX.Y.Z`), pre-release and stable channels, where the changelog comes from, and the supported platforms, CPU architectures (Linux x86_64 and aarch64, macOS arm64 and x86_64) and minimum OS and glibc versions
+- [ ] 11.2 Package layout: which packages exist (for example a client package with `gw`, plus one each for server, cache and daemon), install paths, configuration and data directories, a dedicated service user, service units, and what upgrade and removal must never delete (data directories)
+- [ ] 11.3 Tooling: how `deb` and `rpm` are built (`cargo-deb` and `cargo-generate-rpm`, `nfpm` or `fpm`), `pkgbuild` and `productbuild` for macOS, static or dynamic linking, and the build baseline (an old-glibc container or musl) given that `zstd` builds a C library
+- [ ] 11.4 Signing and trust: GPG keys for Linux packages and repository metadata, Apple Developer ID certificates for binaries and installers, notarization, where secrets live (protected GitHub environment or OIDC), and key rotation and revocation
+
+Build:
+- [ ] 11.5 Release build profile: LTO, stripped symbols, `--locked`, reproducible-build settings (`SOURCE_DATE_EPOCH`, path remapping), and version, commit and build date in every binary's `--version`
+- [ ] 11.6 Build matrix: Linux x86_64 and aarch64, macOS arm64 and x86_64 with a universal binary through `lipo`, including the C toolchain that `zstd-sys` needs on each target
+- [ ] 11.7 Man pages and shell completions for `gw`, bundled into the packages (after the CLI exists, task 5.10)
+- [ ] 11.8 Default configuration files and hardened service definitions shared by all packages (a systemd unit with `NoNewPrivileges`, `ProtectSystem` and similar, and a launchd plist for macOS)
+
+Packages:
+- [ ] 11.9 `deb` packages: control metadata and dependencies, maintainer scripts (create the service user, never delete data), `conffiles`, systemd units, and a clean `lintian` run
+- [ ] 11.10 `rpm` packages: metadata and dependencies, scriptlets, systemd macros, config handling, and a clean `rpmlint` run, built for current Fedora and Enterprise Linux
+- [ ] 11.11 macOS `pkg` installers: component packages and a `distribution.xml`, universal binaries, launchd plists, and an uninstall script, since `pkg` has no uninstaller
+- [ ] 11.12 Shell completions, man pages and licence files installed to the right place in every format
+
+Signing:
+- [ ] 11.13 Sign `deb` and `rpm` packages and the repository metadata with GPG, and publish the public key and its fingerprint
+- [ ] 11.14 macOS: `codesign` the binaries with the hardened runtime, sign the installer with `productsign` (Developer ID Installer), notarize with `notarytool`, staple the ticket, and verify with `spctl` and `pkgutil --check-signature`
+
+Pipeline:
+- [ ] 11.15 Release workflow in GitHub Actions: triggered by a version tag, runs the build matrix, packages and signs, then attaches everything and a signed `SHA256SUMS` to a draft GitHub release. Secrets live in a protected environment that needs approval
+- [ ] 11.16 Dry-run mode: pull requests build unsigned packages and upload them as artifacts, so packaging cannot rot between releases
+- [ ] 11.17 Supply chain: a software bill of materials per release, build provenance attestations, third-party actions pinned to commit SHAs, and `cargo deny` as a release gate
+- [ ] 11.18 Package repositories: decide where `apt` and `yum` repositories are hosted, generate and sign their metadata, and document `apt install` and `dnf install` for users
+
+Testing:
+- [ ] 11.19 Container install tests on supported Debian, Ubuntu, Fedora and Rocky or Alma releases: install, start the services, upgrade from the previous release, remove, purge, and confirm that data survives everything except an explicit purge
+- [ ] 11.20 macOS install test on a CI runner: install the `pkg`, run `gw --version`, load and unload the launchd service, run the uninstall script, and confirm Gatekeeper accepts the signed and notarized installer
+- [ ] 11.21 Upgrade and downgrade tests tied to the storage format version (Phase 2): a package upgrade never migrates data destructively, and a downgrade refuses clearly when the data is newer than the binary
+
+Docs and the first release:
+- [ ] 11.22 Install documentation (`README.md` and `docs/install.md`), a release runbook (cut a release, roll back, pull a bad release, rotate keys), and an updated `SECURITY.md` supported-versions section that says how fixes ship
+- [ ] 11.23 Cut the first pre-release (`v0.1.0`) from real binaries and verify it end to end on clean machines of each type
+- [ ] 11.24 Decide whether to also offer a Homebrew tap, a container image published from the release, or plain tarballs. These are out of scope until decided
+
 ## Out of scope (for now)
 Code review, code search, CI and a web UI. The Scion page treats these as separate systems that a migration has to replace, so graftwood only exposes APIs they can build on.
 
@@ -212,4 +255,5 @@ Carried over from the Scion page, which leaves these unspecified. Each is resolv
 - Client filesystem monitoring and local cache bounds (5.1, 5.7)
 - Ref API and ref types beyond main and release branches (3.5)
 - Lifecycle of unlanded changesets (3.7, 8.4)
+- Release and packaging: release policy, package layout, build tooling, signing and notarization, and repository hosting (11.1 to 11.4, 11.18, 11.24)
 - Git import and export: mapping model, unrepresentable content, SHA mapping, round-trip identity and sync scope (10.1 to 10.4, 10.16, 10.24)
