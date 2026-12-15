@@ -1,6 +1,6 @@
 # 0020: The wire protocol
 
-Status: Proposed. Roadmap: 3.18. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.18. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 The protocol that ADR 0002 called for is specified in `docs/wire.md` and implemented in `graftwood-proto`.

@@ -1,6 +1,6 @@
 # 0018: Landing without a merge queue
 
-Status: Proposed. Roadmap: 3.6. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.6. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 Work reaches a ref (normally `main`) through one server operation, **land**, with no merge queue and no global lock.

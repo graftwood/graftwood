@@ -1,6 +1,6 @@
 # 0022: The server process
 
-Status: Proposed. Roadmap: 3.20. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.20. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 - **One binary, three commands:** `serve` (default), `health` and `check-config`. Arguments are parsed by hand, since there are two options and three words.

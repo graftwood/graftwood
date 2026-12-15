@@ -1,6 +1,6 @@
 # 0016: Idempotent changeset creation and the client's timestamp
 
-Status: Proposed. Roadmap: 3.3. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.3. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 Retrying any request that creates a changeset is always safe, because a changeset's identity is its whole content.

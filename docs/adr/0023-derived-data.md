@@ -1,6 +1,6 @@
 # 0023: Derived-data framework
 
-Status: Proposed. Roadmap: 4.1 and 4.2. Chosen by Claude while building Phase 4, awaiting confirmation.
+Status: Accepted. Roadmap: 4.1 and 4.2. Proposed while building Phase 4 and accepted after review.
 
 ## Decision
 - **A derived type is a Rust type** (`DerivedType`) with a kind name, a version, an encoding, and a `compute` that takes the changeset and its parents' values. Values are stored through the existing `DerivedStore` (ADR 0012), keyed by repository, kind, version and changeset.

@@ -1,6 +1,6 @@
 # 0024: Skip lists and fast graph queries
 
-Status: Proposed. Roadmap: 4.3 and 4.4. Chosen by Claude while building Phase 4, awaiting confirmation.
+Status: Accepted. Roadmap: 4.3 and 4.4. Proposed while building Phase 4 and accepted after review.
 
 ## Decision
 - **Generation numbers stay where they are**, in the ancestry index (ADR 0012): they are written when a changeset is appended, are needed by every query, and cost nothing to keep.

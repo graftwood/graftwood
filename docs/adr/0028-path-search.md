@@ -1,6 +1,6 @@
 # 0028: Path-based file search
 
-Status: Proposed. Roadmap: 4.8. Chosen by Claude while building Phase 4, awaiting confirmation.
+Status: Accepted. Roadmap: 4.8. Proposed while building Phase 4 and accepted after review.
 
 ## Decision
 - **Glob patterns over whole paths, matched a component at a time.** `*` and `?` match within one component, a component of exactly `**` matches any number of components (including none), and a pattern with no `/` matches names at any depth, as if it began with `**/`. Matching can ignore case. Character classes and braces are not supported.

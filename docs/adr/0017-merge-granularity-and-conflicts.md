@@ -1,6 +1,6 @@
 # 0017: Merge granularity and how conflicts are represented
 
-Status: Proposed. Roadmap: 3.13. Chosen by Claude while building Phase 3, awaiting confirmation.
+Status: Accepted. Roadmap: 3.13. Proposed while building Phase 3 and accepted after review.
 
 ## Decision
 - **The file is the unit of merging.** Two trees that grew from a common base are combined name by name. If only one side differs from the base, that side wins. If both are the same, that is the result. If both are directories, they merge recursively. Anything else is a conflict. The server does not look inside files, so two edits to different lines of one file still conflict.
