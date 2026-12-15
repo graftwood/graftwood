@@ -15,6 +15,35 @@ Git is decentralized, but most large teams use it as a centralized system whose 
 - **Sparse by design.** The working copy is optional. Sparse and virtualized checkouts are the main path.
 - **Three tiers with identical RPCs:** a per-node daemon, a regional cache and the authoritative server.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph node["Each node"]
+        client["gw client, CI jobs, agents"]
+        daemon["daemon<br/>shared per-node object store"]
+        client -- "ObjectService RPC" --> daemon
+    end
+
+    subgraph region["Each region"]
+        cache["cache<br/>tree and blob cache"]
+    end
+
+    subgraph core["Authoritative tier"]
+        server["server<br/>changesets, merge, rebase,<br/>derived data"]
+        meta[("Metadata store<br/>changeset log, refs,<br/>derived data<br/>SQLite, then Postgres")]
+        blobs[("Blob store<br/>local FS, then S3-compatible")]
+        server --> meta
+        server --> blobs
+    end
+
+    daemon -- "same RPCs, on a miss" --> cache
+    cache -- "same RPCs, on a miss" --> server
+    client -. "writes: upload blobs,<br/>create changeset, land" .-> server
+```
+
+Reads go down the tiers and are answered by the nearest one that has the object. Every object is immutable and content-addressed, so a cache never needs to coordinate with the server. Tiering is strict: a daemon talks only to its regional cache, and a cache only to the server, which keeps a cache outage from overwhelming the server. The dotted line shows the write path, where the client sends file contents and the server creates the changeset and moves refs.
+
 ## Layout
 
 | Crate | Kind | Purpose |
