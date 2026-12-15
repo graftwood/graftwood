@@ -11,3 +11,8 @@ name = "graftwood-server"
 path = "src/main.rs"
 
 [dependencies]
+graftwood-core.workspace = true
+graftwood-store.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

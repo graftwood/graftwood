@@ -10,3 +10,4 @@ publish = false
 
 [workspace.dependencies]
 graftwood-core = { path = "crates/core" }
+graftwood-store = { path = "crates/store" }

@@ -1,0 +1,31 @@
+//! Limits a deployment places on requests.
+
+use graftwood_core::MAX_BLOB_SIZE;
+
+/// Caps that keep one request from using unbounded memory or time. The
+/// defaults are generous. A deployment may lower them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Largest blob accepted, in bytes. Never more than [`MAX_BLOB_SIZE`]
+    /// (ADR 0010).
+    pub max_blob_bytes: u64,
+    /// Most blob IDs in one "which of these are missing" query.
+    pub max_ids_per_query: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_blob_bytes: MAX_BLOB_SIZE,
+            max_ids_per_query: 100_000,
+        }
+    }
+}
+
+impl Limits {
+    /// These limits with every value brought inside what the format allows.
+    pub(crate) fn clamped(mut self) -> Self {
+        self.max_blob_bytes = self.max_blob_bytes.min(MAX_BLOB_SIZE);
+        self
+    }
+}

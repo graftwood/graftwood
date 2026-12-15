@@ -1,0 +1,64 @@
+//! The authoritative tier: creates changesets, answers object queries, moves
+//! refs and merges (ADR 0012 describes the storage it builds on).
+//!
+//! A [`Server`] is a plain value over two stores, one for blob content and
+//! one for everything else, so it runs in a test against memory, or against
+//! SQLite and the filesystem or S3. It does no networking: transports call
+//! into it.
+
+pub mod blobs;
+pub mod error;
+pub mod limits;
+
+use std::sync::Arc;
+
+use graftwood_store::{BlobStore, MemoryStore, MetaStore};
+
+pub use error::ServerError;
+pub use limits::Limits;
+
+/// The server logic over a blob store `B` and a metadata store `M`.
+pub struct Server<B, M> {
+    blobs: B,
+    meta: M,
+    limits: Limits,
+}
+
+impl<B: BlobStore, M: MetaStore> Server<B, M> {
+    pub fn new(blobs: B, meta: M) -> Self {
+        Self {
+            blobs,
+            meta,
+            limits: Limits::default(),
+        }
+    }
+
+    /// Replace the request limits. Values the format forbids are lowered to
+    /// what it allows.
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits.clamped();
+        self
+    }
+
+    pub fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
+    pub fn blobs(&self) -> &B {
+        &self.blobs
+    }
+
+    pub fn meta(&self) -> &M {
+        &self.meta
+    }
+}
+
+/// A server over a single in-memory store, for tests and examples.
+pub type InMemoryServer = Server<Arc<MemoryStore>, Arc<MemoryStore>>;
+
+impl InMemoryServer {
+    pub fn in_memory() -> Self {
+        let store = Arc::new(MemoryStore::new());
+        Server::new(Arc::clone(&store), store)
+    }
+}
