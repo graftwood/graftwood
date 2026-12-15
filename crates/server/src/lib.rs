@@ -30,6 +30,7 @@ pub mod process;
 pub mod rebase;
 pub mod refs;
 pub mod revert;
+pub mod search;
 pub mod service;
 pub mod signal;
 pub mod skiplist;
