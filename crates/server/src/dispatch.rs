@@ -23,7 +23,7 @@ use crate::{Server, ServerError};
 pub fn wire_error(err: &ServerError) -> WireError {
     let message = err.to_string();
     match err {
-        ServerError::Store(_) | ServerError::MissingTree(_) => {
+        ServerError::Store(_) | ServerError::MissingTree(_) | ServerError::Inconsistent(_) => {
             WireError::new(ErrorCode::Internal, "internal error")
         }
         ServerError::IdMismatch { expected, .. } => {
