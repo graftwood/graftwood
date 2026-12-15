@@ -213,7 +213,10 @@ mod tests {
         );
 
         let store = SqliteStore::open(&path).unwrap();
-        assert_eq!(store.schema_version().unwrap(), 2);
+        assert_eq!(
+            store.schema_version().unwrap(),
+            super::super::SCHEMA_VERSION
+        );
 
         let first = repo("first");
         let expected = [(&root, 1), (&a, 2), (&b, 3), (&side, 1), (&merge, 4)];

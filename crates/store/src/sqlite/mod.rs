@@ -17,6 +17,7 @@
 
 mod ancestry;
 mod changesets;
+mod refs;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -33,7 +34,7 @@ type Migration = fn(&Transaction<'_>) -> rusqlite::Result<()>;
 
 /// Schema upgrades in order. Entry `i` takes a database from version `i` to
 /// `i + 1`. Never edit or reorder an entry that has shipped: add a new one.
-const MIGRATIONS: &[Migration] = &[migrate_to_v1, migrate_to_v2];
+const MIGRATIONS: &[Migration] = &[migrate_to_v1, migrate_to_v2, migrate_to_v3];
 
 /// The newest schema version this code understands.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -65,6 +66,26 @@ fn migrate_to_v2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
          ) WITHOUT ROWID;",
     )?;
     ancestry::backfill(tx)
+}
+
+/// Add refs and their update log.
+fn migrate_to_v3(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE refs (
+             repo   TEXT NOT NULL,
+             name   TEXT NOT NULL,
+             target BLOB NOT NULL,
+             PRIMARY KEY (repo, name)
+         ) WITHOUT ROWID;
+         CREATE TABLE ref_updates (
+             repo TEXT    NOT NULL,
+             seq  INTEGER NOT NULL,
+             name TEXT    NOT NULL,
+             old  BLOB,
+             new  BLOB,
+             PRIMARY KEY (repo, seq)
+         ) WITHOUT ROWID;",
+    )
 }
 
 impl From<rusqlite::Error> for StoreError {
