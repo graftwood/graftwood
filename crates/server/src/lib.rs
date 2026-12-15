@@ -21,6 +21,7 @@ pub mod merge_op;
 pub mod rebase;
 pub mod refs;
 pub mod revert;
+pub mod service;
 pub mod signal;
 pub mod tree_ops;
 

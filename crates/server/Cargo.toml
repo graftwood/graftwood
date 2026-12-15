@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 graftwood-core.workspace = true
+graftwood-proto.workspace = true
 graftwood-store.workspace = true
 
 [dev-dependencies]
