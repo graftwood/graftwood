@@ -13,6 +13,7 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use graftwood_core::integrity::open_blob_frame;
@@ -119,6 +120,46 @@ impl Client {
         stream.set_read_timeout(options.timeout)?;
         stream.set_write_timeout(options.timeout)?;
         Self::handshake(Box::new(stream), options)
+    }
+
+    /// Connect over TCP and secure the connection with TLS. The server's
+    /// certificate must chain to one of `roots_pem` (PEM certificates) and be
+    /// valid for `server_name`.
+    pub fn connect_tls(
+        addr: impl ToSocketAddrs,
+        server_name: &str,
+        roots_pem: &[u8],
+        options: &Options,
+    ) -> Result<Self> {
+        use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in CertificateDer::pem_slice_iter(roots_pem) {
+            let cert =
+                cert.map_err(|e| ClientError::Protocol(format!("bad root certificate: {e}")))?;
+            roots
+                .add(cert)
+                .map_err(|e| ClientError::Protocol(format!("bad root certificate: {e}")))?;
+        }
+        if roots.is_empty() {
+            return Err(ClientError::Protocol("no root certificates given".into()));
+        }
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| ClientError::Protocol(e.to_string()))?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let name = ServerName::try_from(server_name.to_owned())
+            .map_err(|e| ClientError::Protocol(format!("bad server name: {e}")))?;
+        let conn = rustls::ClientConnection::new(Arc::new(config), name)
+            .map_err(|e| ClientError::Protocol(e.to_string()))?;
+
+        let tcp = TcpStream::connect(addr)?;
+        tcp.set_nodelay(true)?;
+        tcp.set_read_timeout(options.timeout)?;
+        tcp.set_write_timeout(options.timeout)?;
+        Self::handshake(Box::new(rustls::StreamOwned::new(conn, tcp)), options)
     }
 
     /// Connect to a unix socket.

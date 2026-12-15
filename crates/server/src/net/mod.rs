@@ -13,6 +13,7 @@
 mod auth;
 mod conn;
 mod frames;
+pub mod tls;
 
 use std::future::Future;
 use std::io;
@@ -29,6 +30,7 @@ use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::{Semaphore, watch};
 
 pub use auth::{AllowAll, AuthError, Authenticator, StaticToken};
+pub use tls::TlsAcceptor;
 
 use crate::Server;
 
@@ -74,7 +76,11 @@ impl Default for NetConfig {
 
 /// Where to listen.
 pub enum Listener {
-    Tcp(TcpListener),
+    Tcp {
+        listener: TcpListener,
+        /// When set, every connection must complete a TLS handshake first.
+        tls: Option<TlsAcceptor>,
+    },
     Unix {
         listener: UnixListener,
         path: PathBuf,
@@ -84,7 +90,22 @@ pub enum Listener {
 impl Listener {
     /// Listen on a TCP address. Use port 0 to let the system choose.
     pub async fn tcp(addr: impl tokio::net::ToSocketAddrs) -> io::Result<Self> {
-        Ok(Self::Tcp(TcpListener::bind(addr).await?))
+        Ok(Self::Tcp {
+            listener: TcpListener::bind(addr).await?,
+            tls: None,
+        })
+    }
+
+    /// Require TLS on a TCP listener. Unix sockets are local and owner-only,
+    /// so they stay plain.
+    pub fn with_tls(self, acceptor: TlsAcceptor) -> Self {
+        match self {
+            Self::Tcp { listener, .. } => Self::Tcp {
+                listener,
+                tls: Some(acceptor),
+            },
+            other => other,
+        }
     }
 
     /// Listen on a unix socket. A leftover socket file from a previous run is
@@ -112,22 +133,22 @@ impl Listener {
     /// The TCP address being listened on, if this is a TCP listener.
     pub fn local_addr(&self) -> Option<SocketAddr> {
         match self {
-            Self::Tcp(listener) => listener.local_addr().ok(),
+            Self::Tcp { listener, .. } => listener.local_addr().ok(),
             Self::Unix { .. } => None,
         }
     }
 
-    async fn accept(&self) -> io::Result<(Box<dyn Stream>, String)> {
+    async fn accept(&self) -> io::Result<(Box<dyn Stream>, String, Option<TlsAcceptor>)> {
         match self {
-            Self::Tcp(listener) => {
+            Self::Tcp { listener, tls } => {
                 let (stream, peer) = listener.accept().await?;
                 // Requests and replies are small and latency matters.
                 let _ = stream.set_nodelay(true);
-                Ok((Box::new(stream), peer.to_string()))
+                Ok((Box::new(stream), peer.to_string(), tls.clone()))
             }
             Self::Unix { listener, .. } => {
                 let (stream, _) = listener.accept().await?;
-                Ok((Box::new(stream), "unix socket".to_owned()))
+                Ok((Box::new(stream), "unix socket".to_owned(), None))
             }
         }
     }
@@ -182,7 +203,7 @@ where
         .iter()
         .filter_map(|l| match l {
             Listener::Unix { path, .. } => Some(path.clone()),
-            Listener::Tcp(_) => None,
+            Listener::Tcp { .. } => None,
         })
         .collect();
 
@@ -230,7 +251,7 @@ where
             result = listener.accept() => result,
             _ = stop.changed() => return,
         };
-        let (stream, peer) = match accepted {
+        let (stream, peer, tls) = match accepted {
             Ok(accepted) => accepted,
             Err(err) => {
                 // Running out of file descriptors, or a peer that vanished
@@ -245,14 +266,14 @@ where
                 ctx.accepted.fetch_add(1, Ordering::Relaxed);
                 let ctx = Arc::clone(&ctx);
                 tokio::spawn(async move {
-                    conn::run(stream, peer, ctx).await;
+                    conn::run(stream, peer, tls, ctx).await;
                     drop(slot);
                 });
             }
             Err(_) => {
                 ctx.rejected.fetch_add(1, Ordering::Relaxed);
                 let ctx = Arc::clone(&ctx);
-                tokio::spawn(conn::reject_busy(stream, peer, ctx));
+                tokio::spawn(conn::reject_busy(stream, peer, tls.is_some(), ctx));
             }
         }
     }
