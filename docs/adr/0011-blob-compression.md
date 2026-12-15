@@ -1,6 +1,6 @@
 # 0011: Blob compression and framing
 
-Status: Proposed. Roadmap: 1.5. Chosen by Claude while building Phase 1, awaiting confirmation.
+Status: Accepted. Roadmap: 1.5. Proposed while building Phase 1 and accepted when that stack was merged.
 
 ## Decision
 - **A blob's ID hashes its raw content**, never its compressed form. Compression is a storage and transfer detail and can change without changing any ID.

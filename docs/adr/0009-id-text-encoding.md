@@ -1,6 +1,6 @@
 # 0009: ID text encoding
 
-Status: Proposed. Roadmap: 1.1. Chosen by Claude while building Phase 1, awaiting confirmation.
+Status: Accepted. Roadmap: 1.1. Proposed while building Phase 1 and accepted when that stack was merged.
 
 ## Decision
 The text form of every object ID (blob, tree, changeset) is 64 lowercase hexadecimal characters, the 32 hash bytes in order. Parsing accepts only that form: uppercase, other lengths and non-hex characters are rejected, so each ID has exactly one text spelling.
