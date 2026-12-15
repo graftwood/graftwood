@@ -11,6 +11,10 @@
 //! | [`AncestryIndex`] | parents and generation numbers, for fast graph queries |
 //! | [`RefStore`] | refs, with compare-and-swap and an update log |
 //! | [`DerivedStore`] | derived data, keyed by kind, version and changeset |
+//! | [`TreeStore`] | tree objects, keyed by tree ID |
+//!
+//! [`MetaStore`] is everything except blob content, which SQLite and the
+//! in-memory store provide together.
 //!
 //! Every operation is scoped to a [`RepoId`](graftwood_core::RepoId), so one
 //! store serves many repositories (ADR 0004). All traits are synchronous and
@@ -28,7 +32,9 @@ pub mod log;
 pub mod memory;
 pub mod refs;
 pub mod s3;
+pub mod shared;
 pub mod sqlite;
+pub mod trees;
 
 pub use blob::BlobStore;
 pub use derived::{DerivedStore, MAX_DERIVED_KIND_LEN, validate_derived_kind};
@@ -38,4 +44,6 @@ pub use log::{AncestryIndex, Appended, ChangesetLog, LogEntry};
 pub use memory::MemoryStore;
 pub use refs::{CasOutcome, RefStore, RefUpdate};
 pub use s3::{S3BlobStore, S3Config};
+pub use shared::MetaStore;
 pub use sqlite::SqliteStore;
+pub use trees::TreeStore;

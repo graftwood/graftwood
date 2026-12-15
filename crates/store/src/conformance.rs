@@ -21,12 +21,13 @@ use std::thread;
 
 use graftwood_core::frame;
 use graftwood_core::{
-    Blob, BlobId, Change, Changeset, ChangesetId, FileMode, RefName, RepoId, RepoPath,
+    Blob, BlobId, Change, Changeset, ChangesetId, FileMode, Name, RefName, RepoId, RepoPath, Tree,
+    TreeEntry,
 };
 
 use crate::{
     AncestryIndex, BlobStore, CasOutcome, ChangesetLog, DerivedStore, LogEntry, RefStore,
-    StoreError,
+    StoreError, TreeStore,
 };
 
 const THREADS: usize = 8;
@@ -976,5 +977,86 @@ fn concurrent_derived_writes<S: DerivedStore + 'static>(store: Arc<S>) {
         let got = store.get(&r, "blame", 1, &cid(i + 1)).unwrap().unwrap();
         let text = String::from_utf8(got).unwrap();
         assert!(text.ends_with(&format!(" i{i}")), "{text}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tree stores
+
+/// A tree with `n` file entries, distinct for each `tag`.
+fn tree_with(n: usize, tag: &str) -> Tree {
+    Tree::from_iter((0..n).map(|i| {
+        (
+            Name::new(&format!("file-{i:04}")).unwrap(),
+            TreeEntry::File {
+                blob: BlobId::of(format!("{tag} {i}").as_bytes()),
+                mode: FileMode::Regular,
+            },
+        )
+    }))
+}
+
+/// Run every tree store check against fresh stores from `make`.
+pub fn tree_store<S: TreeStore + 'static>(make: impl Fn() -> S) {
+    trees_round_trip(&make());
+    trees_are_isolated_by_repo(&make());
+    concurrent_tree_writes(Arc::new(make()));
+}
+
+fn trees_round_trip<S: TreeStore>(store: &S) {
+    let r = repo("trees");
+    let dir_entry = TreeEntry::Dir(tree_with(2, "sub").id());
+    let mut mixed = tree_with(3, "mixed");
+    mixed.insert(Name::new("dir").unwrap(), dir_entry);
+    for tree in [
+        Tree::new(),
+        tree_with(1, "one"),
+        mixed,
+        tree_with(2000, "big"),
+    ] {
+        let id = store.put_tree(&r, &tree).unwrap();
+        assert_eq!(id, tree.id());
+        assert!(store.contains_tree(&r, &id).unwrap());
+        assert_eq!(store.get_tree(&r, &id).unwrap(), Some(tree.clone()));
+        // Writing again is a no-op.
+        assert_eq!(store.put_tree(&r, &tree).unwrap(), id);
+    }
+    let missing = tree_with(1, "never stored").id();
+    assert!(!store.contains_tree(&r, &missing).unwrap());
+    assert_eq!(store.get_tree(&r, &missing).unwrap(), None);
+}
+
+fn trees_are_isolated_by_repo<S: TreeStore>(store: &S) {
+    let (a, b) = (repo("repo-a"), repo("repo-b"));
+    let tree = tree_with(3, "iso");
+    let id = store.put_tree(&a, &tree).unwrap();
+    assert!(store.contains_tree(&a, &id).unwrap());
+    assert!(!store.contains_tree(&b, &id).unwrap());
+    assert_eq!(store.get_tree(&b, &id).unwrap(), None);
+}
+
+fn concurrent_tree_writes<S: TreeStore + 'static>(store: Arc<S>) {
+    let r = repo("trees");
+    let handles: Vec<_> = (0..THREADS)
+        .map(|t| {
+            let store = Arc::clone(&store);
+            let r = r.clone();
+            thread::spawn(move || {
+                // Everyone writes the same tree, plus one of their own.
+                let shared = store.put_tree(&r, &tree_with(50, "shared")).unwrap();
+                let own = store
+                    .put_tree(&r, &tree_with(5, &format!("own {t}")))
+                    .unwrap();
+                (shared, own)
+            })
+        })
+        .collect();
+    let ids: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    for (t, (shared, own)) in ids.iter().enumerate() {
+        assert_eq!(*shared, tree_with(50, "shared").id());
+        assert_eq!(
+            store.get_tree(&r, own).unwrap(),
+            Some(tree_with(5, &format!("own {t}")))
+        );
     }
 }

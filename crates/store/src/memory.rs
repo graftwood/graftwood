@@ -11,12 +11,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
-use graftwood_core::integrity::verify_changeset;
-use graftwood_core::{BlobId, Changeset, ChangesetId, RefName, RepoId};
+use graftwood_core::integrity::{verify_changeset, verify_tree};
+use graftwood_core::{BlobId, Changeset, ChangesetId, RefName, RepoId, Tree, TreeId};
 
 use crate::{
     AncestryIndex, Appended, BlobStore, CasOutcome, ChangesetLog, DerivedStore, LogEntry, RefStore,
-    RefUpdate, StoreError, validate_derived_kind,
+    RefUpdate, StoreError, TreeStore, validate_derived_kind,
 };
 
 #[derive(Default)]
@@ -36,6 +36,7 @@ struct RepoData {
     refs: BTreeMap<RefName, ChangesetId>,
     ref_log: Vec<RefUpdate>,
     derived: HashMap<(String, u32, ChangesetId), Vec<u8>>,
+    trees: HashMap<TreeId, Vec<u8>>,
 }
 
 /// A store that keeps everything in memory.
@@ -287,6 +288,32 @@ impl DerivedStore for MemoryStore {
     }
 }
 
+impl TreeStore for MemoryStore {
+    fn put_tree(&self, repo: &RepoId, tree: &Tree) -> Result<TreeId, StoreError> {
+        let id = tree.id();
+        self.with_repo(repo, |data| {
+            data.trees.entry(id).or_insert_with(|| tree.encode());
+        });
+        Ok(id)
+    }
+
+    fn get_tree(&self, repo: &RepoId, id: &TreeId) -> Result<Option<Tree>, StoreError> {
+        let encoded = self
+            .read_repo(repo, |data| data.trees.get(id).cloned())
+            .flatten();
+        match encoded {
+            Some(bytes) => Ok(Some(verify_tree(id, &bytes)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn contains_tree(&self, repo: &RepoId, id: &TreeId) -> Result<bool, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| data.trees.contains_key(id))
+            .unwrap_or(false))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -315,6 +342,11 @@ mod tests {
     #[test]
     fn derived_store_conforms() {
         conformance::derived_store(MemoryStore::new);
+    }
+
+    #[test]
+    fn tree_store_conforms() {
+        conformance::tree_store(MemoryStore::new);
     }
 
     #[test]

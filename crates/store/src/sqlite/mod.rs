@@ -19,6 +19,7 @@ mod ancestry;
 mod changesets;
 mod derived;
 mod refs;
+mod trees;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -35,7 +36,13 @@ type Migration = fn(&Transaction<'_>) -> rusqlite::Result<()>;
 
 /// Schema upgrades in order. Entry `i` takes a database from version `i` to
 /// `i + 1`. Never edit or reorder an entry that has shipped: add a new one.
-const MIGRATIONS: &[Migration] = &[migrate_to_v1, migrate_to_v2, migrate_to_v3, migrate_to_v4];
+const MIGRATIONS: &[Migration] = &[
+    migrate_to_v1,
+    migrate_to_v2,
+    migrate_to_v3,
+    migrate_to_v4,
+    migrate_to_v5,
+];
 
 /// The newest schema version this code understands.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
@@ -101,6 +108,18 @@ fn migrate_to_v4(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              value   BLOB    NOT NULL,
              PRIMARY KEY (repo, kind, version, id)
          );",
+    )
+}
+
+/// Add tree objects.
+fn migrate_to_v5(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE trees (
+             repo    TEXT NOT NULL,
+             id      BLOB NOT NULL,
+             encoded BLOB NOT NULL,
+             PRIMARY KEY (repo, id)
+         ) WITHOUT ROWID;",
     )
 }
 
