@@ -108,7 +108,7 @@ Goal: a usable client that never needs a full local copy.
 Exit criteria: check out, edit, commit and update against a local server, including a sparse checkout.
 Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real server. Tasks 5.13 to 5.17 depend on the commands of 5.10 and the config of 5.11.
 
-- [ ] 5.1 Client library with a bounded local object cache and eviction policy
+- [x] 5.1 Client library with a bounded local object cache and eviction policy
 - [ ] 5.2 Tree-then-blob negotiation (the client requests only objects it lacks, recursively)
 - [ ] 5.3 Resumable fetch and request coalescing
 - [ ] 5.4 Full checkout and working-copy state tracking
