@@ -1,6 +1,6 @@
 # 0030: The client's local object cache
 
-Status: Proposed. Roadmap: 5.1. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.1. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **Objects as files, bounded, least recently used out.** Trees and blobs are kept as files under a directory (`blobs/ab/<hex>`, `trees/ab/<hex>`), up to a configured total size. Over the bound, the least recently used are removed. An object larger than a quarter of the bound is valid but not kept, so one huge file cannot flush everything else.

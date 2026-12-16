@@ -1,6 +1,6 @@
 # 0032: Client configuration
 
-Status: Proposed. Roadmap: 5.11. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.11. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **Layers, highest first:** command-line flags, environment variables (`GW_SERVER`, `GW_REPO`, `GW_AUTHOR`, `GW_CA`, `GW_CACHE_DIR`, `GW_CACHE_MAX_MB`, `GW_TOKEN`), the working copy's `.gw/config.toml`, the user's `~/.config/graftwood/config.toml` (or `$GW_CONFIG`, or under `$XDG_CONFIG_HOME`), then defaults. Each field is resolved separately, so a workspace file can set the repository and leave the server to the user file.

@@ -1,6 +1,6 @@
 # 0033: Ignore rules
 
-Status: Proposed. Roadmap: 5.6. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.6. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **`.gwignore` files in the gitignore style**, in the commonly used subset: comments, `!` negation, trailing `/` for directories, anchoring by a slash in the middle, `*`, `?` and `**`. Character classes are not supported. The syntax is familiar to people and to agents, which matters more than being new.

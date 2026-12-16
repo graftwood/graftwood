@@ -1,6 +1,6 @@
 # 0039: The agent skill for `gw`
 
-Status: Proposed. Roadmap: 5.14 to 5.17. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.14 to 5.17. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **Source of truth lives in the repository** under `skills/gw/`: a `SKILL.md` with a short frontmatter (name and a description that says when to use it) and focused files in `references/`. The format is the common Agent Skills layout (a directory with a `SKILL.md`, loaded by the agent when its description matches the task), which is what Claude Code reads from `~/.claude/skills/` and `.claude/skills/`. Agents that do not support skills get the same content as one document from `gw skill print`, which they can place in `AGENTS.md` or similar.

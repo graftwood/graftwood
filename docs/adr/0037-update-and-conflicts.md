@@ -1,6 +1,6 @@
 # 0037: Updating a working copy and conflicts in it
 
-Status: Proposed. Roadmap: 5.9. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.9. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **The server computes the difference, the client applies it.** An update asks the server for the diff between the base and the target and applies each entry to the working copy with the user's changes in mind. The client never needs the full history.
