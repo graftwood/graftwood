@@ -569,3 +569,73 @@ fn a_server_that_speaks_only_version_one_gets_no_version_two_requests() {
         );
     }
 }
+
+#[test]
+fn fetching_from_a_real_server_asks_only_for_what_is_missing() {
+    use graftwood_client::cache::DiskCache;
+    use graftwood_client::fetch::{All, Remote};
+
+    let server = TestServer::start(Arc::new(AllowAll));
+    let mut c = server.tcp(&Options::default()).unwrap();
+    let r = repo();
+
+    // Version 1: two files in different directories. Version 2 edits one.
+    let mut ids = Vec::new();
+    for (path, text) in [("src/a.txt", "alpha"), ("docs/b.txt", "bravo")] {
+        ids.push((path, c.upload_blob(&r, text.as_bytes()).unwrap()));
+    }
+    let v1 = c
+        .create_changeset(
+            &r,
+            NewChangeset {
+                parents: vec![],
+                changes: ids
+                    .iter()
+                    .map(|(p, b)| Change::Upsert {
+                        path: RepoPath::new(p).unwrap(),
+                        blob: *b,
+                        mode: FileMode::Regular,
+                    })
+                    .collect(),
+                author: "t".into(),
+                message: "v1".into(),
+                timestamp_secs: 1,
+            },
+        )
+        .unwrap();
+    let edited = c.upload_blob(&r, b"alpha, edited").unwrap();
+    let v2 = c
+        .create_changeset(&r, new_cs(vec![v1.id], "src/a.txt", edited, "v2"))
+        .unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache = DiskCache::open(dir.path(), 1 << 20).unwrap();
+    let before = c.requests_sent();
+    let files = Remote::new(&mut c, &cache, r.clone())
+        .fetch_changeset(&v1.id, &All)
+        .unwrap();
+    assert_eq!(files.len(), 2);
+    // The root, three trees, two blobs.
+    assert_eq!(c.requests_sent() - before, 1 + 3 + 2);
+
+    // Again: the only request is the one that turns a changeset into a tree.
+    let before = c.requests_sent();
+    Remote::new(&mut c, &cache, r.clone())
+        .fetch_changeset(&v1.id, &All)
+        .unwrap();
+    assert_eq!(c.requests_sent() - before, 1);
+
+    // The edit changed src and the root: two trees and one blob.
+    let before = c.requests_sent();
+    let files = Remote::new(&mut c, &cache, r.clone())
+        .fetch_changeset(&v2.id, &All)
+        .unwrap();
+    assert_eq!(c.requests_sent() - before, 1 + 2 + 1);
+    let a = files
+        .iter()
+        .find(|(p, _)| p.as_str() == "src/a.txt")
+        .unwrap()
+        .1
+        .blob;
+    assert_eq!(cache.get_blob(&a).unwrap().content(), b"alpha, edited");
+}

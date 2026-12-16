@@ -9,6 +9,7 @@
 //! hand back the wrong content.
 
 pub mod cache;
+pub mod fetch;
 
 use std::fmt;
 use std::io::{Read, Write};
@@ -39,6 +40,8 @@ pub enum ClientError {
     Protocol(String),
     /// The server refused the request or the connection, with a reason.
     Server(WireError),
+    /// The server does not have an object it was asked for.
+    NotFound(String),
 }
 
 impl ClientError {
@@ -57,6 +60,7 @@ impl fmt::Display for ClientError {
             Self::Io(err) => write!(f, "connection error: {err}"),
             Self::Protocol(msg) => write!(f, "protocol error: {msg}"),
             Self::Server(err) => write!(f, "server error: {err}"),
+            Self::NotFound(what) => write!(f, "{what}"),
         }
     }
 }
@@ -442,6 +446,19 @@ impl Client {
     /// Fetch a blob's content. It is checked against `id` before it is
     /// returned.
     pub fn get_blob(&mut self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .get_blob_frame(repo, id)?
+            .map(|(_, blob)| blob.into_content()))
+    }
+
+    /// Fetch a blob as the storage frame the server sent, with the blob
+    /// opened from it. The frame is checked against `id`, and is what a cache
+    /// stores.
+    pub fn get_blob_frame(
+        &mut self,
+        repo: &RepoId,
+        id: &BlobId,
+    ) -> Result<Option<(Vec<u8>, Blob)>> {
         match self.call(Request::GetBlob {
             repo: repo.clone(),
             id: *id,
@@ -451,9 +468,15 @@ impl Client {
                 let blob = open_blob_frame(id, &frame).map_err(|err| {
                     ClientError::Protocol(format!("the server sent a damaged blob: {err}"))
                 })?;
-                Ok(Some(blob.content().to_vec()))
+                Ok(Some((frame, blob)))
             }
             other => unexpected("a blob", other),
         }
+    }
+
+    /// How many requests this connection has sent. Useful to see how much a
+    /// piece of work asked of the server.
+    pub fn requests_sent(&self) -> u64 {
+        self.next_id - 1
     }
 }
