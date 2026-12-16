@@ -259,39 +259,7 @@ impl DerivedType for PathIndex {
     }
 }
 
-/// Where to resume a path-history listing: the next changeset to look at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PathHistoryCursor(pub ChangesetId);
-
-impl PathHistoryCursor {
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.0.as_bytes().to_vec()
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ServerError> {
-        let raw: [u8; 32] = bytes.try_into().map_err(|_| ServerError::BadCursor)?;
-        Ok(Self(ChangesetId::from_bytes(raw)))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PathHistoryEntry {
-    pub id: ChangesetId,
-    pub changeset: Changeset,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PathHistoryPage {
-    /// Changesets that touched the path, newest first.
-    pub entries: Vec<PathHistoryEntry>,
-    /// Where to continue, or `None` when history is exhausted. A page can be
-    /// empty with a cursor: the call reached its scan limit without finding
-    /// anything yet.
-    pub next: Option<PathHistoryCursor>,
-    /// How many changesets this call examined one by one (stretches skipped
-    /// by the index are not counted).
-    pub scanned: usize,
-}
+pub use graftwood_proto::{PathHistoryCursor, PathHistoryEntry, PathHistoryPage};
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// A page of the history of `path`, from `start` or from `cursor` when
@@ -357,7 +325,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         Ok(PathHistoryPage {
             entries,
             next: current.map(PathHistoryCursor),
-            scanned,
+            scanned: scanned as u64,
         })
     }
 
@@ -597,7 +565,7 @@ mod tests {
             .path_history_walk(&repo(), &tip, &rare, None, 10)
             .unwrap();
         assert_eq!(plain.entries.len(), 3);
-        assert_eq!(plain.scanned, n);
+        assert_eq!(plain.scanned, n as u64);
 
         server.derived::<PathIndex>(&repo(), &tip).unwrap();
         let fast = server.path_history(&repo(), &tip, &rare, None, 10).unwrap();
@@ -605,7 +573,11 @@ mod tests {
             fast.entries.iter().map(|e| e.id).collect::<Vec<_>>(),
             plain.entries.iter().map(|e| e.id).collect::<Vec<_>>()
         );
-        assert!(fast.scanned < n / 5, "scanned {} of {n}", fast.scanned);
+        assert!(
+            fast.scanned < (n / 5) as u64,
+            "scanned {} of {n}",
+            fast.scanned
+        );
     }
 
     #[test]

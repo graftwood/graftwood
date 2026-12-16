@@ -57,6 +57,7 @@ pub fn wire_error(err: &ServerError) -> WireError {
             WireError::new(ErrorCode::CannotRebase, message).with_id(*id.as_bytes())
         }
         ServerError::BadCursor => WireError::new(ErrorCode::BadCursor, message),
+        ServerError::InvalidPattern(_) => WireError::new(ErrorCode::BadRequest, message),
         ServerError::TooMany { .. } | ServerError::TooLong { .. } => {
             WireError::new(ErrorCode::LimitExceeded, message)
         }
@@ -188,6 +189,45 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
                 after_seq,
                 limit,
             } => Response::Unlanded(self.list_unlanded(&repo, after_seq, count(limit))?),
+            Request::PathHistory {
+                repo,
+                start,
+                path,
+                cursor,
+                limit,
+            } => Response::PathHistory(self.path_history(
+                &repo,
+                &start,
+                &path,
+                cursor,
+                count(limit),
+            )?),
+            Request::Blame {
+                repo,
+                changeset,
+                path,
+            } => Response::Blame(self.blame(&repo, &changeset, &path)?),
+            Request::CopiesIn { repo, changeset } => {
+                Response::Copies(self.copies_in(&repo, &changeset)?)
+            }
+            Request::SearchPaths {
+                repo,
+                changeset,
+                pattern,
+                case_insensitive,
+                cursor,
+                limit,
+            } => {
+                let compiled = crate::search::PathPattern::new(&pattern, case_insensitive)
+                    .map_err(|e| ServerError::InvalidPattern(e.to_string()))?;
+                Response::Search(self.search_paths(
+                    &repo,
+                    &changeset,
+                    &compiled,
+                    cursor.as_ref(),
+                    count(limit),
+                )?)
+            }
         })
     }
 }
@@ -565,6 +605,136 @@ mod tests {
     }
 
     #[test]
+    fn the_version_two_queries_answer_through_the_wire_path() {
+        use graftwood_proto::{CopyKind, FileBlame, PathHistoryCursor};
+        let server = InMemoryServer::in_memory();
+        let r = repo();
+        let text = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+        let a = make(
+            &server,
+            &[],
+            &[("src/a.txt", text), ("keep", "k\n")],
+            &[],
+            "a",
+        );
+        let b = make(
+            &server,
+            &[a],
+            &[("src/a.txt", &format!("{text}eight\n"))],
+            &[],
+            "b",
+        );
+        let c = make(
+            &server,
+            &[b],
+            &[("src/moved.txt", &format!("{text}eight\n"))],
+            &["src/a.txt"],
+            "c",
+        );
+
+        // Path history, paged through a cursor.
+        let Response::PathHistory(first) = ok(
+            &server,
+            Request::PathHistory {
+                repo: r.clone(),
+                start: b,
+                path: path("src/a.txt"),
+                cursor: None,
+                limit: 1,
+            },
+        ) else {
+            panic!()
+        };
+        assert_eq!(first.entries.iter().map(|e| e.id).collect::<Vec<_>>(), [b]);
+        let Response::PathHistory(rest) = ok(
+            &server,
+            Request::PathHistory {
+                repo: r.clone(),
+                start: b,
+                path: path("src/a.txt"),
+                cursor: first.next,
+                limit: 10,
+            },
+        ) else {
+            panic!()
+        };
+        assert_eq!(rest.entries.iter().map(|e| e.id).collect::<Vec<_>>(), [a]);
+        assert_eq!(rest.next, None::<PathHistoryCursor>);
+
+        // Blame.
+        let Response::Blame(Some(FileBlame::Lines(runs))) = ok(
+            &server,
+            Request::Blame {
+                repo: r.clone(),
+                changeset: b,
+                path: path("src/a.txt"),
+            },
+        ) else {
+            panic!()
+        };
+        assert_eq!(
+            runs.iter().map(|x| (x.origin, x.len)).collect::<Vec<_>>(),
+            [(a, 7), (b, 1)]
+        );
+        assert_eq!(
+            ok(
+                &server,
+                Request::Blame {
+                    repo: r.clone(),
+                    changeset: b,
+                    path: path("nope")
+                }
+            ),
+            Response::Blame(None)
+        );
+
+        // Copies.
+        let Response::Copies(records) = ok(
+            &server,
+            Request::CopiesIn {
+                repo: r.clone(),
+                changeset: c,
+            },
+        ) else {
+            panic!()
+        };
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            (records[0].kind, records[0].source.as_str()),
+            (CopyKind::Rename, "src/a.txt")
+        );
+
+        // Search, paged, and with a bad pattern.
+        let Response::Search(found) = ok(
+            &server,
+            Request::SearchPaths {
+                repo: r.clone(),
+                changeset: b,
+                pattern: "*.txt".into(),
+                case_insensitive: false,
+                cursor: None,
+                limit: 10,
+            },
+        ) else {
+            panic!()
+        };
+        assert_eq!(found.files.len(), 1);
+        let err = call(
+            &server,
+            Request::SearchPaths {
+                repo: r,
+                changeset: b,
+                pattern: "a//b".into(),
+                case_insensitive: false,
+                cursor: None,
+                limit: 10,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::BadRequest);
+    }
+
+    #[test]
     fn ref_operations_and_the_update_log() {
         let server = InMemoryServer::in_memory();
         let r = repo();
@@ -802,6 +972,10 @@ mod tests {
                 ErrorCode::CannotRebase,
             ),
             (ServerError::BadCursor, ErrorCode::BadCursor),
+            (
+                ServerError::InvalidPattern("x".into()),
+                ErrorCode::BadRequest,
+            ),
             (
                 ServerError::TooMany {
                     what: "x",

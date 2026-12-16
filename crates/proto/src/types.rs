@@ -355,3 +355,104 @@ pub struct UnlandedPage {
     /// Whether the end of the log was reached.
     pub complete: bool,
 }
+
+// ---------------------------------------------------------------------------
+// Queries added in protocol version 2 (ADR 0029)
+
+/// Where to resume a path-history listing: the next changeset to look at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathHistoryCursor(pub ChangesetId);
+
+impl PathHistoryCursor {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0.as_bytes().to_vec()
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, BadCursor> {
+        let raw: [u8; 32] = bytes.try_into().map_err(|_| BadCursor)?;
+        Ok(Self(ChangesetId::from_bytes(raw)))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathHistoryEntry {
+    pub id: ChangesetId,
+    pub changeset: Changeset,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathHistoryPage {
+    /// Changesets that touched the path, newest first.
+    pub entries: Vec<PathHistoryEntry>,
+    /// Where to continue, or `None` when history is exhausted. A page can be
+    /// empty with a cursor: the call reached its scan limit without finding
+    /// anything yet.
+    pub next: Option<PathHistoryCursor>,
+    /// How many changesets the call examined one by one (stretches skipped by
+    /// the index are not counted).
+    pub scanned: u64,
+}
+
+/// A run of consecutive lines with one origin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The changeset that introduced these lines.
+    pub origin: ChangesetId,
+    /// The line (counting from 0) in the origin's version of the file where
+    /// the run starts.
+    pub origin_line: u32,
+    pub len: u32,
+}
+
+/// Blame of one version of one file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileBlame {
+    /// The runs, in file order. Their lengths add up to the number of lines.
+    Lines(Vec<Run>),
+    /// More bytes or lines than blame will track.
+    TooLarge,
+    /// Not text.
+    Binary,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyKind {
+    /// The source was deleted by the same changeset.
+    Rename,
+    /// The source still exists.
+    Copy,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyRecord {
+    pub destination: RepoPath,
+    pub source: RepoPath,
+    pub kind: CopyKind,
+    /// 100 for identical content, otherwise the share of lines in common.
+    pub similarity: u8,
+}
+
+/// Where to resume a path search: the first entry to look at, as a path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchCursor(pub RepoPath);
+
+impl SearchCursor {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0.as_str().as_bytes().to_vec()
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, BadCursor> {
+        let text = std::str::from_utf8(bytes).map_err(|_| BadCursor)?;
+        RepoPath::new(text).map(Self).map_err(|_| BadCursor)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchPage {
+    pub files: Vec<(RepoPath, FileEntry)>,
+    /// Where to continue, or `None` when the tree is exhausted. A page can be
+    /// empty with a cursor: the call reached its scan limit first.
+    pub next: Option<SearchCursor>,
+    /// Tree entries visited, files and directories.
+    pub scanned: u64,
+}

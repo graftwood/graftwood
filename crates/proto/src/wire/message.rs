@@ -1,6 +1,8 @@
 //! The messages of the protocol.
 
-use graftwood_core::{BlobId, Changeset, ChangesetId, RefName, RefUpdate, RepoId, Tree, TreeId};
+use graftwood_core::{
+    BlobId, Changeset, ChangesetId, RefName, RefUpdate, RepoId, RepoPath, Tree, TreeId,
+};
 
 use super::error::WireError;
 use crate::types::*;
@@ -140,6 +142,43 @@ pub enum Request {
         after_seq: u64,
         limit: u64,
     },
+
+    // -- Added in protocol version 2 (ADR 0029) --
+    /// Changesets on the first-parent line from `start` that touched `path`.
+    PathHistory {
+        repo: RepoId,
+        start: ChangesetId,
+        path: RepoPath,
+        cursor: Option<PathHistoryCursor>,
+        limit: u64,
+    },
+    /// Line-by-line blame of the file at `path` as of `changeset`.
+    Blame {
+        repo: RepoId,
+        changeset: ChangesetId,
+        path: RepoPath,
+    },
+    /// Where the files `changeset` added were copied or renamed from.
+    CopiesIn {
+        repo: RepoId,
+        changeset: ChangesetId,
+    },
+    /// Files at `changeset` whose paths match a glob.
+    SearchPaths {
+        repo: RepoId,
+        changeset: ChangesetId,
+        pattern: String,
+        case_insensitive: bool,
+        cursor: Option<SearchCursor>,
+        limit: u64,
+    },
+}
+
+impl Request {
+    /// The first protocol version that has this operation.
+    pub fn min_version(&self) -> u16 {
+        if self.opcode() >= 25 { 2 } else { 1 }
+    }
 }
 
 /// The successful answer to a request. Each request has exactly one kind of
@@ -170,6 +209,10 @@ pub enum Response {
     Bases(Vec<ChangesetId>),
     Bool(bool),
     Unlanded(UnlandedPage),
+    PathHistory(PathHistoryPage),
+    Blame(Option<FileBlame>),
+    Copies(Vec<CopyRecord>),
+    Search(SearchPage),
 }
 
 /// What a reply carries: the answer, or the reason there is none.

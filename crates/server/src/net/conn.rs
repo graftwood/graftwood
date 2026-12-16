@@ -69,27 +69,28 @@ pub(super) async fn run<B, M>(
             }
         }
     };
-    match handshake(&mut stream, &peer, &ctx).await {
-        Ok(true) => {}
-        Ok(false) => return,
+    let version = match handshake(&mut stream, &peer, &ctx).await {
+        Ok(Some(version)) => version,
+        Ok(None) => return,
         Err(err) => {
             tracing::debug!(%peer, "handshake failed: {err}");
             return;
         }
-    }
+    };
     tracing::debug!(%peer, "connected");
-    if let Err(err) = requests(&mut stream, &peer, &ctx).await {
+    if let Err(err) = requests(&mut stream, &peer, version, &ctx).await {
         tracing::debug!(%peer, "connection ended: {err}");
     }
 }
 
-/// Exchange hellos. `Ok(true)` means the client is in, `Ok(false)` that it was
+/// Exchange hellos. `Ok(Some(version))` means the client is in, speaking that
+/// protocol version, and `Ok(None)` that it was
 /// refused and told why.
 async fn handshake<B, M>(
     stream: &mut Box<dyn Stream>,
     peer: &str,
     ctx: &Context<B, M>,
-) -> Result<bool, FrameError>
+) -> Result<Option<u16>, FrameError>
 where
     B: BlobStore + 'static,
     M: MetaStore + 'static,
@@ -97,7 +98,7 @@ where
     let budget = ctx.config.handshake_timeout;
     let frame = match read_frame(stream, MAX_HELLO, budget, budget).await? {
         Some(frame) => frame,
-        None => return Ok(false),
+        None => return Ok(None),
     };
 
     let refuse =
@@ -128,7 +129,10 @@ where
             },
         },
     };
-    let accepted = matches!(reply, ServerHello::Accepted { .. });
+    let accepted = match &reply {
+        ServerHello::Accepted { version, .. } => Some(*version),
+        ServerHello::Rejected(_) => None,
+    };
     write_frame(stream, &reply.encode()).await?;
     Ok(accepted)
 }
@@ -139,6 +143,7 @@ where
 async fn requests<B, M>(
     stream: &mut Box<dyn Stream>,
     peer: &str,
+    version: u16,
     ctx: &Arc<Context<B, M>>,
 ) -> Result<(), FrameError>
 where
@@ -174,7 +179,20 @@ where
         let (request_id, reply) = match Request::decode(&payload) {
             Ok((id, request)) => {
                 tracing::trace!(%peer, id, op = request.opcode(), "request");
-                (id, run_blocking(ctx, request).await)
+                if request.min_version() > version {
+                    // An operation the agreed version does not have.
+                    let error = WireError::new(
+                        ErrorCode::BadRequest,
+                        format!(
+                            "operation {} needs protocol version {}, but this connection uses {version}",
+                            request.opcode(),
+                            request.min_version()
+                        ),
+                    );
+                    (id, Err(error))
+                } else {
+                    (id, run_blocking(ctx, request).await)
+                }
             }
             Err(err) => {
                 // A well-framed message we cannot read. Frames delimit
