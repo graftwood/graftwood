@@ -10,6 +10,7 @@
 
 pub mod cache;
 pub mod fetch;
+pub mod parallel;
 
 use std::fmt;
 use std::io::{Read, Write};
@@ -42,9 +43,23 @@ pub enum ClientError {
     Server(WireError),
     /// The server does not have an object it was asked for.
     NotFound(String),
+    /// The server closed the connection.
+    Closed,
 }
 
 impl ClientError {
+    /// Whether trying again, on a new connection, could work: the connection
+    /// failed or was closed, or the server said it is unavailable. Anything
+    /// else (a missing object, bad data, a refused request) will fail the same
+    /// way again.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::Io(_) | Self::Closed => true,
+            Self::Server(err) => err.code == ErrorCode::Unavailable,
+            Self::Protocol(_) | Self::NotFound(_) => false,
+        }
+    }
+
     /// The server's error code, if the server answered with one.
     pub fn code(&self) -> Option<ErrorCode> {
         match self {
@@ -61,6 +76,7 @@ impl fmt::Display for ClientError {
             Self::Protocol(msg) => write!(f, "protocol error: {msg}"),
             Self::Server(err) => write!(f, "server error: {err}"),
             Self::NotFound(what) => write!(f, "{what}"),
+            Self::Closed => write!(f, "the server closed the connection"),
         }
     }
 }
@@ -187,8 +203,7 @@ impl Client {
             credentials: options.credentials.clone(),
         };
         write_frame(&mut stream, &hello.encode())?;
-        let frame = read_frame(&mut stream, 64 * 1024)?
-            .ok_or_else(|| ClientError::Protocol("the server closed the connection".into()))?;
+        let frame = read_frame(&mut stream, 64 * 1024)?.ok_or(ClientError::Closed)?;
         match ServerHello::decode(&frame)
             .map_err(|err| ClientError::Protocol(format!("bad server hello: {err}")))?
         {
@@ -220,8 +235,7 @@ impl Client {
             )));
         }
         write_frame(&mut self.stream, &payload)?;
-        let frame = read_frame(&mut self.stream, usize::MAX)?
-            .ok_or_else(|| ClientError::Protocol("the server closed the connection".into()))?;
+        let frame = read_frame(&mut self.stream, usize::MAX)?.ok_or(ClientError::Closed)?;
         let (got, reply) = decode_reply(&frame)
             .map_err(|err| ClientError::Protocol(format!("bad reply: {err}")))?;
         // Request id 0 is how a server reports it could not even read ours.
