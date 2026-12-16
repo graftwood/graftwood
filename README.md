@@ -2,7 +2,7 @@
 
 graftwood is an experimental, centralized version control system written in Rust. It is an independent implementation of the design Anthropic describes for its internal system, Scion, in [Redesigning source control](https://www.anthropic.com/research/redesigning-source-control). It is not affiliated with Anthropic. Scion's source is not public, so graftwood is built from that write-up alone.
 
-**Status: early.** The data model, storage layer and server (including a runnable `graftwood-server` and a client library) work and are tested. The `gw`, cache and daemon binaries are not built yet, and the server has no real access control yet (a shared token only). See [`ROADMAP.md`](ROADMAP.md) for what is done and what is next.
+**Status: early.** The data model, storage layer and server (including a runnable `graftwood-server` and a client library) work and are tested. `gw` can check out (fully or sparsely), edit, commit, land, update with conflict handling, and answer history and blame questions, and ships an agent skill. The cache and daemon tiers are not built yet, and the server has no real access control yet (a shared token only). See [`ROADMAP.md`](ROADMAP.md) for what is done and what is next.
 
 ## The idea
 

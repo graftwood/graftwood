@@ -579,3 +579,135 @@ fn the_default_server_keeps_the_cheap_derived_types_up_to_date_as_changesets_arr
     assert_eq!(verify("path-index"), Some(0), "eager by default");
     assert_eq!(verify("blame"), Some(1), "not derived until asked for");
 }
+
+/// `gw`, built beside the server if it has not been. (Cargo builds only a
+/// package's own binaries for its tests.)
+fn gw_binary() -> PathBuf {
+    let dir = Path::new(BIN).parent().unwrap().to_owned();
+    let path = dir.join("gw");
+    if !path.exists() {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        assert!(
+            Command::new(cargo)
+                .args(["build", "-p", "graftwood-cli"])
+                .status()
+                .unwrap()
+                .success(),
+            "could not build gw"
+        );
+    }
+    path
+}
+
+#[test]
+fn the_gw_client_works_against_the_real_server_process() {
+    // The Phase 5 exit test: check out (fully and sparsely), edit, commit,
+    // land and update, with the real `gw` and the real `graftwood-server`.
+    let gw = gw_binary();
+    let mut site = Site::new();
+    let server = site.start(&[]);
+    let addr = format!("127.0.0.1:{}", site.tcp);
+
+    // Seed the repository through the client library.
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let main = RefName::new("main").unwrap();
+    let mut files = Vec::new();
+    for (path, text) in [
+        ("README.md", "readme\n"),
+        ("src/lib.rs", "one\ntwo\nthree\n"),
+        ("docs/guide.md", "guide\n"),
+    ] {
+        let blob = c.upload_blob(&repo(), text.as_bytes()).unwrap();
+        files.push(Change::Upsert {
+            path: RepoPath::new(path).unwrap(),
+            blob,
+            mode: FileMode::Regular,
+        });
+    }
+    let first = c
+        .create_changeset(
+            &repo(),
+            NewChangeset {
+                parents: vec![],
+                changes: files,
+                author: "seed".into(),
+                message: "seed".into(),
+                timestamp_secs: 1,
+            },
+        )
+        .unwrap()
+        .id;
+    c.land(&repo(), &first, &main).unwrap();
+
+    let home = site.path("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let out = Command::new(&gw)
+            .env_clear()
+            .env("HOME", &home)
+            .env("GW_SERVER", &addr)
+            .env("GW_REPO", "project")
+            .env("GW_AUTHOR", "Ada <ada@example.com>")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let work = site.path("work");
+    std::fs::create_dir_all(&work).unwrap();
+
+    // Two working copies: a full one and a sparse one.
+    let (code, out, err) = run(&work, &["checkout", "main", "full"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let (code, out, err) = run(&work, &["checkout", "main", "sparse", "--sparse", "src"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(work.join("full/docs/guide.md").exists());
+    assert!(work.join("sparse/src/lib.rs").exists() && !work.join("sparse/docs").exists());
+
+    // Edit in the sparse one, commit, land.
+    std::fs::write(work.join("sparse/src/lib.rs"), "one\nTWO\nthree\n").unwrap();
+    let (code, out, err) = run(
+        &work.join("sparse"),
+        &["commit", "-m", "Shout two", "--land"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("landed on main"), "{out}");
+
+    // The full one, meanwhile, has its own edit to another file, then catches up.
+    std::fs::write(work.join("full/docs/guide.md"), "guide, edited\n").unwrap();
+    let (code, out, err) = run(&work.join("full"), &["update"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        std::fs::read_to_string(work.join("full/src/lib.rs")).unwrap(),
+        "one\nTWO\nthree\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(work.join("full/docs/guide.md")).unwrap(),
+        "guide, edited\n",
+        "local work survives an update"
+    );
+    let (code, out, err) = run(
+        &work.join("full"),
+        &["commit", "-m", "Edit the guide", "--land"],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+
+    // History, blame and the refs agree with what happened.
+    let (code, out, _) = run(&work.join("full"), &["log", "-n", "5"]);
+    assert_eq!(code, 0);
+    assert_eq!(out.lines().count(), 3, "{out}");
+    let (_, blame, _) = run(&work.join("full"), &["blame", "src/lib.rs"]);
+    assert!(
+        blame.lines().nth(1).unwrap().contains("Ada") && blame.contains("TWO"),
+        "{blame}"
+    );
+
+    // And the server shuts down cleanly with all of that done.
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+}
