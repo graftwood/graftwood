@@ -146,38 +146,7 @@ impl WorkingCopy {
         let mut refreshed: Vec<TrackedFile> = Vec::new();
 
         for t in &tracked {
-            let abs = self.root.join(&t.path);
-            match probe(&abs)? {
-                Probe::Missing | Probe::Directory | Probe::Other => {
-                    changes.push(WorkChange::Deleted {
-                        path: t.path.clone(),
-                    });
-                }
-                Probe::File(disk) => {
-                    let racy = t.recorded_ns - t.mtime_ns < RACY_NS;
-                    let same_stat = disk.size == t.size && disk.mtime_ns == t.mtime_ns && !racy;
-                    if same_stat && disk.mode == t.mode {
-                        continue;
-                    }
-                    let blob = hash(&abs, disk.mode)?;
-                    if blob == t.blob && disk.mode == t.mode {
-                        // Touched but not changed: remember its stat so the
-                        // next look is cheap.
-                        refreshed.push(TrackedFile {
-                            size: disk.size,
-                            mtime_ns: disk.mtime_ns,
-                            recorded_ns: now_ns(),
-                            ..t.clone()
-                        });
-                    } else {
-                        changes.push(WorkChange::Modified {
-                            path: t.path.clone(),
-                            blob,
-                            mode: disk.mode,
-                        });
-                    }
-                }
-            }
+            changes.extend(self.check_tracked(t, &mut refreshed)?);
         }
 
         let mut skipped = Vec::new();
@@ -204,7 +173,47 @@ impl WorkingCopy {
         })
     }
 
-    fn walk_untracked(
+    /// Compare one tracked file with what is on disk. A file that was touched
+    /// but not changed is added to `refreshed` with its new stat.
+    pub(crate) fn check_tracked(
+        &self,
+        t: &TrackedFile,
+        refreshed: &mut Vec<TrackedFile>,
+    ) -> Result<Option<WorkChange>> {
+        let abs = self.root.join(&t.path);
+        match probe(&abs)? {
+            Probe::Missing | Probe::Directory | Probe::Other => Ok(Some(WorkChange::Deleted {
+                path: t.path.clone(),
+            })),
+            Probe::File(disk) => {
+                let racy = t.recorded_ns - t.mtime_ns < RACY_NS;
+                let same_stat = disk.size == t.size && disk.mtime_ns == t.mtime_ns && !racy;
+                if same_stat && disk.mode == t.mode {
+                    return Ok(None);
+                }
+                let blob = hash(&abs, disk.mode)?;
+                if blob == t.blob && disk.mode == t.mode {
+                    // Touched but not changed: remember its stat so the next
+                    // look is cheap.
+                    refreshed.push(TrackedFile {
+                        size: disk.size,
+                        mtime_ns: disk.mtime_ns,
+                        recorded_ns: now_ns(),
+                        ..t.clone()
+                    });
+                    Ok(None)
+                } else {
+                    Ok(Some(WorkChange::Modified {
+                        path: t.path.clone(),
+                        blob,
+                        mode: disk.mode,
+                    }))
+                }
+            }
+        }
+    }
+
+    pub(crate) fn walk_untracked(
         &self,
         dir: &Path,
         rel: &str,

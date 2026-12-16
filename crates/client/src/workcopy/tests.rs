@@ -708,3 +708,210 @@ fn the_selector_follows_the_cone_rule() {
     let all = SparseSelector::default();
     assert!(all.wants_dir("anything") && all.wants_file("any/thing"));
 }
+
+// ---- the watcher ----
+
+mod watching {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Keep asking until the watched status equals a full scan, or give up.
+    /// Events take a moment to arrive, and how long depends on the system.
+    fn agrees(wc: &WorkingCopy, watched: &mut WatchedStatus) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let fast = watched.refresh(wc).unwrap();
+            let full = wc.status().unwrap();
+            if fast.changes == full.changes {
+                return true;
+            }
+            if Instant::now() > deadline {
+                eprintln!("watched: {:?}\nfull:    {:?}", names(&fast), names(&full));
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn setup() -> (Fixture, WorkingCopy, WatchedStatus) {
+        let mut fx = Fixture::new();
+        let v1 = sample(&mut fx.mock);
+        let wc = fx.checkout(&v1).unwrap();
+        let watched = WatchedStatus::for_working_copy(&wc);
+        assert!(watched.is_watching());
+        (fx, wc, watched)
+    }
+
+    #[test]
+    fn the_first_look_is_a_full_scan_and_a_quiet_tree_stays_clean() {
+        let (_fx, wc, mut watched) = setup();
+        assert!(watched.refresh(&wc).unwrap().is_clean());
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(watched.refresh(&wc).unwrap().is_clean());
+    }
+
+    #[test]
+    fn edits_creations_and_deletions_are_noticed() {
+        let (fx, wc, mut watched) = setup();
+        watched.refresh(&wc).unwrap();
+        fs::write(fx.root.join("src/lib.rs"), "edited\n").unwrap();
+        fs::write(fx.root.join("created.txt"), "new\n").unwrap();
+        fs::remove_file(fx.root.join("README.md")).unwrap();
+        assert!(agrees(&wc, &mut watched));
+        let seen = names(&watched.refresh(&wc).unwrap());
+        assert_eq!(seen, ["D README.md", "A created.txt", "M src/lib.rs"]);
+
+        // Undoing the edit makes it clean again.
+        fs::write(fx.root.join("src/lib.rs"), "lib\n").unwrap();
+        fs::write(fx.root.join("README.md"), "readme\n").unwrap();
+        fs::remove_file(fx.root.join("created.txt")).unwrap();
+        assert!(agrees(&wc, &mut watched));
+        assert!(watched.refresh(&wc).unwrap().is_clean());
+    }
+
+    #[test]
+    fn whole_directories_appearing_and_disappearing_are_noticed() {
+        let (fx, wc, mut watched) = setup();
+        watched.refresh(&wc).unwrap();
+        fs::create_dir_all(fx.root.join("fresh/a/b")).unwrap();
+        fs::write(fx.root.join("fresh/a/b/f.txt"), "f").unwrap();
+        fs::write(fx.root.join("fresh/g.txt"), "g").unwrap();
+        assert!(agrees(&wc, &mut watched));
+        assert_eq!(
+            names(&watched.refresh(&wc).unwrap()),
+            ["A fresh/a/b/f.txt", "A fresh/g.txt"]
+        );
+
+        // A tracked directory removed with everything in it.
+        fs::remove_dir_all(fx.root.join("src")).unwrap();
+        assert!(agrees(&wc, &mut watched));
+        let seen = names(&watched.refresh(&wc).unwrap());
+        assert!(
+            seen.contains(&"D src/lib.rs".to_owned())
+                && seen.contains(&"D src/util/mod.rs".to_owned()),
+            "{seen:?}"
+        );
+
+        // A directory renamed.
+        fs::rename(fx.root.join("fresh"), fx.root.join("moved")).unwrap();
+        assert!(agrees(&wc, &mut watched));
+        assert!(names(&watched.refresh(&wc).unwrap()).contains(&"A moved/g.txt".to_owned()));
+    }
+
+    #[test]
+    fn ignored_files_and_the_metadata_directory_cause_no_changes() {
+        let mut fx = Fixture::new();
+        let v1 = fx
+            .mock
+            .add(1, &[(".gwignore", "*.log\nbuild/\n"), ("a.txt", "a\n")]);
+        let wc = fx.checkout(&v1).unwrap();
+        let mut watched = WatchedStatus::for_working_copy(&wc);
+        watched.refresh(&wc).unwrap();
+        fs::write(fx.root.join("noise.log"), "x").unwrap();
+        fs::create_dir_all(fx.root.join("build/deep")).unwrap();
+        fs::write(fx.root.join("build/deep/o"), "x").unwrap();
+        fs::write(fx.root.join(".gw/scratch"), "x").unwrap();
+        fs::write(fx.root.join("real.txt"), "x").unwrap();
+        assert!(agrees(&wc, &mut watched));
+        assert_eq!(names(&watched.refresh(&wc).unwrap()), ["A real.txt"]);
+    }
+
+    #[test]
+    fn changing_an_ignore_file_is_taken_into_account() {
+        let (fx, wc, mut watched) = setup();
+        fs::write(fx.root.join("scratch.tmp"), "x").unwrap();
+        assert!(agrees(&wc, &mut watched));
+        assert_eq!(names(&watched.refresh(&wc).unwrap()), ["A scratch.tmp"]);
+        fs::write(fx.root.join(".gwignore"), "*.tmp\n").unwrap();
+        assert!(agrees(&wc, &mut watched));
+        assert_eq!(names(&watched.refresh(&wc).unwrap()), ["A .gwignore"]);
+    }
+
+    #[test]
+    fn without_a_watcher_every_look_is_a_full_scan() {
+        let mut fx = Fixture::new();
+        let v1 = sample(&mut fx.mock);
+        let wc = fx.checkout(&v1).unwrap();
+        let mut plain = WatchedStatus::new(None);
+        assert!(!plain.is_watching());
+        assert!(plain.refresh(&wc).unwrap().is_clean());
+        fs::write(fx.root.join("src/lib.rs"), "edited\n").unwrap();
+        assert_eq!(
+            names(&plain.refresh(&wc).unwrap()),
+            ["M src/lib.rs"],
+            "seen at once, no events needed"
+        );
+    }
+
+    #[test]
+    fn a_lost_event_is_made_up_for_by_a_rescan() {
+        let mut fx = Fixture::new();
+        let v1 = sample(&mut fx.mock);
+        let wc = fx.checkout(&v1).unwrap();
+        // A watcher that hears nothing about this working copy, as if the
+        // operating system had dropped every event.
+        let elsewhere = tempfile::tempdir().unwrap();
+        let mut watched = WatchedStatus::new(Some(Watcher::start(elsewhere.path()).unwrap()));
+        assert!(watched.refresh(&wc).unwrap().is_clean());
+        fs::write(fx.root.join("src/lib.rs"), "edited quietly\n").unwrap();
+        assert!(
+            watched.refresh(&wc).unwrap().is_clean(),
+            "the fast path trusts the events it has"
+        );
+        // Saying something is uncertain forces the truth.
+        watched.watcher().unwrap().mark_rescan();
+        assert_eq!(names(&watched.refresh(&wc).unwrap()), ["M src/lib.rs"]);
+        // And that settles it until the next doubt.
+        assert_eq!(names(&watched.refresh(&wc).unwrap()), ["M src/lib.rs"]);
+    }
+
+    #[test]
+    fn a_burst_of_random_changes_ends_in_agreement() {
+        let (fx, wc, mut watched) = setup();
+        watched.refresh(&wc).unwrap();
+        let mut state = 99u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as usize
+        };
+        let known = [
+            "README.md",
+            "src/lib.rs",
+            "src/util/mod.rs",
+            "bin/run.sh",
+            "link",
+        ];
+        for round in 0..60 {
+            match next() % 5 {
+                0 => {
+                    let _ = fs::write(fx.root.join(known[next() % 4]), format!("edit {round}\n"));
+                }
+                1 => {
+                    let _ = fs::remove_file(fx.root.join(known[next() % 5]));
+                }
+                2 => {
+                    let dir = format!("n{}/m{}", next() % 3, next() % 2);
+                    fs::create_dir_all(fx.root.join(&dir)).unwrap();
+                    fs::write(
+                        fx.root.join(format!("{dir}/f{}.txt", next() % 3)),
+                        format!("{round}"),
+                    )
+                    .unwrap();
+                }
+                3 => {
+                    let _ = fs::remove_dir_all(fx.root.join(format!("n{}", next() % 3)));
+                }
+                _ => {
+                    if next() % 4 == 0 {
+                        std::thread::sleep(Duration::from_millis(30));
+                        let _ = watched.refresh(&wc);
+                    }
+                }
+            }
+        }
+        assert!(agrees(&wc, &mut watched));
+    }
+}

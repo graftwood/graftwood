@@ -9,6 +9,8 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # Permissive, like MIT. xxhash-rust, which the file watcher (notify) uses.
+    "BSL-1.0",
     "CC0-1.0",
     # The Mozilla CA bundle that TLS (ureq, for the S3 backend) uses.
     "CDLA-Permissive-2.0",

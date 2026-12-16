@@ -17,11 +17,13 @@ mod checkout;
 mod scan;
 mod sparse;
 mod state;
+mod watch;
 
 pub use checkout::checkout;
 pub use scan::{Status, WorkChange};
 pub use sparse::{SparseChange, SparseSelector, normalize_sparse};
 pub use state::{TrackedFile, WorkingCopy};
+pub use watch::{Dirty, WatchedStatus, Watcher};
 
 use std::fmt;
 use std::io;
