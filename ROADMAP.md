@@ -117,7 +117,7 @@ Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real se
 - [x] 5.7 Filesystem change monitoring (watcher, with a fallback scan)
 - [x] 5.8 Commit from a working copy (upload blobs, server creates the changeset)
 - [x] 5.9 Update to a new base, including local-change handling and conflict UX
-- [ ] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
+- [x] 5.10 CLI commands: status, diff, log, blame, checkout, commit, update, rebase, revert
 - [x] 5.11 Config file and server addressing
 - [ ] 5.12 Virtualized checkout (files materialized on demand, FUSE or NFS), platform-specific and deferred until the rest works
 - [x] 5.18 Expose the Phase 4 queries to clients: wire operations (a new protocol version, ADR 0020) and `graftwood-client` methods for path history, blame, copies, path search, and for ancestry and merge-base queries if not yet exposed. The server-side queries exist and are tested (4.3 to 4.8). Needed by `gw log <path>` and `gw blame` (5.10)

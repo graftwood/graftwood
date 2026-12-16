@@ -1,3 +1,204 @@
-fn main() {
-    println!("gw: not yet implemented");
+//! `gw`: the graftwood client.
+
+mod commands;
+mod ctx;
+mod report;
+mod timefmt;
+mod udiff;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use graftwood_client::config::FileConfig;
+use graftwood_client::workcopy::Resolution;
+
+use ctx::Ctx;
+use report::{CliError, Report};
+
+/// A client for graftwood: check out, edit, commit and land without ever
+/// holding the whole repository.
+#[derive(Parser)]
+#[command(name = "gw", version, about, long_about = None)]
+struct Cli {
+    /// Print one JSON document on stdout instead of text, for programs.
+    #[arg(long, global = true)]
+    json: bool,
+    /// Run as if started in this directory.
+    #[arg(short = 'C', global = true, value_name = "DIR")]
+    chdir: Option<PathBuf>,
+    /// The server (host:port, tls://host:port or unix:/path).
+    #[arg(long, global = true, value_name = "ADDR")]
+    server: Option<String>,
+    /// The repository.
+    #[arg(long, global = true, value_name = "NAME")]
+    repo: Option<String>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create a working copy of a revision (a ref name, a full changeset ID).
+    Checkout {
+        rev: String,
+        dir: Option<PathBuf>,
+        /// Only these directories (and the files above them). Repeatable.
+        #[arg(long = "sparse", value_name = "DIR")]
+        sparse: Vec<String>,
+    },
+    /// Show what changed in the working copy.
+    Status,
+    /// Show the changes as a unified diff.
+    Diff { paths: Vec<String> },
+    /// Show history, of the repository or of one path.
+    Log {
+        path: Option<String>,
+        #[arg(long, default_value = "@")]
+        rev: String,
+        #[arg(short = 'n', long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Show who last changed each line of a file.
+    Blame {
+        path: String,
+        #[arg(long, default_value = "@")]
+        rev: String,
+    },
+    /// Create a changeset from the working copy's changes.
+    Commit {
+        #[arg(short, long)]
+        message: String,
+        /// Commit only these files or directories.
+        paths: Vec<String>,
+        /// Also land the new changeset on main.
+        #[arg(long)]
+        land: bool,
+        #[arg(long)]
+        allow_empty: bool,
+    },
+    /// Move the working copy to another revision (default: main), keeping local changes.
+    Update {
+        #[arg(default_value = "main")]
+        rev: String,
+    },
+    /// Settle a conflict left by an update.
+    Resolve {
+        path: String,
+        /// Keep the local version.
+        #[arg(long, conflicts_with_all = ["theirs", "done"])]
+        ours: bool,
+        /// Take the incoming version.
+        #[arg(long, conflicts_with_all = ["ours", "done"])]
+        theirs: bool,
+        /// The file has been edited to the wanted result (the default).
+        #[arg(long, conflicts_with_all = ["ours", "theirs"])]
+        done: bool,
+    },
+    /// Move main to include a changeset (default: the working copy's base).
+    Land {
+        #[arg(default_value = "@")]
+        rev: String,
+        #[arg(long, default_value = "main")]
+        target: String,
+    },
+    /// Rebase the working copy's base onto a revision (default: main) on the server.
+    Rebase {
+        #[arg(default_value = "main")]
+        onto: String,
+    },
+    /// Create a changeset that undoes another.
+    Revert {
+        rev: String,
+        #[arg(long, default_value = "main")]
+        onto: String,
+    },
+    /// List the refs.
+    Refs,
+    /// Choose which directories the working copy holds: list, set DIR..., add DIR...
+    Sparse {
+        #[arg(value_parser = ["list", "set", "add"])]
+        action: String,
+        dirs: Vec<String>,
+    },
+}
+
+fn run(cli: Cli) -> Result<Report, CliError> {
+    let dir = match cli.chdir {
+        Some(d) => d,
+        None => std::env::current_dir()?,
+    };
+    let ctx = Ctx {
+        dir,
+        flags: FileConfig {
+            server: cli.server,
+            repo: cli.repo,
+            ..FileConfig::default()
+        },
+        env: std::env::vars().collect::<HashMap<_, _>>(),
+    };
+    match cli.command {
+        Command::Checkout { rev, dir, sparse } => commands::checkout_cmd(&ctx, &rev, dir, sparse),
+        Command::Status => commands::status_cmd(&ctx),
+        Command::Diff { paths } => commands::diff_cmd(&ctx, paths),
+        Command::Log { path, rev, limit } => commands::log_cmd(&ctx, &rev, path, limit),
+        Command::Blame { path, rev } => commands::blame_cmd(&ctx, &path, &rev),
+        Command::Commit {
+            message,
+            paths,
+            land,
+            allow_empty,
+        } => commands::commit_cmd(&ctx, message, paths, land, allow_empty),
+        Command::Update { rev } => commands::update_cmd(&ctx, &rev),
+        Command::Resolve {
+            path,
+            ours,
+            theirs,
+            done: _,
+        } => {
+            let how = if ours {
+                Resolution::Ours
+            } else if theirs {
+                Resolution::Theirs
+            } else {
+                Resolution::Edited
+            };
+            commands::resolve_cmd(&ctx, &path, how)
+        }
+        Command::Land { rev, target } => commands::land_cmd(&ctx, &rev, &target),
+        Command::Rebase { onto } => commands::rebase_cmd(&ctx, &onto),
+        Command::Revert { rev, onto } => commands::revert_cmd(&ctx, &rev, &onto),
+        Command::Refs => commands::refs_cmd(&ctx),
+        Command::Sparse { action, dirs } => commands::sparse_cmd(&ctx, &action, dirs),
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let json = cli.json;
+    match run(cli) {
+        Ok(report) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report.data).expect("JSON values print")
+                );
+            } else {
+                print!("{}", report.human);
+            }
+            ExitCode::from(report.exit)
+        }
+        Err(err) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&err.to_json()).expect("JSON values print")
+                );
+            } else {
+                eprintln!("gw: {err}");
+            }
+            ExitCode::from(err.kind.code())
+        }
+    }
 }
