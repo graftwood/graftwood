@@ -20,6 +20,7 @@ use crate::handler::ReadHandler;
 use crate::role::Role;
 use crate::store::MemoryStore;
 use crate::upstream::{ClientUpstream, UpstreamConfig};
+use crate::warm::{Recording, WarmConfig, Warmer};
 
 fn usage_text(role: Role) -> String {
     let (name, above) = (role.name(), role.upstream().map_or("tier", Role::name));
@@ -160,7 +161,7 @@ fn build_handler(
     role: Role,
     config: &Config,
     secrets: &Secrets,
-) -> Result<Arc<dyn DynHandler>, String> {
+) -> Result<(Arc<dyn DynHandler>, Option<Warmer>), String> {
     let address = config.upstream.address.as_deref().expect("validated");
     let addr = ServerAddr::parse(address).map_err(|e| e.to_string())?;
     let ca_pem = match &config.upstream.ca {
@@ -190,9 +191,10 @@ fn build_handler(
                     .unwrap_or(usize::MAX),
                 Duration::from_secs(config.store.absent_ttl_secs),
             );
-            Ok(Arc::new(ReadHandler::new(CachingReader::new(
-                upstream, store,
-            ))))
+            Ok((
+                Arc::new(ReadHandler::new(CachingReader::new(upstream, store))),
+                None,
+            ))
         }
         Role::Daemon => {
             let dir = config.store.dir.as_deref().expect("validated");
@@ -204,11 +206,25 @@ fn build_handler(
                 Duration::from_secs(config.store.absent_ttl_secs),
             )
             .map_err(|e| format!("cannot open the object store in {}: {e}", dir.display()))?;
-            Ok(Arc::new(ReadHandler::new(CachingReader::with_limit(
-                upstream,
-                store,
-                config.upstream.max_in_flight,
-            ))))
+            let reader = Arc::new(Recording::new(
+                CachingReader::with_limit(upstream, store, config.upstream.max_in_flight),
+                config.warm.roots,
+            ));
+            let warmer = config.warm.enabled.then(|| {
+                Warmer::start(
+                    Arc::clone(&reader),
+                    WarmConfig {
+                        snapshot: config
+                            .warm
+                            .snapshot
+                            .clone()
+                            .unwrap_or_else(|| dir.join("snapshot")),
+                        refresh: Duration::from_secs(config.warm.refresh_secs),
+                        blob_budget: config.warm.blob_mb.saturating_mul(1 << 20),
+                    },
+                )
+            });
+            Ok((Arc::new(ReadHandler::new(reader)), warmer))
         }
         Role::Server => Err("a server is not a tier".into()),
     }
@@ -234,7 +250,7 @@ impl Handler for Dyn {
 }
 
 async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), String> {
-    let handler = build_handler(role, &config, &secrets)?;
+    let (handler, mut warmer) = build_handler(role, &config, &secrets)?;
 
     let mut listeners = Vec::new();
     if let Some(addr) = &config.listen.tcp {
@@ -289,6 +305,10 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
     .await;
     if let Some(task) = health_task {
         let _ = task.await;
+    }
+    if let Some(mut warmer) = warmer.take() {
+        // Writes the snapshot a last time.
+        let _ = tokio::task::spawn_blocking(move || warmer.stop()).await;
     }
     tracing::info!(
         accepted = summary.accepted,

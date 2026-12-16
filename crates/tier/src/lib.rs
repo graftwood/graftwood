@@ -12,6 +12,7 @@ pub mod process;
 pub mod role;
 pub mod store;
 pub mod upstream;
+pub mod warm;
 
 pub use cache::CachingReader;
 pub use handler::{ObjectReader, PassThrough, ReadHandler};
