@@ -12,3 +12,8 @@ Status: Proposed. Roadmap: 6.2 to 6.4. Chosen by Claude while building Phase 6, 
 
 ## Consequences
 - Memory use is bounded by `store.memory_mb`. Until task 6.4 the store only admits objects while there is room, and objects larger than a quarter of the bound are served but never kept.
+
+## Many clients wanting the same thing (task 6.3)
+- **Requests for one object are one request.** If many clients ask a cache for an object it does not have, one asks the server and the rest wait for that answer. This is true whether the object exists or not, and a failure is shared too, in the same terms (an outage is "try again" for everyone who waited).
+- **A surge is limited, not queued.** At most `upstream.max_in_flight` (default 256) different fetches from the server may be under way at once, and beyond that a request is refused as unavailable straight away. The upstream connections are a second bound (`upstream.max_connections`, default 16), so the server never sees more concurrent requests from one cache than that. Unbounded queueing would turn a surge into thousands of waiting threads and, when the server recovers, a flood.
+- **Seen from the server,** a cache restart with a thousand daemons asking for the same objects costs one request per distinct object.
