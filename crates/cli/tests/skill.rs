@@ -363,3 +363,185 @@ fn what_the_skill_says_about_exit_codes_matches_the_tool() {
     }
     let _ = Arc::new(AllowAll);
 }
+
+// ---- distribution (task 5.17) ----
+
+fn skill_files_on_disk() -> BTreeSet<String> {
+    markdown_files()
+        .iter()
+        .map(|p| {
+            p.strip_prefix(skill_dir())
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect()
+}
+
+fn read_all(dir: &Path) -> std::collections::BTreeMap<String, String> {
+    fn walk(base: &Path, dir: &Path, out: &mut std::collections::BTreeMap<String, String>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.file_type().unwrap().is_dir() {
+                walk(base, &e.path(), out);
+            } else {
+                out.insert(
+                    e.path()
+                        .strip_prefix(base)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    std::fs::read_to_string(e.path()).unwrap(),
+                );
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+#[test]
+fn the_skill_in_the_binary_is_the_skill_in_the_repository() {
+    let env = Env::new();
+    let printed = env.gw(&["--json", "skill", "print"]).json();
+    let embedded: std::collections::BTreeMap<String, String> = printed["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap().to_owned(),
+                f["content"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        embedded.keys().cloned().collect::<BTreeSet<_>>(),
+        skill_files_on_disk(),
+        "the binary embeds every file, and only those"
+    );
+    for (path, content) in &embedded {
+        assert_eq!(
+            &std::fs::read_to_string(skill_dir().join(path)).unwrap(),
+            content,
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn print_gives_one_document_without_frontmatter() {
+    let env = Env::new();
+    let out = env.gw(&["skill", "print"]);
+    assert_eq!(out.code, 0);
+    assert!(
+        !out.out.starts_with("---"),
+        "frontmatter is for skill loaders"
+    );
+    assert!(out.out.starts_with("# Working with graftwood using `gw`"));
+    for reference in [
+        "concepts",
+        "conflicts",
+        "json",
+        "recovery",
+        "sparse-and-ignore",
+        "workflow",
+    ] {
+        assert!(
+            out.out
+                .contains(&format!("<!-- references/{reference}.md -->")),
+            "{reference}"
+        );
+    }
+}
+
+#[test]
+fn install_puts_the_skill_where_asked_and_is_safe_to_repeat() {
+    let env = Env::new();
+    // The user's skills directory.
+    let user = env.gw(&["--json", "skill", "install"]);
+    assert_eq!(user.code, 0, "{}{}", user.out, user.err);
+    let target = env.home.path().join(".claude/skills/gw");
+    assert_eq!(user.json()["path"], target.to_str().unwrap());
+    assert_eq!(user.json()["result"], "installed");
+    let installed = read_all(&target);
+    assert!(installed.contains_key("SKILL.md") && installed.contains_key("references/recovery.md"));
+    assert_eq!(
+        installed[".gw-skill-version"].trim(),
+        env!("CARGO_PKG_VERSION")
+    );
+
+    // Again: nothing to do.
+    assert_eq!(
+        env.gw(&["--json", "skill", "install"]).json()["result"],
+        "up_to_date"
+    );
+
+    // A project, and an arbitrary skills directory.
+    let project = env.dir("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    assert_eq!(
+        env.gw_in(&project, &["skill", "install", "--project"], &[])
+            .code,
+        0
+    );
+    assert!(project.join(".claude/skills/gw/SKILL.md").exists());
+    let elsewhere = env.dir("elsewhere");
+    let dir = elsewhere.to_str().unwrap();
+    assert_eq!(env.gw(&["skill", "install", "--to", dir]).code, 0);
+    assert!(elsewhere.join("gw/references/json.md").exists());
+}
+
+#[test]
+fn install_replaces_its_own_old_copies_but_not_other_peoples_work() {
+    let env = Env::new();
+    let target = env.home.path().join(".claude/skills/gw");
+    env.gw(&["skill", "install"]);
+
+    // An edited copy of this version is not clobbered.
+    std::fs::write(target.join("SKILL.md"), "my own version\n").unwrap();
+    let refused = env.gw(&["--json", "skill", "install"]);
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.json()["error"]["next"]
+            .as_str()
+            .unwrap()
+            .contains("--force")
+    );
+    assert_eq!(
+        std::fs::read_to_string(target.join("SKILL.md")).unwrap(),
+        "my own version\n"
+    );
+    assert_eq!(env.gw(&["skill", "install", "--force"]).code, 0);
+    assert!(
+        std::fs::read_to_string(target.join("SKILL.md"))
+            .unwrap()
+            .starts_with("---\nname: gw")
+    );
+
+    // A copy written by another version of gw is upgraded without asking.
+    std::fs::write(target.join(".gw-skill-version"), "0.0.1\n").unwrap();
+    std::fs::write(target.join("SKILL.md"), "an old skill\n").unwrap();
+    let upgraded = env.gw(&["--json", "skill", "install"]);
+    assert_eq!(
+        (
+            upgraded.code,
+            upgraded.json()["result"].as_str().map(str::to_owned)
+        ),
+        (0, Some("replaced".to_owned()))
+    );
+    assert!(
+        std::fs::read_to_string(target.join("SKILL.md"))
+            .unwrap()
+            .starts_with("---\nname: gw")
+    );
+
+    // A directory that is not ours at all is left alone.
+    let foreign = env.dir("foreign");
+    std::fs::create_dir_all(foreign.join("gw")).unwrap();
+    std::fs::write(foreign.join("gw/notes.txt"), "someone else's\n").unwrap();
+    let out = env.gw(&["skill", "install", "--to", foreign.to_str().unwrap()]);
+    assert_eq!(out.code, 1);
+    assert!(out.err.contains("not written by gw"), "{}", out.err);
+    assert!(foreign.join("gw/notes.txt").exists());
+}

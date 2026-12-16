@@ -72,3 +72,16 @@ Failures look like this, with the same exit code the process returns:
 | 8 | `unsupported`: the server is too old for this | Upgrade the server. |
 
 Clap's own usage errors (an unknown flag, a missing argument) are printed as text with exit code 2 even with `--json`.
+
+## The agent skill
+
+`skills/gw/` holds a skill that teaches an agent to use `gw` well (the mental model, the safe workflow, recovery for each exit code). It is compiled into `gw`:
+
+```
+gw skill install            # into ~/.claude/skills/gw
+gw skill install --project  # into .claude/skills/gw of the working copy
+gw skill install --to DIR   # into any skills directory
+gw skill print              # one document, for agents that read a single instruction file
+```
+
+An install records the version that wrote it. A copy from another version of `gw` is replaced. A copy that was edited, or that gw did not write, is left alone unless `--force` is given.
