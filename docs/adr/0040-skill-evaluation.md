@@ -1,6 +1,6 @@
 # 0040: Evaluating the agent skill
 
-Status: Proposed. Roadmap: 5.16. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.16. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **Scenarios judged by outcome.** Each scenario is a repository state, a task in plain words, and a check on the server's final state. What an agent says it did does not count.

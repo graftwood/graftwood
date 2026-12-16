@@ -1,6 +1,6 @@
 # 0029: Protocol version 2
 
-Status: Proposed. Roadmap: 5.18. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.18. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **Version 2 adds four operations** (25 to 28) for the Phase 4 queries: path history, blame, copy detection and path search. Nothing in version 1 changes. The data types they carry (`PathHistoryPage`, `FileBlame`, `CopyRecord`, `SearchPage` and their cursors) moved from the server into `proto`, as the earlier API types did (task 3.21).

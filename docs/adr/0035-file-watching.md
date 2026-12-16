@@ -1,6 +1,6 @@
 # 0035: File system watching
 
-Status: Proposed. Roadmap: 5.7. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.7. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **Watching only makes status faster, never different.** A watcher remembers which paths events named. A watched status keeps its last answer and re-examines only those paths. Whenever there is doubt (the operating system reports a possible overflow, an error arrives, an event cannot be placed under the root, a `.gwignore` changes, the watcher could not start, or this is the first look) the answer comes from a full scan, which is always correct.

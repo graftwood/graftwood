@@ -1,6 +1,6 @@
 # 0034: The working copy
 
-Status: Proposed. Roadmap: 5.4 and 5.5. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.4 and 5.5. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **A `.gw` directory holds the state:** `config.toml` (server and repository) and `state.db`, a small SQLite database. SQLite gives transactions, so the state and the files cannot disagree after a crash in a way that is not noticed, and it handles hundreds of thousands of rows.

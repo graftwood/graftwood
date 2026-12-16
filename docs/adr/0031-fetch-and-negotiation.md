@@ -1,6 +1,6 @@
 # 0031: Fetching without negotiation
 
-Status: Proposed. Roadmap: 5.2 and 5.3. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.2 and 5.3. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **The client does not tell the server what it has.** From a changeset it asks for the root tree, then for the trees it lacks, then for the blobs it lacks. Every object is immutable and named by its content, so "lacks" is decided locally by looking in the cache, and the server needs no state about the client.

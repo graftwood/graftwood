@@ -1,6 +1,6 @@
 # 0036: Committing from a working copy
 
-Status: Proposed. Roadmap: 5.8. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.8. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **A commit is the working copy's difference from its base,** including new files that are not ignored. The client reads each changed file once, asks the server which of the blobs it lacks, uploads those, and asks the server to create a changeset with the base as its parent. Nothing is pushed and nothing is landed: the changeset exists on the server and nothing else about the repository changes (ADR 0018 covers landing).

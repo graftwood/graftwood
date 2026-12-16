@@ -1,6 +1,6 @@
 # 0041: Virtualized checkout
 
-Status: Proposed. Roadmap: 5.12. Chosen by Claude while building Phase 5, awaiting confirmation.
+Status: Accepted. Roadmap: 5.12. Proposed while building Phase 5 and accepted after review.
 
 ## Decision
 - **A virtual tree in the client library,** independent of any operating system interface: directories are fetched when first listed, files when their size or content is first asked for, all through the verified cache. It gives each node a stable inode number, in name order within a directory so a listing can resume.
