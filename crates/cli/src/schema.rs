@@ -37,6 +37,7 @@ pub fn commands() -> Value {
             "base": "string|null", "clean": "bool", "changes": "array", "conflicts": "array",
             "skipped": "array",
         },
+        "restore": { "restored": "array" },
         "diff": { "files": "array" },
         "log": { "from": "string", "path": "string|null", "entries": "array" },
         "blame": { "path": "string", "at": "string", "lines": "array" },

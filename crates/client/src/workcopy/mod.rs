@@ -15,6 +15,7 @@
 
 mod checkout;
 mod commit;
+mod restore;
 mod scan;
 mod sparse;
 mod state;

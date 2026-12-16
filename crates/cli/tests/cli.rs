@@ -597,6 +597,7 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
     write(&a.join("new.txt"), "n\n");
     check(&env.gw_in(&a, &["--json", "status"], &[]), "status");
     check(&env.gw_in(&a, &["--json", "diff"], &[]), "diff");
+    check(&env.gw_in(&a, &["--json", "restore", "d"], &[]), "restore");
     check(&env.gw_in(&a, &["--json", "log"], &[]), "log");
     check(&env.gw_in(&a, &["--json", "log", "f.txt"], &[]), "log path");
     check(
@@ -694,4 +695,57 @@ fn gw_never_waits_for_input() {
         );
         assert!(out.status.code().is_some(), "{args:?}");
     }
+}
+
+#[test]
+fn restore_discards_edits_and_brings_back_deleted_files() {
+    let env = Env::new();
+    let mut c = env.client();
+    publish(
+        &mut c,
+        None,
+        &[("a.txt", "a\n"), ("d/b.txt", "b\n"), ("d/c.txt", "c\n")],
+        &[],
+    );
+    env.gw(&["checkout", "main", "wc"]);
+    let wc = env.dir("wc");
+    write(&wc.join("a.txt"), "edited\n");
+    std::fs::remove_file(wc.join("d/b.txt")).unwrap();
+    write(&wc.join("d/c.txt"), "also edited\n");
+    write(&wc.join("new.txt"), "keep me\n");
+
+    let one = env.gw_in(&wc, &["restore", "a.txt"], &[]);
+    assert_eq!(one.code, 0, "{}{}", one.out, one.err);
+    assert_eq!(std::fs::read_to_string(wc.join("a.txt")).unwrap(), "a\n");
+    let dir = env.gw_in(&wc, &["--json", "restore", "d"], &[]);
+    assert_eq!(
+        dir.json()["restored"],
+        serde_json::json!(["d/b.txt", "d/c.txt"])
+    );
+    assert_eq!(std::fs::read_to_string(wc.join("d/b.txt")).unwrap(), "b\n");
+    let status = env.gw_in(&wc, &["status"], &[]);
+    assert!(
+        status.out.contains("A new.txt") && !status.out.contains(" a.txt"),
+        "{}",
+        status.out
+    );
+
+    // An unchanged file restores to nothing, and a new file is not a thing to restore.
+    assert!(
+        env.gw_in(&wc, &["restore", "a.txt"], &[])
+            .out
+            .contains("nothing to restore")
+    );
+    let bad = env.gw_in(&wc, &["restore", "new.txt"], &[]);
+    assert_eq!(bad.code, 7, "{}", bad.err);
+    assert_eq!(
+        std::fs::read_to_string(wc.join("new.txt")).unwrap(),
+        "keep me\n",
+        "never touched"
+    );
+    assert_eq!(
+        env.gw_in(&wc, &["restore"], &[]).code,
+        2,
+        "naming nothing is a usage error"
+    );
 }

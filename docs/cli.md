@@ -24,6 +24,7 @@ A revision is a ref name such as `main`, a full 64-character changeset ID, or `@
 | `gw checkout REV [DIR] [--sparse DIR]...` | Create a working copy. `--sparse` limits it to those directories and the files above them. |
 | `gw status` | What changed: `M` modified, `A` added (not ignored), `D` deleted, plus conflicts. |
 | `gw diff [PATH...]` | The changes as a unified diff. |
+| `gw restore PATH...` | Discard edits and bring back deleted files, putting them as in the base. New files are never touched. |
 | `gw log [PATH] [--rev REV] [-n N]` | History of the line from REV (default `@`), or of one path. |
 | `gw blame PATH [--rev REV]` | Which changeset introduced each line. |
 | `gw commit -m MSG [PATH...] [--land] [--allow-empty]` | Create a changeset from the changes (or only PATH...). `--land` also moves `main` to include it. |
