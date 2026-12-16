@@ -14,6 +14,7 @@ pub mod fetch;
 pub mod ignore;
 pub mod parallel;
 pub mod textmerge;
+pub mod virtualfs;
 pub mod workcopy;
 
 use std::fmt;

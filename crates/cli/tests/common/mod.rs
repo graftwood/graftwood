@@ -176,3 +176,34 @@ pub fn write(path: &Path, text: &str) {
     }
     std::fs::write(path, text).unwrap();
 }
+
+pub fn types_match(spec: &str, value: &Value) -> bool {
+    spec.split('|').any(|t| match t {
+        "string" => value.is_string(),
+        "int" => value.is_u64() || value.is_i64(),
+        "bool" => value.is_boolean(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        "null" => value.is_null(),
+        other => panic!("unknown type {other:?} in the schema"),
+    })
+}
+
+/// Check a document against a shape from `gw schema`: every required field is
+/// there with an allowed type. Extra fields are allowed, as they may be added.
+pub fn conforms(value: &Value, shape: &Value, what: &str) {
+    for (field, spec) in shape.as_object().expect("a shape is an object") {
+        let spec = spec.as_str().expect("a type is a string");
+        let (spec, optional) = spec.strip_suffix('?').map_or((spec, false), |s| (s, true));
+        match value.get(field) {
+            None => assert!(
+                optional,
+                "{what}: the field {field:?} is missing in {value}"
+            ),
+            Some(v) => assert!(
+                types_match(spec, v),
+                "{what}: {field:?} should be {spec} but is {v}"
+            ),
+        }
+    }
+}

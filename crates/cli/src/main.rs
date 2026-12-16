@@ -2,6 +2,7 @@
 
 mod commands;
 mod ctx;
+mod nfs;
 mod report;
 mod schema;
 mod skill;
@@ -121,6 +122,17 @@ enum Command {
         #[arg(long, default_value = "main")]
         onto: String,
     },
+    /// Serve a read-only virtual checkout over NFS: files are fetched only when read.
+    Mount {
+        #[arg(default_value = "main")]
+        rev: String,
+        /// Port to listen on (0 picks a free one).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Address to listen on.
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: String,
+    },
     /// List the refs.
     Refs,
     /// Print what `--json` output and exit codes look like, as JSON.
@@ -159,7 +171,19 @@ enum SkillAction {
     Print,
 }
 
+fn print(report: &Report, json: bool) {
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report.data).expect("JSON values print")
+        );
+    } else {
+        print!("{}", report.human);
+    }
+}
+
 fn run(cli: Cli) -> Result<Report, CliError> {
+    let json = cli.json;
     let dir = match cli.chdir {
         Some(d) => d,
         None => std::env::current_dir()?,
@@ -225,6 +249,14 @@ fn run(cli: Cli) -> Result<Report, CliError> {
                 skill::install(place, &root, &ctx.env, force)
             }
         },
+        Command::Mount { rev, port, bind } => {
+            commands::mount_cmd(&ctx, &rev, &bind, port, &|report| print(report, json))?;
+            Ok(Report::new(
+                "mount",
+                "stopped\n".into(),
+                serde_json::json!({"stopped": true}),
+            ))
+        }
         Command::Refs => commands::refs_cmd(&ctx),
         Command::Schema => Ok(Report::new(
             "schema",

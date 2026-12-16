@@ -17,6 +17,8 @@ allow = [
     "ISC",
     "MIT",
     "Unicode-3.0",
+    # Public-domain dedication, used by the NFS client the tests of `gw mount` talk to.
+    "Unlicense",
     "Zlib",
 ]
 # Workspace crates use `license-file` and are not published.

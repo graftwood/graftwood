@@ -33,6 +33,7 @@ A revision is a ref name such as `main`, a full 64-character changeset ID, or `@
 | `gw land [REV] [--target REF]` | Move `main` (or REF) to include REV (default `@`). |
 | `gw rebase [ONTO]` | Replay the base onto ONTO (default `main`) on the server, then update to it. |
 | `gw revert REV [--onto REV]` | Create a changeset that undoes REV on top of `main`. Land it with `gw land`. |
+| `gw mount [REV] [--port N]` | Serve a read-only virtual checkout of REV over loopback NFS, and print the command that mounts it. Files are fetched only when read. Mounting needs the privileges `mount` always needs. |
 | `gw refs` | List refs. |
 | `gw sparse list\|set DIR...\|add DIR...` | See or change which directories the working copy holds. |
 | `gw schema` | Print, as JSON, the shape of `--json` output and the exit codes. |
