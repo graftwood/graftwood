@@ -11,3 +11,4 @@ name = "graftwood-daemon"
 path = "src/main.rs"
 
 [dependencies]
+graftwood-tier = { path = "../tier" }

@@ -1,94 +1,18 @@
 //! The three tiers answer the same object requests with the same bytes, and
 //! each talks only to the one above it (task 6.1, ADR 0042).
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+mod common;
 
-use graftwood_client::config::ServerAddr;
-use graftwood_client::pool::RetryPolicy;
-use graftwood_client::{Client, ClientError, ErrorCode, Options};
+use common::*;
+
+use std::sync::Arc;
+
+use graftwood_client::{Client, ClientError, ErrorCode};
 use graftwood_core::{BlobId, Change, ChangesetId, FileMode, RepoId, RepoPath, TreeId};
-use graftwood_net::{AllowAll, Handler, Listener, NetConfig, serve};
 use graftwood_proto::NewChangeset;
 use graftwood_proto::wire::{Request, encode_reply};
 use graftwood_server::InMemoryServer;
-use graftwood_tier::{ClientUpstream, PassThrough, ReadHandler, Role, UpstreamConfig};
-use tokio::sync::oneshot;
-
-/// A tier running on its own thread.
-struct Node {
-    addr: SocketAddr,
-    stop: Option<oneshot::Sender<()>>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Node {
-    fn start<H: Handler>(role: Role, handler: H) -> Self {
-        let (tx, rx) = oneshot::channel::<()>();
-        let (ready, ready_rx) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || {
-            tokio::runtime::Runtime::new()
-                .unwrap()
-                .block_on(async move {
-                    let listener = Listener::tcp("127.0.0.1:0").await.unwrap();
-                    ready.send(listener.local_addr().unwrap()).unwrap();
-                    let config = NetConfig {
-                        server_name: role.announcement(),
-                        ..NetConfig::default()
-                    };
-                    serve(
-                        vec![listener],
-                        Arc::new(handler),
-                        config,
-                        Arc::new(AllowAll),
-                        async {
-                            let _ = rx.await;
-                        },
-                    )
-                    .await;
-                });
-        });
-        Self {
-            addr: ready_rx.recv().unwrap(),
-            stop: Some(tx),
-            thread: Some(thread),
-        }
-    }
-
-    fn stop(&mut self) {
-        let _ = self.stop.take().map(|s| s.send(()));
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
-    }
-
-    fn client(&self) -> Client {
-        Client::connect_tcp(self.addr, &Options::default()).unwrap()
-    }
-}
-
-impl Drop for Node {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-fn upstream(role: Role, addr: SocketAddr) -> Result<Arc<ClientUpstream>, ClientError> {
-    ClientUpstream::connect(UpstreamConfig {
-        role,
-        addr: ServerAddr::Tcp(addr.to_string()),
-        ca_pem: None,
-        token: None,
-        max_connections: 4,
-        retry: RetryPolicy {
-            attempts: 2,
-            first_pause: Duration::from_millis(1),
-            longest_pause: Duration::from_millis(2),
-        },
-        timeout: Duration::from_secs(5),
-    })
-}
+use graftwood_tier::{PassThrough, ReadHandler, Role};
 
 fn repo() -> RepoId {
     RepoId::new("project").unwrap()
@@ -155,14 +79,18 @@ struct Stack {
 fn stack() -> Stack {
     let backing = InMemoryServer::in_memory();
     let ids = seed(&backing);
-    let server = Node::start(Role::Server, backing);
+    let server = Node::start(Role::Server, Arc::new(backing));
     let cache = Node::start(
         Role::Cache,
-        ReadHandler::new(PassThrough(upstream(Role::Cache, server.addr).unwrap())),
+        Arc::new(ReadHandler::new(PassThrough(
+            upstream(Role::Cache, server.addr).unwrap(),
+        ))),
     );
     let daemon = Node::start(
         Role::Daemon,
-        ReadHandler::new(PassThrough(upstream(Role::Daemon, cache.addr).unwrap())),
+        Arc::new(ReadHandler::new(PassThrough(
+            upstream(Role::Daemon, cache.addr).unwrap(),
+        ))),
     );
     Stack {
         server,
