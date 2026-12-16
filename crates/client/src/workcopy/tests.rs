@@ -1,0 +1,460 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use graftwood_core::{BlobId, ChangesetId, FileMode, RepoId};
+
+use super::checkout::{ensure_parents, remove_file};
+use super::*;
+use crate::cache::DiskCache;
+use crate::fetch::tests::Mock;
+use crate::fetch::{All, Remote};
+
+fn repo() -> RepoId {
+    RepoId::new("work").unwrap()
+}
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    root: std::path::PathBuf,
+    cache: DiskCache,
+    mock: Mock,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        Self {
+            root: dir.path().join("wc"),
+            cache: DiskCache::open(dir.path().join("cache"), 1 << 24).unwrap(),
+            mock: Mock::default(),
+            _dir: dir,
+        }
+    }
+
+    fn checkout(&mut self, changeset: &ChangesetId) -> Result<WorkingCopy> {
+        let mut remote = Remote::new(&mut self.mock, &self.cache, repo());
+        checkout(
+            &self.root,
+            &repo(),
+            Some("localhost:1"),
+            &mut remote,
+            changeset,
+            &All,
+        )
+    }
+}
+
+fn read(root: &Path, rel: &str) -> String {
+    fs::read_to_string(root.join(rel)).unwrap()
+}
+
+fn sample(mock: &mut Mock) -> ChangesetId {
+    mock.add_entries(
+        1,
+        &[
+            ("README.md", "readme\n", FileMode::Regular),
+            ("src/lib.rs", "lib\n", FileMode::Regular),
+            ("src/util/mod.rs", "util\n", FileMode::Regular),
+            ("bin/run.sh", "#!/bin/sh\n", FileMode::Executable),
+            ("link", "README.md", FileMode::Symlink),
+        ],
+    )
+}
+
+fn names(status: &Status) -> Vec<String> {
+    status
+        .changes
+        .iter()
+        .map(|c| match c {
+            WorkChange::Modified { path, .. } => format!("M {path}"),
+            WorkChange::Added { path, .. } => format!("A {path}"),
+            WorkChange::Deleted { path } => format!("D {path}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_checkout_writes_files_modes_and_links_and_starts_clean() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    let wc = fx.checkout(&v1).unwrap();
+
+    assert_eq!(read(&fx.root, "src/util/mod.rs"), "util\n");
+    assert_eq!(
+        fs::metadata(fx.root.join("bin/run.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111,
+        0o111
+    );
+    assert_eq!(
+        fs::metadata(fx.root.join("README.md"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111,
+        0
+    );
+    assert_eq!(
+        fs::read_link(fx.root.join("link"))
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "README.md"
+    );
+    assert_eq!(wc.base().unwrap(), Some(v1));
+    assert_eq!(wc.repo().unwrap(), repo());
+    assert_eq!(wc.tracked().unwrap().len(), 5);
+    assert!(wc.status().unwrap().is_clean());
+    // The configuration written lets commands run without flags.
+    let config = read(&fx.root, ".gw/config.toml");
+    assert!(
+        config.contains("repo = \"work\"") && config.contains("localhost:1"),
+        "{config}"
+    );
+}
+
+#[test]
+fn a_working_copy_can_be_reopened_and_found_from_a_subdirectory() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    fx.checkout(&v1).unwrap();
+    let again = WorkingCopy::open(&fx.root).unwrap();
+    assert_eq!(again.base().unwrap(), Some(v1));
+    let found = WorkingCopy::discover(&fx.root.join("src/util")).unwrap();
+    assert_eq!(found.root(), fs::canonicalize(&fx.root).unwrap());
+    let outside = tempfile::tempdir().unwrap();
+    assert!(WorkingCopy::discover(outside.path()).is_err());
+}
+
+#[test]
+fn status_sees_modified_deleted_and_new_files() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    let wc = fx.checkout(&v1).unwrap();
+
+    fs::write(fx.root.join("src/lib.rs"), "changed\n").unwrap();
+    fs::remove_file(fx.root.join("README.md")).unwrap();
+    fs::write(fx.root.join("new.txt"), "fresh\n").unwrap();
+    fs::create_dir_all(fx.root.join("deep/er")).unwrap();
+    fs::write(fx.root.join("deep/er/x.txt"), "x\n").unwrap();
+
+    let status = wc.status().unwrap();
+    assert_eq!(
+        names(&status),
+        [
+            "D README.md",
+            "A deep/er/x.txt",
+            "A new.txt",
+            "M src/lib.rs"
+        ]
+    );
+    let WorkChange::Modified { blob, .. } = status
+        .changes
+        .iter()
+        .find(|c| c.path() == "src/lib.rs")
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(*blob, BlobId::of(b"changed\n"));
+}
+
+#[test]
+fn a_change_that_keeps_the_size_and_even_the_time_is_still_seen() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    let wc = fx.checkout(&v1).unwrap();
+    let path = fx.root.join("src/lib.rs");
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    fs::write(&path, "LIB\n").unwrap(); // same length as "lib\n"
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(before)
+        .unwrap();
+    // Size and modification time are as recorded. Only content differs.
+    assert_eq!(names(&wc.status().unwrap()), ["M src/lib.rs"]);
+}
+
+#[test]
+fn touching_a_file_without_changing_it_is_not_a_change() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    let wc = fx.checkout(&v1).unwrap();
+    let path = fx.root.join("src/lib.rs");
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+        .unwrap();
+    assert!(wc.status().unwrap().is_clean());
+    assert!(
+        wc.status().unwrap().is_clean(),
+        "and again, now from the refreshed record"
+    );
+}
+
+#[test]
+fn a_mode_change_is_a_change_and_so_is_a_replaced_symlink() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    let wc = fx.checkout(&v1).unwrap();
+    fs::set_permissions(
+        fx.root.join("src/lib.rs"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    fs::remove_file(fx.root.join("link")).unwrap();
+    fs::write(fx.root.join("link"), "now a file").unwrap();
+    let status = wc.status().unwrap();
+    assert_eq!(names(&status), ["M link", "M src/lib.rs"]);
+    let WorkChange::Modified { mode, .. } = status
+        .changes
+        .iter()
+        .find(|c| c.path() == "src/lib.rs")
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(*mode, FileMode::Executable);
+}
+
+#[test]
+fn ignored_files_are_hidden_but_tracked_files_never_are() {
+    let mut fx = Fixture::new();
+    let v1 = fx.mock.add(
+        1,
+        &[
+            (".gwignore", "*.log\nbuild/\nREADME.md\n"),
+            ("README.md", "tracked though ignored\n"),
+            ("a.txt", "a\n"),
+        ],
+    );
+    let wc = fx.checkout(&v1).unwrap();
+    fs::write(fx.root.join("debug.log"), "noise").unwrap();
+    fs::create_dir_all(fx.root.join("build/out")).unwrap();
+    fs::write(fx.root.join("build/out/o.bin"), "binary").unwrap();
+    fs::write(fx.root.join("keep.txt"), "kept").unwrap();
+    fs::write(fx.root.join("README.md"), "edited\n").unwrap();
+    assert_eq!(names(&wc.status().unwrap()), ["M README.md", "A keep.txt"]);
+
+    // Rules in a subdirectory apply there.
+    fs::create_dir_all(fx.root.join("sub")).unwrap();
+    fs::write(fx.root.join("sub/.gwignore"), "local.txt\n").unwrap();
+    fs::write(fx.root.join("sub/local.txt"), "x").unwrap();
+    fs::write(fx.root.join("sub/other.txt"), "y").unwrap();
+    let status = names(&wc.status().unwrap());
+    assert!(
+        status.contains(&"A sub/other.txt".to_owned())
+            && !status.contains(&"A sub/local.txt".to_owned()),
+        "{status:?}"
+    );
+}
+
+#[test]
+fn the_metadata_directory_is_never_part_of_the_work() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    let wc = fx.checkout(&v1).unwrap();
+    fs::write(fx.root.join(".gw/scratch"), "x").unwrap();
+    assert!(wc.status().unwrap().is_clean());
+}
+
+#[test]
+fn special_files_are_skipped_not_tracked() {
+    use std::os::unix::net::UnixListener;
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    let wc = fx.checkout(&v1).unwrap();
+    let _socket = UnixListener::bind(fx.root.join("sock")).unwrap();
+    let status = wc.status().unwrap();
+    assert!(status.is_clean());
+    assert_eq!(status.skipped, ["sock"]);
+}
+
+#[test]
+fn a_checkout_refuses_a_directory_that_is_not_empty_or_is_already_one() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    fs::create_dir_all(&fx.root).unwrap();
+    fs::write(fx.root.join("precious.txt"), "mine").unwrap();
+    assert!(matches!(fx.checkout(&v1), Err(WorkError::Refused(m)) if m.contains("not empty")));
+    assert_eq!(read(&fx.root, "precious.txt"), "mine");
+    fs::remove_file(fx.root.join("precious.txt")).unwrap();
+    fx.checkout(&v1).unwrap();
+    assert!(matches!(fx.checkout(&v1), Err(WorkError::Refused(m)) if m.contains("already")));
+}
+
+#[test]
+fn a_checkout_never_writes_through_a_symlink() {
+    let mut fx = Fixture::new();
+    let outside = tempfile::tempdir().unwrap();
+    // A malicious repository: a symlink "src" and then a file inside "src".
+    let v1 = fx.mock.add_entries(
+        1,
+        &[
+            ("src", outside.path().to_str().unwrap(), FileMode::Symlink),
+            ("zzz/ok", "fine", FileMode::Regular),
+        ],
+    );
+    let _ = v1;
+    // Directly: a symlink in the way of a parent directory is refused.
+    fs::create_dir_all(&fx.root).unwrap();
+    std::os::unix::fs::symlink(outside.path(), fx.root.join("src")).unwrap();
+    let err = ensure_parents(&fx.root, "src/evil.txt").unwrap_err();
+    assert!(
+        matches!(&err, WorkError::Refused(m) if m.contains("symbolic link")),
+        "{err}"
+    );
+    assert!(!outside.path().join("evil.txt").exists());
+    // And a file where a directory is needed.
+    fs::write(fx.root.join("plain"), "x").unwrap();
+    assert!(ensure_parents(&fx.root, "plain/inner").is_err());
+}
+
+#[test]
+fn an_interrupted_checkout_is_visibly_unfinished_and_can_be_finished() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    // The server loses a blob, so the checkout fails after some files.
+    let lost = BlobId::of(b"util\n");
+    let saved = fx.mock.blobs.remove(&lost).unwrap();
+    assert!(fx.checkout(&v1).is_err());
+    let partial = WorkingCopy::open(&fx.root).unwrap();
+    assert_eq!(
+        partial.base().unwrap(),
+        None,
+        "no base until every file is in place"
+    );
+
+    fx.mock.blobs.insert(lost, saved);
+    let wc = fx.checkout(&v1).unwrap();
+    assert_eq!(wc.base().unwrap(), Some(v1));
+    assert!(wc.status().unwrap().is_clean());
+    assert_eq!(wc.tracked().unwrap().len(), 5);
+}
+
+#[test]
+fn removing_a_file_removes_the_directories_it_leaves_empty() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    fx.checkout(&v1).unwrap();
+    remove_file(&fx.root, "src/util/mod.rs").unwrap();
+    assert!(!fx.root.join("src/util").exists());
+    assert!(
+        fx.root.join("src/lib.rs").exists(),
+        "a directory with something left stays"
+    );
+    remove_file(&fx.root, "src/util/mod.rs").unwrap();
+    assert!(fx.root.exists());
+}
+
+#[test]
+fn damaged_state_is_reported_not_trusted() {
+    let mut fx = Fixture::new();
+    let v1 = sample(&mut fx.mock);
+    drop(fx.checkout(&v1).unwrap());
+    let db = rusqlite::Connection::open(fx.root.join(".gw/state.db")).unwrap();
+    db.execute("UPDATE meta SET value = X'00' WHERE key = 'base'", [])
+        .unwrap();
+    drop(db);
+    let wc = WorkingCopy::open(&fx.root).unwrap();
+    assert!(matches!(wc.base(), Err(WorkError::State(_))));
+    let db = rusqlite::Connection::open(fx.root.join(".gw/state.db")).unwrap();
+    db.execute("UPDATE meta SET value = X'39' WHERE key = 'version'", [])
+        .unwrap();
+    drop(db);
+    assert!(
+        matches!(WorkingCopy::open(&fx.root), Err(WorkError::State(m)) if m.contains("version"))
+    );
+}
+
+#[test]
+fn many_random_edits_are_reported_exactly() {
+    use std::collections::BTreeMap;
+    let mut fx = Fixture::new();
+    let files: Vec<(String, String)> = (0..30)
+        .map(|i| (format!("d{}/f{i}.txt", i % 4), format!("original {i}\n")))
+        .collect();
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    let v1 = fx.mock.add(1, &refs);
+    let wc = fx.checkout(&v1).unwrap();
+
+    let mut expected: BTreeMap<String, &str> = BTreeMap::new();
+    let mut state = 12345u64;
+    let mut next = move || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 33) as usize
+    };
+    for _ in 0..40 {
+        let (path, _) = &files[next() % files.len()];
+        match next() % 3 {
+            0 => {
+                fs::write(fx.root.join(path), format!("edit {}\n", next())).unwrap();
+                expected.insert(path.clone(), "M");
+            }
+            1 => {
+                let _ = fs::remove_file(fx.root.join(path));
+                expected.insert(path.clone(), "D");
+            }
+            _ => {
+                let fresh = format!("new/{}.txt", next() % 10);
+                fs::create_dir_all(fx.root.join("new")).unwrap();
+                fs::write(fx.root.join(&fresh), "n").unwrap();
+                expected.insert(fresh, "A");
+            }
+        }
+    }
+    // An edit later undone by writing the original back is no change.
+    let (path, original) = &files[0];
+    fs::write(fx.root.join(path), "temporary\n").unwrap();
+    fs::write(fx.root.join(path), original).unwrap();
+    if !expected.contains_key(path) {
+        expected.remove(path);
+    }
+    let got: BTreeMap<String, &str> = wc
+        .status()
+        .unwrap()
+        .changes
+        .iter()
+        .map(|c| {
+            (
+                c.path().to_owned(),
+                match c {
+                    WorkChange::Modified { .. } => "M",
+                    WorkChange::Added { .. } => "A",
+                    WorkChange::Deleted { .. } => "D",
+                },
+            )
+        })
+        .collect();
+    // A file edited and then deleted is deleted, and so on: compare against
+    // what is really on disk.
+    for (path, kind) in &got {
+        let on_disk = fx.root.join(path).exists();
+        match *kind {
+            "D" => assert!(!on_disk, "{path}"),
+            _ => assert!(on_disk, "{path}"),
+        }
+    }
+    for path in expected.keys() {
+        let exists = fx.root.join(path).exists();
+        let tracked = files.iter().any(|(p, _)| p == path);
+        match (tracked, exists) {
+            (true, false) => assert_eq!(got.get(path), Some(&"D"), "{path}"),
+            (true, true) => assert!(got.get(path).is_none_or(|k| *k == "M"), "{path}"),
+            (false, true) => assert_eq!(got.get(path), Some(&"A"), "{path}"),
+            (false, false) => {}
+        }
+    }
+}

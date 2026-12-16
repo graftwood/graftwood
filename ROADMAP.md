@@ -111,7 +111,7 @@ Depends: Phase 3, and its server process (3.18 to 3.20) to run against a real se
 - [x] 5.1 Client library with a bounded local object cache and eviction policy
 - [x] 5.2 Tree-then-blob negotiation (the client requests only objects it lacks, recursively)
 - [x] 5.3 Resumable fetch and request coalescing
-- [ ] 5.4 Full checkout and working-copy state tracking
+- [x] 5.4 Full checkout and working-copy state tracking
 - [ ] 5.5 Sparse checkout (requested directories only)
 - [x] 5.6 Ignore rules
 - [ ] 5.7 Filesystem change monitoring (watcher, with a fallback scan)

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 graftwood-core.workspace = true
 graftwood-proto.workspace = true
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"

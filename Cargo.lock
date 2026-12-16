@@ -424,6 +424,7 @@ dependencies = [
  "graftwood-store",
  "proptest",
  "rcgen",
+ "rusqlite",
  "rustls",
  "serde",
  "tempfile",
