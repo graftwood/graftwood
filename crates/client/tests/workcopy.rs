@@ -389,3 +389,355 @@ fn a_file_that_cannot_be_committed_leaves_the_working_copy_as_it_was() {
         "and the changes are still there to fix"
     );
 }
+
+// ---- updating ----
+
+use graftwood_client::workcopy::{ConflictKind, Resolution};
+
+fn lines(prefix: &str, n: usize) -> String {
+    (1..=n).map(|i| format!("{prefix}{i}\n")).collect()
+}
+
+fn read(env: &Env, rel: &str) -> String {
+    fs::read_to_string(env.root.join(rel)).unwrap()
+}
+
+impl Env {
+    fn update(
+        &mut self,
+        wc: &mut WorkingCopy,
+        to: &ChangesetId,
+    ) -> Result<graftwood_client::workcopy::UpdateOutcome, WorkError> {
+        wc.update(&mut self.client, &self.cache, to)
+    }
+
+    /// Put a changeset on the server as `parent` plus these edits.
+    fn edit(
+        &mut self,
+        parent: ChangesetId,
+        files: &[(&str, &str)],
+        deletes: &[&str],
+    ) -> ChangesetId {
+        let files: Vec<(&str, &str, FileMode)> = files.iter().map(|(p, c)| (*p, *c, REG)).collect();
+        self.seed(Some(parent), &files, deletes)
+    }
+}
+
+fn base_for_updates(env: &mut Env) -> ChangesetId {
+    env.seed(
+        None,
+        &[
+            ("notes.txt", &lines("n", 10), REG),
+            ("src/lib.rs", "lib\n", REG),
+            ("src/old.rs", "old\n", REG),
+            ("docs/guide.md", "guide\n", REG),
+        ],
+        &[],
+    )
+}
+
+#[test]
+fn a_clean_working_copy_follows_the_server() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    let v2 = env.edit(
+        v1,
+        &[("src/lib.rs", "lib v2\n"), ("src/new.rs", "new\n")],
+        &["src/old.rs"],
+    );
+
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert_eq!(out.applied, ["src/lib.rs", "src/new.rs", "src/old.rs"]);
+    assert!(out.merged.is_empty() && out.conflicts.is_empty());
+    assert_eq!(read(&env, "src/lib.rs"), "lib v2\n");
+    assert!(!env.root.join("src/old.rs").exists());
+    assert_eq!(wc.base().unwrap(), Some(v2));
+    assert!(wc.status().unwrap().is_clean());
+    // Updating to where it already is does nothing, and going back works.
+    assert!(env.update(&mut wc, &v2).unwrap().applied.is_empty());
+    env.update(&mut wc, &v1).unwrap();
+    assert_eq!(read(&env, "src/lib.rs"), "lib\n");
+    assert!(env.root.join("src/old.rs").exists());
+    assert!(wc.status().unwrap().is_clean());
+}
+
+#[test]
+fn local_work_on_other_files_is_kept() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    fs::write(env.root.join("docs/guide.md"), "my guide\n").unwrap();
+    fs::write(env.root.join("mine.txt"), "mine\n").unwrap();
+    let v2 = env.edit(v1, &[("src/lib.rs", "lib v2\n")], &[]);
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert_eq!(out.applied, ["src/lib.rs"]);
+    assert_eq!(read(&env, "docs/guide.md"), "my guide\n");
+    assert_eq!(
+        names(&wc.status().unwrap().changes),
+        ["M docs/guide.md", "A mine.txt"],
+        "relative to the new base"
+    );
+}
+
+#[test]
+fn edits_in_different_parts_of_one_file_merge() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    let mut mine = lines("n", 10);
+    mine = mine.replace("n2\n", "mine2\n");
+    fs::write(env.root.join("notes.txt"), &mine).unwrap();
+    let theirs = lines("n", 10).replace("n9\n", "theirs9\n");
+    let v2 = env.edit(v1, &[("notes.txt", &theirs)], &[]);
+
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert_eq!(out.merged, ["notes.txt"]);
+    assert!(out.conflicts.is_empty());
+    let merged = read(&env, "notes.txt");
+    assert!(
+        merged.contains("mine2\n") && merged.contains("theirs9\n"),
+        "{merged}"
+    );
+    assert_eq!(
+        names(&wc.status().unwrap().changes),
+        ["M notes.txt"],
+        "the merge is still a local change"
+    );
+    // And it can be committed.
+    let done = env.commit(&mut wc, "merged").unwrap();
+    assert_eq!(done.changes.len(), 1);
+}
+
+#[test]
+fn overlapping_edits_conflict_and_block_commits_until_resolved() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    fs::write(
+        env.root.join("notes.txt"),
+        lines("n", 10).replace("n5\n", "mine5\n"),
+    )
+    .unwrap();
+    let v2 = env.edit(
+        v1,
+        &[("notes.txt", &lines("n", 10).replace("n5\n", "theirs5\n"))],
+        &[],
+    );
+
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert_eq!(out.conflicts.len(), 1);
+    assert_eq!(out.conflicts[0].kind, ConflictKind::BothModified);
+    let text = read(&env, "notes.txt");
+    assert!(
+        text.contains("<<<<<<< ours\nmine5\n=======\ntheirs5\n>>>>>>> theirs\n"),
+        "{text}"
+    );
+    assert_eq!(wc.conflicted().unwrap(), ["notes.txt"]);
+    assert_eq!(wc.base().unwrap(), Some(v2), "the base moved");
+
+    // No committing, no further updating, and no pretending it is resolved.
+    assert!(
+        matches!(env.commit(&mut wc, "x"), Err(WorkError::Refused(m)) if m.contains("conflict"))
+    );
+    let v3 = env.edit(v2, &[("src/lib.rs", "lib v3\n")], &[]);
+    assert!(
+        matches!(env.update(&mut wc, &v3), Err(WorkError::Refused(m)) if m.contains("unresolved"))
+    );
+    assert!(
+        matches!(wc.resolve("notes.txt", Resolution::Edited), Err(WorkError::Refused(m)) if m.contains("markers"))
+    );
+    assert!(matches!(
+        wc.resolve("nothing.txt", Resolution::Ours),
+        Err(WorkError::Refused(_))
+    ));
+
+    // Edit it out, say so, and carry on.
+    fs::write(
+        env.root.join("notes.txt"),
+        lines("n", 10).replace("n5\n", "agreed5\n"),
+    )
+    .unwrap();
+    wc.resolve("notes.txt", Resolution::Edited).unwrap();
+    assert!(wc.conflicted().unwrap().is_empty());
+    env.commit(&mut wc, "resolved").unwrap();
+    env.update(&mut wc, &v3).unwrap();
+}
+
+#[test]
+fn a_conflict_can_be_settled_by_taking_either_side() {
+    for (how, expected) in [(Resolution::Ours, "mine5"), (Resolution::Theirs, "theirs5")] {
+        let mut env = Env::new();
+        let v1 = base_for_updates(&mut env);
+        let mut wc = env.checkout(&v1, &[]);
+        fs::write(
+            env.root.join("notes.txt"),
+            lines("n", 10).replace("n5\n", "mine5\n"),
+        )
+        .unwrap();
+        let v2 = env.edit(
+            v1,
+            &[("notes.txt", &lines("n", 10).replace("n5\n", "theirs5\n"))],
+            &[],
+        );
+        env.update(&mut wc, &v2).unwrap();
+        wc.resolve("notes.txt", how).unwrap();
+        let text = read(&env, "notes.txt");
+        assert!(
+            text.contains(expected) && !text.contains("<<<<"),
+            "{how:?}: {text}"
+        );
+        assert!(wc.conflicted().unwrap().is_empty());
+        let status = wc.status().unwrap();
+        match how {
+            Resolution::Theirs => assert!(status.is_clean(), "theirs is exactly the new base"),
+            _ => assert_eq!(names(&status.changes), ["M notes.txt"]),
+        }
+    }
+}
+
+#[test]
+fn a_file_changed_on_one_side_and_deleted_on_the_other_is_a_conflict_that_loses_nothing() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    // We edit what they delete, and delete what they edit.
+    fs::write(env.root.join("src/old.rs"), "my edit of old\n").unwrap();
+    fs::remove_file(env.root.join("docs/guide.md")).unwrap();
+    let v2 = env.edit(
+        v1,
+        &[("docs/guide.md", "their edit of the guide\n")],
+        &["src/old.rs"],
+    );
+
+    let out = env.update(&mut wc, &v2).unwrap();
+    let kinds: Vec<_> = out
+        .conflicts
+        .iter()
+        .map(|c| (c.path.as_str(), c.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("docs/guide.md", ConflictKind::DeletedHere),
+            ("src/old.rs", ConflictKind::ModifiedHere)
+        ]
+    );
+    assert_eq!(
+        read(&env, "src/old.rs"),
+        "my edit of old\n",
+        "our edit is still there"
+    );
+    assert!(
+        !env.root.join("docs/guide.md").exists(),
+        "and our deletion too"
+    );
+
+    // Taking theirs for the deleted-here file brings it back, and for the
+    // modified-here file removes it.
+    wc.resolve("docs/guide.md", Resolution::Theirs).unwrap();
+    wc.resolve("src/old.rs", Resolution::Theirs).unwrap();
+    assert_eq!(read(&env, "docs/guide.md"), "their edit of the guide\n");
+    assert!(!env.root.join("src/old.rs").exists());
+    assert!(wc.status().unwrap().is_clean());
+}
+
+#[test]
+fn both_creating_a_file_is_fine_if_it_is_the_same_and_a_conflict_if_not() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    fs::write(env.root.join("same.txt"), "identical\n").unwrap();
+    fs::write(env.root.join("differs.txt"), "mine\n").unwrap();
+    let v2 = env.edit(
+        v1,
+        &[("same.txt", "identical\n"), ("differs.txt", "theirs\n")],
+        &[],
+    );
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert_eq!(
+        out.conflicts
+            .iter()
+            .map(|c| (c.path.as_str(), c.kind))
+            .collect::<Vec<_>>(),
+        [("differs.txt", ConflictKind::BothAdded)]
+    );
+    assert!(out.applied.contains(&"same.txt".to_owned()));
+    assert_eq!(read(&env, "differs.txt"), "mine\n");
+    wc.resolve("differs.txt", Resolution::Theirs).unwrap();
+    assert!(wc.status().unwrap().is_clean());
+}
+
+#[test]
+fn binary_files_edited_on_both_sides_conflict_without_markers() {
+    let mut env = Env::new();
+    let v1 = env.seed(None, &[("data.bin", "a\0b", REG)], &[]);
+    let mut wc = env.checkout(&v1, &[]);
+    fs::write(env.root.join("data.bin"), b"mine\0").unwrap();
+    let v2 = env.edit(v1, &[("data.bin", "theirs\0")], &[]);
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert_eq!(out.conflicts[0].kind, ConflictKind::NotText);
+    assert_eq!(
+        fs::read(env.root.join("data.bin")).unwrap(),
+        b"mine\0",
+        "our bytes untouched"
+    );
+    wc.resolve("data.bin", Resolution::Theirs).unwrap();
+    assert_eq!(fs::read(env.root.join("data.bin")).unwrap(), b"theirs\0");
+}
+
+#[test]
+fn updating_a_sparse_working_copy_touches_only_what_it_holds() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &["src"]);
+    let v2 = env.edit(
+        v1,
+        &[("src/lib.rs", "lib v2\n"), ("docs/guide.md", "guide v2\n")],
+        &[],
+    );
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert_eq!(out.applied, ["src/lib.rs"]);
+    assert!(!env.root.join("docs").exists());
+    assert!(wc.status().unwrap().is_clean());
+    // Widening afterwards brings the current version of what was skipped.
+    let mut remote = Remote::new(&mut env.client, &env.cache, repo());
+    wc.set_sparse_dirs(&mut remote, &["src".into(), "docs".into()], false)
+        .unwrap();
+    assert_eq!(read(&env, "docs/guide.md"), "guide v2\n");
+}
+
+#[test]
+fn an_update_that_failed_partway_can_simply_be_run_again() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    let v2 = env.edit(
+        v1,
+        &[("src/lib.rs", "lib v2\n"), ("src/new.rs", "new\n")],
+        &["src/old.rs"],
+    );
+    // As if an earlier attempt had already written some of it.
+    fs::write(env.root.join("src/lib.rs"), "lib v2\n").unwrap();
+    fs::write(env.root.join("src/new.rs"), "new\n").unwrap();
+    fs::remove_file(env.root.join("src/old.rs")).unwrap();
+    let out = env.update(&mut wc, &v2).unwrap();
+    assert!(out.conflicts.is_empty() && out.merged.is_empty(), "{out:?}");
+    assert!(wc.status().unwrap().is_clean());
+}
+
+#[test]
+fn a_file_in_the_way_stops_the_update_with_the_base_where_it_was() {
+    let mut env = Env::new();
+    let v1 = base_for_updates(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    let v2 = env.edit(v1, &[("newdir/file.txt", "x\n")], &[]);
+    // A plain file named like the directory the update needs.
+    fs::write(env.root.join("newdir"), "in the way").unwrap();
+    let err = env.update(&mut wc, &v2).unwrap_err();
+    assert!(matches!(err, WorkError::Refused(_)), "{err}");
+    assert_eq!(wc.base().unwrap(), Some(v1));
+    fs::remove_file(env.root.join("newdir")).unwrap();
+    env.update(&mut wc, &v2).unwrap();
+    assert_eq!(read(&env, "newdir/file.txt"), "x\n");
+}

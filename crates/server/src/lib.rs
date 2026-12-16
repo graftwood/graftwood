@@ -21,7 +21,6 @@ pub mod history;
 pub mod idempotency;
 pub mod land;
 pub mod limits;
-pub mod linediff;
 pub mod merge;
 pub mod merge_op;
 pub mod net;
@@ -43,6 +42,8 @@ pub(crate) mod testutil;
 use std::sync::Arc;
 
 use graftwood_store::{BlobStore, MemoryStore, MetaStore};
+
+pub use graftwood_core::linediff;
 
 pub use create::{CreatedChangeset, NewChangeset};
 pub use diff::{DiffEntry, MergeBaseDiff};

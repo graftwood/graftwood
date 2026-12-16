@@ -8,6 +8,7 @@ pub mod frame;
 pub mod glob;
 pub mod id;
 pub mod integrity;
+pub mod linediff;
 pub mod log;
 pub mod object;
 pub mod path;
