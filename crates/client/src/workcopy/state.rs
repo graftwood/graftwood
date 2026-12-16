@@ -188,7 +188,6 @@ impl WorkingCopy {
         })
     }
 
-    #[allow(dead_code)] // Used by sparse checkouts (task 5.5).
     pub(crate) fn set_sparse(&self, dirs: &[String]) -> Result<()> {
         self.set_meta("sparse", dirs.join("\n").as_bytes())
     }
@@ -226,6 +225,12 @@ impl WorkingCopy {
             });
         }
         Ok(out)
+    }
+
+    pub(crate) fn remove(&self, path: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM files WHERE path = ?1", [path])?;
+        Ok(())
     }
 
     pub(crate) fn upsert(&self, f: &TrackedFile) -> Result<()> {
