@@ -13,6 +13,7 @@ pub mod config;
 pub mod fetch;
 pub mod ignore;
 pub mod parallel;
+pub mod pool;
 pub mod textmerge;
 pub mod virtualfs;
 pub mod workcopy;

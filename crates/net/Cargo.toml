@@ -1,0 +1,19 @@
+[package]
+name = "graftwood-net"
+description = "The network transport shared by every tier: framing, handshake, limits, TLS, graceful shutdown, health"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+graftwood-core.workspace = true
+graftwood-proto.workspace = true
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1.16.0"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "signal", "macros"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tracing = "0.1.45"
+
+[dev-dependencies]
+tempfile = "3"

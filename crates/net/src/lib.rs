@@ -1,4 +1,5 @@
-//! The network transport (task 3.19, `docs/wire.md`).
+//! The network transport (task 3.19, `docs/wire.md`), shared by every tier
+//! (task 6.1, ADR 0042).
 //!
 //! [`serve`] accepts connections on TCP and unix sockets, speaks the wire
 //! protocol on each, and runs requests on the blocking thread pool, since the
@@ -12,7 +13,8 @@
 
 mod auth;
 mod conn;
-mod frames;
+pub mod frames;
+pub mod health;
 pub mod tls;
 
 use std::future::Future;
@@ -24,7 +26,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use graftwood_core::MAX_BLOB_SIZE;
-use graftwood_store::{BlobStore, MetaStore};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::{Semaphore, watch};
@@ -32,7 +33,15 @@ use tokio::sync::{Semaphore, watch};
 pub use auth::{AllowAll, AuthError, Authenticator, StaticToken};
 pub use tls::TlsAcceptor;
 
-use crate::Server;
+/// What answers requests. The server, the cache and the daemon each provide
+/// one, and all three are served by this same transport, so they speak the
+/// same protocol with the same limits, handshake and shutdown behaviour.
+///
+/// `handle` runs on the blocking thread pool, so it may block on storage or on
+/// an upstream tier.
+pub trait Handler: Send + Sync + 'static {
+    fn handle(&self, request: graftwood_proto::wire::Request) -> graftwood_proto::wire::Reply;
+}
 
 /// A byte stream a connection runs over: TCP, a unix socket, or either inside
 /// TLS.
@@ -165,8 +174,8 @@ pub struct ServeSummary {
 }
 
 /// Everything a connection needs, shared across them.
-pub(crate) struct Context<B, M> {
-    pub server: Arc<Server<B, M>>,
+pub(crate) struct Context<H> {
+    pub handler: Arc<H>,
     pub config: NetConfig,
     pub auth: Arc<dyn Authenticator>,
     pub shutdown: watch::Receiver<bool>,
@@ -175,23 +184,22 @@ pub(crate) struct Context<B, M> {
 }
 
 /// Serve the wire protocol on `listeners` until `shutdown` completes.
-pub async fn serve<B, M>(
+pub async fn serve<H>(
     listeners: Vec<Listener>,
-    server: Arc<Server<B, M>>,
+    handler: Arc<H>,
     config: NetConfig,
     auth: Arc<dyn Authenticator>,
     shutdown: impl Future<Output = ()>,
 ) -> ServeSummary
 where
-    B: BlobStore + 'static,
-    M: MetaStore + 'static,
+    H: Handler,
 {
     let (stop_tx, stop_rx) = watch::channel(false);
     let slots = Arc::new(Semaphore::new(config.max_connections));
     let grace = config.shutdown_grace;
     let max_connections = u32::try_from(config.max_connections).unwrap_or(u32::MAX);
     let ctx = Arc::new(Context {
-        server,
+        handler,
         config,
         auth,
         shutdown: stop_rx,
@@ -240,10 +248,9 @@ where
     }
 }
 
-async fn accept_loop<B, M>(listener: Listener, ctx: Arc<Context<B, M>>, slots: Arc<Semaphore>)
+async fn accept_loop<H>(listener: Listener, ctx: Arc<Context<H>>, slots: Arc<Semaphore>)
 where
-    B: BlobStore + 'static,
-    M: MetaStore + 'static,
+    H: Handler,
 {
     let mut stop = ctx.shutdown.clone();
     loop {
@@ -278,6 +285,3 @@ where
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -601,6 +601,20 @@ name = "graftwood-daemon"
 version = "0.1.0"
 
 [[package]]
+name = "graftwood-net"
+version = "0.1.0"
+dependencies = [
+ "graftwood-core",
+ "graftwood-proto",
+ "rustls",
+ "rustls-pki-types",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
 name = "graftwood-proto"
 version = "0.1.0"
 dependencies = [
@@ -615,6 +629,7 @@ dependencies = [
  "blake3",
  "graftwood-client",
  "graftwood-core",
+ "graftwood-net",
  "graftwood-proto",
  "graftwood-store",
  "proptest",
@@ -652,6 +667,20 @@ dependencies = [
  "rusty-s3",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "graftwood-tier"
+version = "0.1.0"
+dependencies = [
+ "graftwood-client",
+ "graftwood-core",
+ "graftwood-net",
+ "graftwood-proto",
+ "graftwood-server",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

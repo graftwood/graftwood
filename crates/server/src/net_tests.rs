@@ -10,10 +10,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::oneshot;
 
-use super::frames::{read_frame, write_frame};
-use super::*;
 use crate::InMemoryServer;
 use crate::testutil::repo;
+use graftwood_net::frames::{read_frame, write_frame};
+use graftwood_net::*;
+use std::net::SocketAddr;
 
 const WAIT: Duration = Duration::from_secs(5);
 

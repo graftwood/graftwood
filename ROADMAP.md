@@ -134,7 +134,7 @@ Goal: serve reads from nearby, immutable caches so the server isn't the bottlene
 Exit criteria: failure-isolation test passes and hit rates are measured.
 Depends: Phase 5 (5.2) and 3.8.
 
-- [ ] 6.1 Identical `ObjectService` RPCs across all three tiers, with strictly enforced tiering (daemon talks only to the cache, cache only to the server)
+- [x] 6.1 Identical `ObjectService` RPCs across all three tiers, with strictly enforced tiering (daemon talks only to the cache, cache only to the server)
 - [ ] 6.2 `cache`: regional tree and blob cache, falls through to the server on a miss
 - [ ] 6.3 `cache`: request coalescing and thundering-herd protection
 - [ ] 6.4 `cache`: eviction policy and memory bounds

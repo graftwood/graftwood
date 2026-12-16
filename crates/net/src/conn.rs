@@ -7,11 +7,10 @@ use graftwood_proto::wire::{
     ClientHello, ErrorCode, FrameError, Reply, Request, SUPPORTED_VERSIONS, ServerHello, WireError,
     encode_reply,
 };
-use graftwood_store::{BlobStore, MetaStore};
 use tokio::time::timeout;
 
 use super::frames::{read_frame, write_frame};
-use super::{Context, Stream, TlsAcceptor};
+use super::{Context, Handler, Stream, TlsAcceptor};
 
 /// Hellos are small. Anything bigger is not a hello.
 const MAX_HELLO: usize = 64 * 1024;
@@ -20,14 +19,13 @@ const MAX_HELLO: usize = 64 * 1024;
 const REJECT_TIME: Duration = Duration::from_secs(2);
 
 /// Tell a connection the server is full, and close it.
-pub(super) async fn reject_busy<B, M>(
+pub(super) async fn reject_busy<H>(
     mut stream: Box<dyn Stream>,
     peer: String,
     tls: bool,
-    ctx: Arc<Context<B, M>>,
+    ctx: Arc<Context<H>>,
 ) where
-    B: BlobStore + 'static,
-    M: MetaStore + 'static,
+    H: Handler,
 {
     tracing::warn!(%peer, "rejecting a connection: at capacity");
     let hello = ServerHello::Rejected(WireError::new(
@@ -44,14 +42,13 @@ pub(super) async fn reject_busy<B, M>(
 }
 
 /// Serve one connection to its end.
-pub(super) async fn run<B, M>(
+pub(super) async fn run<H>(
     stream: Box<dyn Stream>,
     peer: String,
     tls: Option<TlsAcceptor>,
-    ctx: Arc<Context<B, M>>,
+    ctx: Arc<Context<H>>,
 ) where
-    B: BlobStore + 'static,
-    M: MetaStore + 'static,
+    H: Handler,
 {
     let mut stream: Box<dyn Stream> = match tls {
         None => stream,
@@ -86,14 +83,13 @@ pub(super) async fn run<B, M>(
 /// Exchange hellos. `Ok(Some(version))` means the client is in, speaking that
 /// protocol version, and `Ok(None)` that it was
 /// refused and told why.
-async fn handshake<B, M>(
+async fn handshake<H>(
     stream: &mut Box<dyn Stream>,
     peer: &str,
-    ctx: &Context<B, M>,
+    ctx: &Context<H>,
 ) -> Result<Option<u16>, FrameError>
 where
-    B: BlobStore + 'static,
-    M: MetaStore + 'static,
+    H: Handler,
 {
     let budget = ctx.config.handshake_timeout;
     let frame = match read_frame(stream, MAX_HELLO, budget, budget).await? {
@@ -140,15 +136,14 @@ where
 /// Answer requests until the client leaves, the connection fails, or the
 /// server shuts down. A request that is running when shutdown starts is
 /// finished and answered first.
-async fn requests<B, M>(
+async fn requests<H>(
     stream: &mut Box<dyn Stream>,
     peer: &str,
     version: u16,
-    ctx: &Arc<Context<B, M>>,
+    ctx: &Arc<Context<H>>,
 ) -> Result<(), FrameError>
 where
-    B: BlobStore + 'static,
-    M: MetaStore + 'static,
+    H: Handler,
 {
     let cfg = &ctx.config;
     let mut stop = ctx.shutdown.clone();
@@ -212,13 +207,12 @@ where
 
 /// Run a request on the blocking pool: operations are synchronous and may wait
 /// on storage or on a ref to move.
-async fn run_blocking<B, M>(ctx: &Arc<Context<B, M>>, request: Request) -> Reply
+async fn run_blocking<H>(ctx: &Arc<Context<H>>, request: Request) -> Reply
 where
-    B: BlobStore + 'static,
-    M: MetaStore + 'static,
+    H: Handler,
 {
-    let server = Arc::clone(&ctx.server);
-    match tokio::task::spawn_blocking(move || server.dispatch(request)).await {
+    let handler = Arc::clone(&ctx.handler);
+    match tokio::task::spawn_blocking(move || handler.handle(request)).await {
         Ok(reply) => reply,
         Err(err) => {
             // A panic inside an operation. Report it and keep the connection.

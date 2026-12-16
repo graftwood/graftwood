@@ -126,7 +126,7 @@ impl Server {
         let addr = format!("127.0.0.1:{}", self.health).parse().unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline {
-            if graftwood_server::process::health::check(addr, Duration::from_secs(1)).is_ok() {
+            if graftwood_server::net::health::check(addr, Duration::from_secs(1)).is_ok() {
                 return Ok(());
             }
             if let Some(status) = self.child.as_mut().unwrap().try_wait().unwrap() {
