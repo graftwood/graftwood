@@ -15,6 +15,7 @@ use tokio::sync::watch;
 
 use super::config::{Config, Secrets};
 use crate::cache::CachingReader;
+use crate::disk::DiskStore;
 use crate::handler::ReadHandler;
 use crate::role::Role;
 use crate::store::MemoryStore;
@@ -193,7 +194,22 @@ fn build_handler(
                 upstream, store,
             ))))
         }
-        Role::Daemon => Err("the daemon's store is built in task 6.5".into()),
+        Role::Daemon => {
+            let dir = config.store.dir.as_deref().expect("validated");
+            let store = DiskStore::open(
+                dir,
+                config.store.disk_mb.saturating_mul(1 << 20),
+                usize::try_from(config.store.memory_mb.saturating_mul(1 << 20))
+                    .unwrap_or(usize::MAX),
+                Duration::from_secs(config.store.absent_ttl_secs),
+            )
+            .map_err(|e| format!("cannot open the object store in {}: {e}", dir.display()))?;
+            Ok(Arc::new(ReadHandler::new(CachingReader::with_limit(
+                upstream,
+                store,
+                config.upstream.max_in_flight,
+            ))))
+        }
         Role::Server => Err("a server is not a tier".into()),
     }
 }

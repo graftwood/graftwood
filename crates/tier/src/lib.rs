@@ -6,6 +6,7 @@
 //! asked for and asks the tier above only for what it lacks.
 
 pub mod cache;
+pub mod disk;
 pub mod handler;
 pub mod process;
 pub mod role;

@@ -305,6 +305,24 @@ impl DiskCache {
         }
     }
 
+    /// A blob's storage frame exactly as stored, if cached, after checking it
+    /// is `id`. A server tier sends frames as they are.
+    pub fn get_blob_frame(&self, id: &BlobId) -> Option<Vec<u8>> {
+        let key = (Kind::Blob, *id.as_bytes());
+        let Some(frame) = self.read(key) else {
+            self.misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        };
+        if open_blob_frame(id, &frame).is_ok() {
+            self.hits.fetch_add(1, Ordering::Relaxed);
+            Some(frame)
+        } else {
+            self.discard(key);
+            self.misses.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+    }
+
     pub fn contains_blob(&self, id: &BlobId) -> bool {
         self.index
             .lock()
