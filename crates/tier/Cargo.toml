@@ -1,0 +1,19 @@
+[package]
+name = "graftwood-tier"
+description = "What the cache and daemon tiers share: roles, upstream connections, and the read-through object service"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+graftwood-client.workspace = true
+graftwood-core.workspace = true
+graftwood-net.workspace = true
+graftwood-proto.workspace = true
+tracing = "0.1.45"
+
+[dev-dependencies]
+graftwood-server = { path = "../server" }
+tempfile = "3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }

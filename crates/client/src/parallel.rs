@@ -14,9 +14,8 @@
 //!   it arrives, so a job that fails or is interrupted keeps everything it
 //!   finished, and running it again fetches only what is left.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 
 use graftwood_core::{Blob, BlobId, ChangesetId, RepoId, RepoPath, Tree, TreeEntry, TreeId};
 use graftwood_proto::FileEntry;
@@ -24,58 +23,18 @@ use graftwood_proto::FileEntry;
 use crate::ClientError;
 use crate::cache::DiskCache;
 use crate::fetch::{FetchReport, ObjectSource, Selector};
+use crate::pool::{Coalescer, Pool};
 
 type Result<T> = std::result::Result<T, ClientError>;
 
-/// How hard to try before giving up on a transient failure.
-#[derive(Clone, Copy, Debug)]
-pub struct RetryPolicy {
-    /// Tries per object, including the first.
-    pub attempts: u32,
-    pub first_pause: Duration,
-    pub longest_pause: Duration,
-}
-
-impl Default for RetryPolicy {
-    fn default() -> Self {
-        Self {
-            attempts: 5,
-            first_pause: Duration::from_millis(100),
-            longest_pause: Duration::from_secs(5),
-        }
-    }
-}
-
-impl RetryPolicy {
-    fn pause(&self, attempt: u32) -> Duration {
-        self.first_pause
-            .saturating_mul(1 << attempt.min(16))
-            .min(self.longest_pause)
-    }
-}
-
-/// One request in flight that others may be waiting on.
-struct Flight<T> {
-    result: Mutex<Option<std::result::Result<T, String>>>,
-    done: Condvar,
-}
-
-struct Pool<S> {
-    idle: Vec<S>,
-    /// Connections idle or in use.
-    open: usize,
-}
+pub use crate::pool::RetryPolicy;
 
 pub struct SharedFetcher<S, F> {
-    factory: F,
+    pool: Pool<S, F>,
     cache: Arc<DiskCache>,
     repo: RepoId,
-    retry: RetryPolicy,
-    max_connections: usize,
-    pool: Mutex<Pool<S>>,
-    pool_changed: Condvar,
-    blobs: Mutex<HashMap<BlobId, Arc<Flight<Arc<Blob>>>>>,
-    trees: Mutex<HashMap<TreeId, Arc<Flight<Arc<Tree>>>>>,
+    blobs: Coalescer<BlobId, Arc<Blob>>,
+    trees: Coalescer<TreeId, Arc<Tree>>,
     report: Mutex<FetchReport>,
 }
 
@@ -92,18 +51,11 @@ where
         retry: RetryPolicy,
     ) -> Self {
         Self {
-            factory,
+            pool: Pool::new(factory, max_connections, retry),
             cache,
             repo,
-            retry,
-            max_connections: max_connections.max(1),
-            pool: Mutex::new(Pool {
-                idle: Vec::new(),
-                open: 0,
-            }),
-            pool_changed: Condvar::new(),
-            blobs: Mutex::new(HashMap::new()),
-            trees: Mutex::new(HashMap::new()),
+            blobs: Coalescer::new(),
+            trees: Coalescer::new(),
             report: Mutex::new(FetchReport::default()),
         }
     }
@@ -112,124 +64,17 @@ where
         *self.report.lock().unwrap()
     }
 
-    /// Borrow a connection, making one if there is room, else waiting for one
-    /// to come back.
-    fn checkout(&self) -> Result<S> {
-        let mut pool = self.pool.lock().unwrap();
-        loop {
-            if let Some(source) = pool.idle.pop() {
-                return Ok(source);
-            }
-            if pool.open < self.max_connections {
-                pool.open += 1;
-                drop(pool);
-                return (self.factory)().inspect_err(|_| {
-                    self.pool.lock().unwrap().open -= 1;
-                    self.pool_changed.notify_one();
-                });
-            }
-            pool = self.pool_changed.wait(pool).unwrap();
-        }
-    }
-
-    fn give_back(&self, source: S) {
-        self.pool.lock().unwrap().idle.push(source);
-        self.pool_changed.notify_one();
-    }
-
-    /// A connection that failed is not reused.
-    fn discard(&self, source: S) {
-        drop(source);
-        self.pool.lock().unwrap().open -= 1;
-        self.pool_changed.notify_one();
-    }
-
-    /// Run `request` on a connection, retrying transient failures on new ones.
-    fn with_retries<T>(&self, mut request: impl FnMut(&mut S) -> Result<T>) -> Result<T> {
-        let mut attempt = 0;
-        loop {
-            let outcome = match self.checkout() {
-                Ok(mut source) => match request(&mut source) {
-                    Ok(value) => {
-                        self.give_back(source);
-                        return Ok(value);
-                    }
-                    Err(err) if err.is_transient() => {
-                        self.discard(source);
-                        err
-                    }
-                    Err(err) => {
-                        // The connection is fine, the request is not.
-                        self.give_back(source);
-                        return Err(err);
-                    }
-                },
-                Err(err) if err.is_transient() => err,
-                Err(err) => return Err(err),
-            };
-            attempt += 1;
-            if attempt >= self.retry.attempts {
-                return Err(outcome);
-            }
-            std::thread::sleep(self.retry.pause(attempt - 1));
-        }
-    }
-
-    /// Run `fetch` once however many threads ask for `key` at once. The first
-    /// to ask does the work, and the rest wait for its answer.
-    fn coalesced<K: Copy + Eq + std::hash::Hash, T: Clone>(
-        &self,
-        flights: &Mutex<HashMap<K, Arc<Flight<T>>>>,
-        key: K,
-        fetch: impl FnOnce() -> Result<T>,
-    ) -> Result<T> {
-        let (flight, leader) = {
-            let mut map = flights.lock().unwrap();
-            match map.get(&key) {
-                Some(existing) => (Arc::clone(existing), false),
-                None => {
-                    let flight = Arc::new(Flight {
-                        result: Mutex::new(None),
-                        done: Condvar::new(),
-                    });
-                    map.insert(key, Arc::clone(&flight));
-                    (flight, true)
-                }
-            }
-        };
-        if leader {
-            let outcome = fetch();
-            *flight.result.lock().unwrap() = Some(match &outcome {
-                Ok(value) => Ok(value.clone()),
-                Err(err) => Err(err.to_string()),
-            });
-            flights.lock().unwrap().remove(&key);
-            flight.done.notify_all();
-            return outcome;
-        }
-        let mut result = flight.result.lock().unwrap();
-        while result.is_none() {
-            result = flight.done.wait(result).unwrap();
-        }
-        match result.as_ref().unwrap() {
-            Ok(value) => Ok(value.clone()),
-            Err(message) => Err(ClientError::Protocol(format!(
-                "a shared request failed: {message}"
-            ))),
-        }
-    }
-
     pub fn tree(&self, id: &TreeId) -> Result<Arc<Tree>> {
         if let Some(tree) = self.cache.get_tree(id) {
             self.report.lock().unwrap().trees_cached += 1;
             return Ok(Arc::new(tree));
         }
-        self.coalesced(&self.trees, *id, || {
+        self.trees.run(*id, || {
             // Another thread may have finished while this one was queueing.
             if let Some(tree) = self.cache.get_tree(id) {
                 return Ok(Arc::new(tree));
             }
-            let tree = self.with_retries(|s| {
+            let tree = self.pool.with_retries(|s| {
                 s.tree(&self.repo, id)?
                     .ok_or_else(|| ClientError::NotFound(format!("the server has no tree {id}")))
             })?;
@@ -249,11 +94,11 @@ where
             self.report.lock().unwrap().blobs_cached += 1;
             return Ok(Arc::new(blob));
         }
-        self.coalesced(&self.blobs, *id, || {
+        self.blobs.run(*id, || {
             if let Some(blob) = self.cache.get_blob(id) {
                 return Ok(Arc::new(blob));
             }
-            let (frame, blob) = self.with_retries(|s| {
+            let (frame, blob) = self.pool.with_retries(|s| {
                 s.blob(&self.repo, id)?
                     .ok_or_else(|| ClientError::NotFound(format!("the server has no blob {id}")))
             })?;
@@ -371,7 +216,7 @@ where
         selector: &(dyn Selector + Sync),
         threads: usize,
     ) -> Result<Vec<(RepoPath, FileEntry)>> {
-        let root = self.with_retries(|s| {
+        let root = self.pool.with_retries(|s| {
             s.root_tree(&self.repo, changeset)?.ok_or_else(|| {
                 ClientError::NotFound(format!("the server has no changeset {changeset}"))
             })
@@ -386,6 +231,7 @@ where
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+    use std::time::Duration;
 
     use super::*;
     use crate::fetch::All;

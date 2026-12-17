@@ -13,10 +13,10 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 use super::config::{Blobs, Config, Secrets};
-use super::health;
 use crate::Server;
 use crate::derive::{KINDS, Maintenance};
 use crate::net::{AllowAll, Authenticator, Listener, StaticToken, serve, tls};
+use graftwood_net::health;
 
 const USAGE: &str = "\
 graftwood-server: the graftwood server

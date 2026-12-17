@@ -23,7 +23,6 @@ pub mod land;
 pub mod limits;
 pub mod merge;
 pub mod merge_op;
-pub mod net;
 pub mod path_history;
 pub mod process;
 pub mod rebase;
@@ -37,6 +36,8 @@ pub mod tree_ops;
 pub mod unlanded;
 
 #[cfg(test)]
+mod net_tests;
+#[cfg(test)]
 pub(crate) mod testutil;
 
 use std::sync::Arc;
@@ -44,6 +45,8 @@ use std::sync::Arc;
 use graftwood_store::{BlobStore, MemoryStore, MetaStore};
 
 pub use graftwood_core::linediff;
+/// The transport, shared with the other tiers (`graftwood-net`).
+pub use graftwood_net as net;
 
 pub use create::{CreatedChangeset, NewChangeset};
 pub use diff::{DiffEntry, MergeBaseDiff};

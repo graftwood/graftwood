@@ -69,6 +69,12 @@ fn count(value: u64) -> usize {
     usize::try_from(value).unwrap_or(usize::MAX)
 }
 
+impl<B: BlobStore + 'static, M: MetaStore + 'static> graftwood_net::Handler for Server<B, M> {
+    fn handle(&self, request: Request) -> Reply {
+        self.dispatch(request)
+    }
+}
+
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// A blob's storage frame, checked against its ID before it is returned so
     /// damaged storage is reported and never sent.
