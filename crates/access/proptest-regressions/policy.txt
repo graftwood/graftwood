@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 7c6739934bc8f7b31cc837a0458771fe3b2dfd89b3502c7a9b110287002b8515 # shrinks to rules = [M { scope: [], who: 1, allow: true, perm: Write }, M { scope: [], who: 1, allow: false, perm: Write }]
