@@ -87,12 +87,20 @@ struct Daemon(Option<Child>);
 
 impl Daemon {
     fn start(dir: &std::path::Path, upstream: SocketAddr) -> (Self, std::path::PathBuf) {
+        Self::start_with(dir, upstream, "")
+    }
+
+    fn start_with(
+        dir: &std::path::Path,
+        upstream: SocketAddr,
+        extra: &str,
+    ) -> (Self, std::path::PathBuf) {
         let socket = dir.join("gw.sock");
         let config = dir.join("daemon.toml");
         std::fs::write(
             &config,
             format!(
-                "[listen]\nunix = \"{}\"\n[upstream]\naddress = \"{upstream}\"\nattempts = 2\n[store]\ndir = \"{}\"\ndisk_mb = 16\nmemory_mb = 16\n",
+                "[listen]\nunix = \"{}\"\n[upstream]\naddress = \"{upstream}\"\nattempts = 2\n[store]\ndir = \"{}\"\ndisk_mb = 16\nmemory_mb = 16\n{extra}",
                 socket.display(),
                 dir.join("objects").display()
             ),
@@ -238,4 +246,86 @@ fn a_daemon_refuses_a_server_as_its_upstream_and_a_missing_store_dir() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("store.dir"));
+}
+
+#[test]
+fn a_new_node_given_a_snapshot_warms_itself_and_then_needs_nothing_above() {
+    use graftwood_core::{Change, FileMode, RepoPath};
+    use graftwood_proto::NewChangeset;
+
+    let backing = InMemoryServer::in_memory();
+    let mut blobs = Vec::new();
+    let mut changes = Vec::new();
+    for i in 0..5 {
+        let id = backing
+            .upload_blob(&repo(), format!("file number {i}").into_bytes())
+            .unwrap();
+        blobs.push(id);
+        changes.push(Change::Upsert {
+            path: RepoPath::new(&format!("src/f{i}.txt")).unwrap(),
+            blob: id,
+            mode: FileMode::Regular,
+        });
+    }
+    let revision = backing
+        .create_changeset(
+            &repo(),
+            NewChangeset {
+                parents: vec![],
+                changes,
+                author: "t".into(),
+                message: "m".into(),
+                timestamp_secs: 1,
+            },
+        )
+        .unwrap()
+        .id;
+    let server = Node::start(Role::Server, Arc::new(backing));
+    let cache = cache_over(&server);
+    let dir = tempfile::tempdir().unwrap();
+    let snapshot = dir.path().join("baked-into-the-image");
+    std::fs::write(
+        &snapshot,
+        format!("graftwood-snapshot 1\n{} project\n", revision.to_hex()),
+    )
+    .unwrap();
+
+    let (mut daemon, socket) = Daemon::start_with(
+        dir.path(),
+        cache.addr,
+        &format!(
+            "[warm]\nsnapshot = \"{}\"\nrefresh_secs = 3600\n",
+            snapshot.display()
+        ),
+    );
+    let _ = daemon.wait_for(&socket);
+    // Warming happens on its own: wait for the objects to reach the disk.
+    let blobs_dir = dir.path().join("objects/blobs");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let count = || {
+        std::fs::read_dir(&blobs_dir)
+            .map(|shards| {
+                shards
+                    .flatten()
+                    .map(|s| std::fs::read_dir(s.path()).map(|f| f.count()).unwrap_or(0))
+                    .sum::<usize>()
+            })
+            .unwrap_or(0)
+    };
+    while count() < 5 {
+        assert!(Instant::now() < deadline, "the daemon never warmed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Everything above goes away. The daemon still serves the revision.
+    drop(cache);
+    drop(server);
+    let mut job = Client::connect_unix(&socket, &Options::default()).unwrap();
+    for (i, id) in blobs.iter().enumerate() {
+        assert_eq!(
+            job.get_blob(&repo(), id).unwrap().unwrap(),
+            format!("file number {i}").into_bytes()
+        );
+    }
+    assert!(daemon.terminate().success());
 }

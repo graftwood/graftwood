@@ -37,6 +37,7 @@ pub struct Config {
     pub tls: Option<Tls>,
     pub upstream: Upstream,
     pub store: Store,
+    pub warm: Warm,
     pub limits: Limits,
     pub log: Log,
     pub health: Health,
@@ -107,6 +108,36 @@ impl Default for Store {
             absent_ttl_secs: 5,
             dir: None,
             disk_mb: 10 * 1024,
+        }
+    }
+}
+
+/// A daemon's warm start (ADR 0044).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Warm {
+    pub enabled: bool,
+    /// Where the snapshot of recently read revisions is kept. Defaults to
+    /// `snapshot` inside `store.dir`. Put one here before a node starts to
+    /// have it warm from the beginning.
+    pub snapshot: Option<PathBuf>,
+    /// How often the snapshot is rewritten and the store re-warmed.
+    pub refresh_secs: u64,
+    /// How many recent revisions the snapshot holds.
+    pub roots: usize,
+    /// How many mebibytes of blobs to fetch ahead of need. Trees are always
+    /// fetched in full.
+    pub blob_mb: u64,
+}
+
+impl Default for Warm {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            snapshot: None,
+            refresh_secs: 300,
+            roots: 8,
+            blob_mb: 256,
         }
     }
 }
@@ -265,6 +296,9 @@ impl Config {
         }
         if role == Role::Daemon && self.store.dir.is_none() {
             return err("a daemon keeps objects on disk: set store.dir to a directory");
+        }
+        if self.warm.refresh_secs == 0 || self.warm.roots == 0 {
+            return err("warm.refresh_secs and warm.roots must be at least 1");
         }
         if self.store.memory_mb == 0
             || self.store.disk_mb == 0
