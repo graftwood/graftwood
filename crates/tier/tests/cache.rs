@@ -4,7 +4,6 @@
 mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use common::*;
@@ -126,8 +125,8 @@ fn what_the_cache_has_seen_it_does_not_ask_for_again() {
         4,
         "and the server was not asked again"
     );
-    let [hits, misses, ..] = w.reader_handle.reader().counters.snapshot();
-    assert_eq!((hits, misses), (20, 4));
+    let counters = &w.reader_handle.reader().counters;
+    assert_eq!((counters.hits(), counters.upstream_requests()), (20, 4));
     // A second client of the same cache benefits too.
     let mut other = w.cache.client();
     assert_eq!(ask(&mut other, requests[3].clone()), first[3]);
@@ -302,12 +301,5 @@ fn a_server_that_sends_the_wrong_object_is_not_believed_or_remembered() {
     );
     let store = w.reader_handle.reader().store();
     assert_eq!(store.len(), 1);
-    let _ = (
-        w.reader_handle
-            .reader()
-            .counters
-            .misses
-            .load(Ordering::Relaxed),
-        &w.server,
-    );
+    let _ = &w.server;
 }

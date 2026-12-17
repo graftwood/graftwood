@@ -67,6 +67,9 @@ pub struct Upstream {
     pub max_connections: usize,
     pub timeout_secs: u64,
     pub attempts: u32,
+    /// The most fetches from the tier above under way at once. Beyond that,
+    /// requests are refused as unavailable instead of queueing without limit.
+    pub max_in_flight: usize,
 }
 
 impl Default for Upstream {
@@ -77,6 +80,7 @@ impl Default for Upstream {
             max_connections: 16,
             timeout_secs: 30,
             attempts: 3,
+            max_in_flight: 256,
         }
     }
 }

@@ -147,7 +147,8 @@ where
 
 /// One request in flight that others may be waiting on.
 struct Flight<T> {
-    result: Mutex<Option<std::result::Result<T, String>>>,
+    /// The answer, or the failure's text and whether trying again could help.
+    result: Mutex<Option<std::result::Result<T, (String, bool)>>>,
     done: Condvar,
 }
 
@@ -165,7 +166,7 @@ impl<K, T> Default for Coalescer<K, T> {
     }
 }
 
-impl<K: Copy + Eq + std::hash::Hash, T: Clone> Coalescer<K, T> {
+impl<K: Clone + Eq + std::hash::Hash, T: Clone> Coalescer<K, T> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -182,7 +183,7 @@ impl<K: Copy + Eq + std::hash::Hash, T: Clone> Coalescer<K, T> {
                         result: Mutex::new(None),
                         done: Condvar::new(),
                     });
-                    map.insert(key, Arc::clone(&flight));
+                    map.insert(key.clone(), Arc::clone(&flight));
                     (flight, true)
                 }
             }
@@ -191,7 +192,7 @@ impl<K: Copy + Eq + std::hash::Hash, T: Clone> Coalescer<K, T> {
             let outcome = fetch();
             *flight.result.lock().unwrap() = Some(match &outcome {
                 Ok(value) => Ok(value.clone()),
-                Err(err) => Err(err.to_string()),
+                Err(err) => Err((err.to_string(), err.is_transient())),
             });
             self.flights.lock().unwrap().remove(&key);
             flight.done.notify_all();
@@ -203,9 +204,12 @@ impl<K: Copy + Eq + std::hash::Hash, T: Clone> Coalescer<K, T> {
         }
         let shared = match result.as_ref().unwrap() {
             Ok(value) => Ok(value.clone()),
-            // A follower gets the leader's failure as a transient one if it
-            // was, so it knows whether trying again could help.
-            Err(message) => Err(ClientError::Protocol(format!(
+            // A follower is told the leader's failure in the same terms: if
+            // trying again could help the leader, it can help the follower.
+            Err((message, true)) => Err(ClientError::Io(std::io::Error::other(format!(
+                "a shared request failed: {message}"
+            )))),
+            Err((message, false)) => Err(ClientError::Protocol(format!(
                 "a shared request failed: {message}"
             ))),
         };

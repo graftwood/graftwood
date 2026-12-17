@@ -115,6 +115,11 @@ pub struct Counting<H> {
     pub inner: H,
     pub by_op: [AtomicU64; 32],
     pub total: AtomicU64,
+    /// How long each object read takes, to make the server slow.
+    pub delay: std::sync::Mutex<Duration>,
+    pub current: std::sync::atomic::AtomicUsize,
+    /// The most requests that were ever being handled at once.
+    pub peak: std::sync::atomic::AtomicUsize,
 }
 
 impl<H> Counting<H> {
@@ -123,11 +128,22 @@ impl<H> Counting<H> {
             inner,
             by_op: std::array::from_fn(|_| AtomicU64::new(0)),
             total: AtomicU64::new(0),
+            delay: std::sync::Mutex::new(Duration::ZERO),
+            current: std::sync::atomic::AtomicUsize::new(0),
+            peak: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     pub fn count(&self, op: u8) -> u64 {
         self.by_op[usize::from(op)].load(Ordering::SeqCst)
+    }
+
+    pub fn set_delay(&self, delay: Duration) {
+        *self.delay.lock().unwrap() = delay;
+    }
+
+    pub fn peak(&self) -> usize {
+        self.peak.load(Ordering::SeqCst)
     }
 
     pub fn total(&self) -> u64 {
@@ -144,6 +160,14 @@ impl<H: Handler> Handler for Counting<H> {
     fn handle(&self, request: Request) -> Reply {
         self.by_op[usize::from(request.opcode())].fetch_add(1, Ordering::SeqCst);
         self.total.fetch_add(1, Ordering::SeqCst);
-        self.inner.handle(request)
+        let now = self.current.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(now, Ordering::SeqCst);
+        let delay = *self.delay.lock().unwrap();
+        if request.opcode() >= 1 && request.opcode() <= 4 {
+            std::thread::sleep(delay);
+        }
+        let reply = self.inner.handle(request);
+        self.current.fetch_sub(1, Ordering::SeqCst);
+        reply
     }
 }

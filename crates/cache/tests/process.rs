@@ -17,11 +17,11 @@ const BIN: &str = env!("CARGO_BIN_EXE_graftwood-cache");
 fn free_port() -> u16 {
     use std::sync::atomic::{AtomicU16, Ordering};
     static NEXT: AtomicU16 = AtomicU16::new(0);
-    let start = 31_000 + (std::process::id() % 8_000) as u16 * 2;
+    let start = 15_000 + (std::process::id() % 4_000) as u16 * 2;
     let _ = NEXT.compare_exchange(0, start, Ordering::SeqCst, Ordering::SeqCst);
     loop {
         let port = NEXT.fetch_add(1, Ordering::SeqCst);
-        assert!(port < 40_000, "ran out of test ports");
+        assert!(port < 32_000, "ran out of test ports");
         if TcpListener::bind(("127.0.0.1", port)).is_ok() {
             return port;
         }
