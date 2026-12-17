@@ -50,6 +50,29 @@ pub enum Lookup {
     Miss,
 }
 
+/// Somewhere a tier keeps what it has been told.
+pub trait ObjectStore: Send + Sync {
+    fn get(&self, key: &Key) -> Lookup;
+    /// Remember an object. Returns whether it was kept.
+    fn put(&self, key: Key, value: Value) -> bool;
+    /// Remember that the tier above has no such object.
+    fn put_absent(&self, key: Key);
+}
+
+impl ObjectStore for MemoryStore {
+    fn get(&self, key: &Key) -> Lookup {
+        MemoryStore::get(self, key)
+    }
+
+    fn put(&self, key: Key, value: Value) -> bool {
+        MemoryStore::put(self, key, value)
+    }
+
+    fn put_absent(&self, key: Key) {
+        MemoryStore::put_absent(self, key);
+    }
+}
+
 const NIL: usize = usize::MAX;
 
 /// What each entry costs beyond its content: the key, the map and list links.

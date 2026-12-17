@@ -11,7 +11,7 @@ use graftwood_core::{BlobId, Changeset, ChangesetId, RepoId, Tree, TreeId};
 use graftwood_proto::wire::WireError;
 
 use crate::handler::ObjectReader;
-use crate::store::{Key, Lookup, MemoryStore, Value};
+use crate::store::{Key, Lookup, MemoryStore, ObjectStore, Value};
 use crate::upstream::Upstream;
 
 /// What has been done.
@@ -58,21 +58,21 @@ impl Counters {
 /// unbounded queue of waiting threads and a flood on the server.
 pub const DEFAULT_MAX_IN_FLIGHT: usize = 256;
 
-pub struct CachingReader<U> {
+pub struct CachingReader<U, S = MemoryStore> {
     upstream: U,
-    store: MemoryStore,
+    store: S,
     herd: Coalescer<Key, Option<Value>>,
     in_flight: AtomicUsize,
     max_in_flight: usize,
     pub counters: Arc<Counters>,
 }
 
-impl<U: Upstream + 'static> CachingReader<U> {
-    pub fn new(upstream: U, store: MemoryStore) -> Self {
+impl<U: Upstream + 'static, S: ObjectStore> CachingReader<U, S> {
+    pub fn new(upstream: U, store: S) -> Self {
         Self::with_limit(upstream, store, DEFAULT_MAX_IN_FLIGHT)
     }
 
-    pub fn with_limit(upstream: U, store: MemoryStore, max_in_flight: usize) -> Self {
+    pub fn with_limit(upstream: U, store: S, max_in_flight: usize) -> Self {
         Self {
             upstream,
             store,
@@ -83,7 +83,7 @@ impl<U: Upstream + 'static> CachingReader<U> {
         }
     }
 
-    pub fn store(&self) -> &MemoryStore {
+    pub fn store(&self) -> &S {
         &self.store
     }
 
@@ -145,7 +145,7 @@ impl<U: Upstream + 'static> CachingReader<U> {
     }
 }
 
-impl<U: Upstream + 'static> ObjectReader for CachingReader<U> {
+impl<U: Upstream + 'static, S: ObjectStore + 'static> ObjectReader for CachingReader<U, S> {
     fn changeset(&self, repo: &RepoId, id: &ChangesetId) -> Result<Option<Changeset>, ClientError> {
         let found = self.fetch(Key::Changeset(repo.clone(), *id), |up| {
             Ok(up

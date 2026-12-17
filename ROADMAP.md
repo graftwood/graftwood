@@ -138,7 +138,7 @@ Depends: Phase 5 (5.2) and 3.8.
 - [x] 6.2 `cache`: regional tree and blob cache, falls through to the server on a miss
 - [x] 6.3 `cache`: request coalescing and thundering-herd protection
 - [x] 6.4 `cache`: eviction policy and memory bounds
-- [ ] 6.5 `daemon`: per-node shared object store with a socket API
+- [x] 6.5 `daemon`: per-node shared object store with a socket API
 - [ ] 6.6 `daemon`: periodically refreshed snapshot as a warm start
 - [ ] 6.7 Hit-rate metrics per tier (target above 99%)
 - [ ] 6.8 Failure-domain isolation test: a cache outage must not overwhelm the server

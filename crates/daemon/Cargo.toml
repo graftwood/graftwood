@@ -12,3 +12,13 @@ path = "src/main.rs"
 
 [dependencies]
 graftwood-tier = { path = "../tier" }
+
+[dev-dependencies]
+graftwood-tier = { path = "../tier" }
+graftwood-client.workspace = true
+graftwood-core.workspace = true
+graftwood-net.workspace = true
+graftwood-proto.workspace = true
+graftwood-server = { path = "../server" }
+tempfile = "3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }

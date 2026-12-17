@@ -610,7 +610,14 @@ dependencies = [
 name = "graftwood-daemon"
 version = "0.1.0"
 dependencies = [
+ "graftwood-client",
+ "graftwood-core",
+ "graftwood-net",
+ "graftwood-proto",
+ "graftwood-server",
  "graftwood-tier",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

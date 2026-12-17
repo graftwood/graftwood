@@ -92,6 +92,12 @@ pub struct Store {
     pub memory_mb: u64,
     /// How long a note that an object does not exist is believed.
     pub absent_ttl_secs: u64,
+    /// A daemon keeps trees and blobs in this directory (required for a
+    /// daemon, unused by a cache). `memory_mb` then bounds only its small
+    /// objects.
+    pub dir: Option<PathBuf>,
+    /// The most mebibytes of trees and blobs a daemon keeps on disk.
+    pub disk_mb: u64,
 }
 
 impl Default for Store {
@@ -99,6 +105,8 @@ impl Default for Store {
         Self {
             memory_mb: 1024,
             absent_ttl_secs: 5,
+            dir: None,
+            disk_mb: 10 * 1024,
         }
     }
 }
@@ -180,7 +188,7 @@ impl Config {
     }
 
     /// `GRAFTWOOD_LISTEN_TCP`, `GRAFTWOOD_LISTEN_UNIX`, `GRAFTWOOD_UPSTREAM`,
-    /// `GRAFTWOOD_HEALTH_LISTEN`, `GRAFTWOOD_LOG` and `GRAFTWOOD_LOG_FORMAT`
+    /// `GRAFTWOOD_STORE_DIR`, `GRAFTWOOD_HEALTH_LISTEN`, `GRAFTWOOD_LOG` and `GRAFTWOOD_LOG_FORMAT`
     /// override the file.
     pub fn apply_env(&mut self, env: &HashMap<String, String>) {
         let get = |n: &str| env.get(n).filter(|v| !v.is_empty()).cloned();
@@ -192,6 +200,9 @@ impl Config {
         }
         if let Some(v) = get("GRAFTWOOD_UPSTREAM") {
             self.upstream.address = Some(v);
+        }
+        if let Some(v) = get("GRAFTWOOD_STORE_DIR") {
+            self.store.dir = Some(v.into());
         }
         if let Some(v) = get("GRAFTWOOD_HEALTH_LISTEN") {
             self.health.listen = Some(v);
@@ -252,13 +263,17 @@ impl Config {
                 self.log.format
             ));
         }
+        if role == Role::Daemon && self.store.dir.is_none() {
+            return err("a daemon keeps objects on disk: set store.dir to a directory");
+        }
         if self.store.memory_mb == 0
+            || self.store.disk_mb == 0
             || self.limits.max_connections == 0
             || self.upstream.max_connections == 0
             || self.upstream.attempts == 0
         {
             return err(
-                "store.memory_mb, limits.max_connections, upstream.max_connections and upstream.attempts must be at least 1",
+                "store.memory_mb, store.disk_mb, limits.max_connections, upstream.max_connections and upstream.attempts must be at least 1",
             );
         }
         Ok(())
@@ -295,9 +310,17 @@ mod tests {
 
     #[test]
     fn a_minimal_config_is_valid_for_a_cache_and_a_daemon() {
-        for role in [Role::Cache, Role::Daemon] {
-            base().validate(role, &secrets(false)).unwrap();
-        }
+        base().validate(Role::Cache, &secrets(false)).unwrap();
+        let mut daemon = base();
+        assert!(
+            daemon
+                .validate(Role::Daemon, &secrets(false))
+                .unwrap_err()
+                .0
+                .contains("store.dir")
+        );
+        daemon.store.dir = Some("/var/cache/graftwood".into());
+        daemon.validate(Role::Daemon, &secrets(false)).unwrap();
         assert!(base().validate(Role::Server, &secrets(false)).is_err());
     }
 
