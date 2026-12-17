@@ -8,6 +8,7 @@
 pub mod cache;
 pub mod disk;
 pub mod handler;
+pub mod metrics;
 pub mod process;
 pub mod role;
 pub mod store;

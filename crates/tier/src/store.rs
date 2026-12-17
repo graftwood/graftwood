@@ -57,6 +57,8 @@ pub trait ObjectStore: Send + Sync {
     fn put(&self, key: Key, value: Value) -> bool;
     /// Remember that the tier above has no such object.
     fn put_absent(&self, key: Key);
+    /// Report what the store holds and has evicted.
+    fn report(&self, _out: &mut crate::metrics::Prom) {}
 }
 
 impl ObjectStore for MemoryStore {
@@ -70,6 +72,27 @@ impl ObjectStore for MemoryStore {
 
     fn put_absent(&self, key: Key) {
         MemoryStore::put_absent(self, key);
+    }
+
+    fn report(&self, out: &mut crate::metrics::Prom) {
+        let s = self.stats();
+        out.gauge("store_memory_bytes", "Bytes held in memory.", s.bytes);
+        out.gauge(
+            "store_memory_limit_bytes",
+            "The memory bound.",
+            self.max_bytes(),
+        );
+        out.gauge("store_memory_entries", "Entries held in memory.", s.entries);
+        out.counter(
+            "store_memory_evictions_total",
+            "Entries evicted from memory.",
+            s.evictions,
+        );
+        out.counter(
+            "store_memory_rejected_total",
+            "Objects too big to keep in memory.",
+            s.rejected,
+        );
     }
 }
 

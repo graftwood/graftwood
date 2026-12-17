@@ -274,3 +274,37 @@ fn configuration_mistakes_exit_2_with_a_clear_message() {
     assert_eq!(run(&["--config", "/no/such.toml"], &[]).0, 2);
     assert_eq!(run(&["--version"], &[]).0, 0);
 }
+
+#[test]
+fn the_cache_reports_its_hit_rate_at_metrics() {
+    let backing = InMemoryServer::in_memory();
+    let blob = backing.upload_blob(&repo(), b"measured".to_vec()).unwrap();
+    let server = Server::start(0, backing);
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::start(&dir, &format!("127.0.0.1:{}", server.port));
+    cache.wait_healthy().unwrap();
+    let mut c = cache.client();
+    for _ in 0..100 {
+        assert!(c.get_blob(&repo(), &blob).unwrap().is_some());
+    }
+    let addr = format!("127.0.0.1:{}", cache.health).parse().unwrap();
+    let text = graftwood_net::health::get(addr, "/metrics", Duration::from_secs(2)).unwrap();
+    assert!(
+        text.contains("graftwood_upstream_requests_total{tier=\"cache\"} 1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("graftwood_requests_answered_here_total{tier=\"cache\"} 99\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("graftwood_hit_rate{tier=\"cache\"} 0.99\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("graftwood_store_memory_limit_bytes{tier=\"cache\"} 16777216\n"),
+        "{text}"
+    );
+    // Only /healthz and /metrics are answered.
+    assert!(graftwood_net::health::get(addr, "/other", Duration::from_secs(2)).is_err());
+}

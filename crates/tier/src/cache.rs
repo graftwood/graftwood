@@ -192,3 +192,54 @@ impl<U: Upstream + 'static, S: ObjectStore + 'static> ObjectReader for CachingRe
         }))
     }
 }
+
+impl Counters {
+    /// Requests answered here (remembered objects, remembered absences, and
+    /// those that waited for a fetch already under way) and fetches made of
+    /// the tier above. A refused request is neither.
+    pub fn answered_here(&self) -> u64 {
+        self.hits() + self.absent_hits.load(Ordering::Relaxed) + self.coalesced()
+    }
+
+    pub fn hit_rate(&self) -> f64 {
+        crate::metrics::hit_rate(self.answered_here(), self.upstream_requests())
+    }
+}
+
+impl<U: Upstream + 'static, S: ObjectStore> crate::metrics::Metered for CachingReader<U, S> {
+    fn report(&self, out: &mut crate::metrics::Prom) {
+        let c = &self.counters;
+        out.counter(
+            "requests_answered_here_total",
+            "Object requests answered without asking the tier above.",
+            c.answered_here(),
+        );
+        out.counter(
+            "upstream_requests_total",
+            "Fetches made of the tier above.",
+            c.upstream_requests(),
+        );
+        out.counter(
+            "coalesced_total",
+            "Requests that shared a fetch already under way.",
+            c.coalesced(),
+        );
+        out.counter(
+            "absent_hits_total",
+            "Requests answered from a note that the object does not exist.",
+            c.absent_hits.load(Ordering::Relaxed),
+        );
+        out.counter(
+            "shed_total",
+            "Requests refused because too many fetches were under way.",
+            c.shed(),
+        );
+        out.gauge("hit_rate", "The share of object requests answered without asking the tier above (target above 0.99).", c.hit_rate());
+        out.gauge(
+            "upstream_in_flight",
+            "Fetches under way now.",
+            self.in_flight.load(Ordering::Relaxed),
+        );
+        self.store.report(out);
+    }
+}

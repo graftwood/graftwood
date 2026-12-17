@@ -23,7 +23,19 @@ const MAX_REQUEST: usize = 4096;
 const IO_TIME: Duration = Duration::from_secs(2);
 const MAX_CONCURRENT: usize = 64;
 
-pub async fn serve(listener: TcpListener, probe: Probe, mut stop: watch::Receiver<bool>) {
+/// Renders metrics in the Prometheus text format, for `GET /metrics`.
+pub type Metrics = Arc<dyn Fn() -> String + Send + Sync>;
+
+pub async fn serve(listener: TcpListener, probe: Probe, stop: watch::Receiver<bool>) {
+    serve_with_metrics(listener, probe, None, stop).await;
+}
+
+pub async fn serve_with_metrics(
+    listener: TcpListener,
+    probe: Probe,
+    metrics: Option<Metrics>,
+    mut stop: watch::Receiver<bool>,
+) {
     let slots = Arc::new(Semaphore::new(MAX_CONCURRENT));
     loop {
         let (stream, _) = tokio::select! {
@@ -40,15 +52,21 @@ pub async fn serve(listener: TcpListener, probe: Probe, mut stop: watch::Receive
             continue; // Over capacity: just drop it.
         };
         let probe = Arc::clone(&probe);
+        let metrics = metrics.clone();
         let stopping = *stop.borrow();
         tokio::spawn(async move {
-            let _ = timeout(IO_TIME * 3, answer(stream, probe, stopping)).await;
+            let _ = timeout(IO_TIME * 3, answer(stream, probe, metrics, stopping)).await;
             drop(slot);
         });
     }
 }
 
-async fn answer(mut stream: tokio::net::TcpStream, probe: Probe, stopping: bool) {
+async fn answer(
+    mut stream: tokio::net::TcpStream,
+    probe: Probe,
+    metrics: Option<Metrics>,
+    stopping: bool,
+) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 512];
     while buf.len() < MAX_REQUEST && !buf.windows(2).any(|w| w == b"\r\n") {
@@ -64,6 +82,12 @@ async fn answer(mut stream: tokio::net::TcpStream, probe: Probe, stopping: bool)
 
     let (status, body) = if method != "GET" {
         ("405 Method Not Allowed", "method not allowed\n".to_owned())
+    } else if path == "/metrics" && metrics.is_some() {
+        let render = metrics.expect("checked");
+        match tokio::task::spawn_blocking(move || render()).await {
+            Ok(text) => ("200 OK", text),
+            Err(_) => ("500 Internal Server Error", "error\n".to_owned()),
+        }
     } else if path != "/healthz" {
         ("404 Not Found", "not found\n".to_owned())
     } else if stopping {
@@ -80,6 +104,31 @@ async fn answer(mut stream: tokio::net::TcpStream, probe: Probe, stopping: bool)
     );
     let _ = timeout(IO_TIME, stream.write_all(response.as_bytes())).await;
     let _ = stream.shutdown().await;
+}
+
+/// GET a path from the endpoint and return the body of a 200 answer.
+pub fn get(addr: SocketAddr, path: &str, wait: Duration) -> Result<String, String> {
+    let mut stream = TcpStream::connect_timeout(&addr, wait)
+        .map_err(|e| format!("cannot connect to {addr}: {e}"))?;
+    stream
+        .set_read_timeout(Some(wait))
+        .map_err(|e| e.to_string())?;
+    stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: health\r\nConnection: close\r\n\r\n").as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
+    let mut response = String::new();
+    stream
+        .read_to_string(&mut response)
+        .map_err(|e| e.to_string())?;
+    let status = response.lines().next().unwrap_or("").to_owned();
+    if !status.starts_with("HTTP/1.1 200") {
+        return Err(status);
+    }
+    Ok(response
+        .split_once("\r\n\r\n")
+        .map_or(String::new(), |(_, body)| body.to_owned()))
 }
 
 /// Ask a health endpoint whether the server is well. Used by the `health`
