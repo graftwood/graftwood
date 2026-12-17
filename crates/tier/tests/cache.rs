@@ -303,3 +303,51 @@ fn a_server_that_sends_the_wrong_object_is_not_believed_or_remembered() {
     assert_eq!(store.len(), 1);
     let _ = &w.server;
 }
+
+/// Incompressible bytes, so the stored frame is as big as the content.
+fn noise(seed: u32) -> Vec<u8> {
+    let mut state = u64::from(seed) + 1;
+    (0..1000)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 56) as u8
+        })
+        .collect()
+}
+
+#[test]
+fn a_busy_cache_evicts_the_cold_and_keeps_the_hot_within_its_bound() {
+    let bound = 64 * 1024;
+    let w = world(bound, Duration::from_secs(60));
+    let mut c = w.cache.client();
+    let hot = w
+        .counted
+        .inner
+        .upload_blob(&repo(), noise(100_000))
+        .unwrap();
+    let ask_hot = Request::GetBlob {
+        repo: repo(),
+        id: hot,
+    };
+    ask(&mut c, ask_hot.clone());
+    ask(&mut c, ask_hot.clone());
+    // Far more cold data than fits, each object wanted once.
+    for i in 0..400u32 {
+        let id = w.counted.inner.upload_blob(&repo(), noise(i)).unwrap();
+        ask(&mut c, Request::GetBlob { repo: repo(), id });
+    }
+    let store = w.reader_handle.reader().store();
+    store.check_invariants();
+    let stats = store.stats();
+    assert!(stats.bytes <= bound, "{stats:?}");
+    assert!(stats.evictions > 300, "{stats:?}");
+    let before = w.counted.object_requests();
+    ask(&mut c, ask_hot);
+    assert_eq!(
+        w.counted.object_requests(),
+        before,
+        "the hot object survived"
+    );
+}
