@@ -82,6 +82,11 @@ impl Node {
         }
     }
 
+    /// Stop and wait, consuming the node.
+    pub fn stop_now(mut self) {
+        self.stop();
+    }
+
     pub fn client(&self) -> Client {
         Client::connect_tcp(self.addr, &Options::default()).unwrap()
     }
