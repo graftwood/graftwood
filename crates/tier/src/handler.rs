@@ -109,3 +109,15 @@ impl<U: crate::Upstream + 'static> ObjectReader for PassThrough<U> {
         self.0.blob_frame(repo, id)
     }
 }
+
+impl<R: crate::metrics::Metered> crate::metrics::Metered for ReadHandler<R> {
+    fn report(&self, out: &mut crate::metrics::Prom) {
+        self.reader.report(out);
+    }
+}
+
+impl<R: crate::metrics::Metered> crate::metrics::Metered for std::sync::Arc<R> {
+    fn report(&self, out: &mut crate::metrics::Prom) {
+        (**self).report(out);
+    }
+}

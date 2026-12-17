@@ -430,6 +430,12 @@ impl<R: ObjectReader> ObjectReader for Arc<R> {
     }
 }
 
+impl<R: crate::metrics::Metered> crate::metrics::Metered for Recording<R> {
+    fn report(&self, out: &mut crate::metrics::Prom) {
+        self.inner.report(out);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

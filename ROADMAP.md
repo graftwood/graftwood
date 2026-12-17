@@ -140,7 +140,7 @@ Depends: Phase 5 (5.2) and 3.8.
 - [x] 6.4 `cache`: eviction policy and memory bounds
 - [x] 6.5 `daemon`: per-node shared object store with a socket API
 - [x] 6.6 `daemon`: periodically refreshed snapshot as a warm start
-- [ ] 6.7 Hit-rate metrics per tier (target above 99%)
+- [x] 6.7 Hit-rate metrics per tier (target above 99%)
 - [ ] 6.8 Failure-domain isolation test: a cache outage must not overwhelm the server
 - [ ] 6.9 Client discovers and falls back across tiers
 

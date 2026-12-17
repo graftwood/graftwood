@@ -83,4 +83,26 @@ impl ObjectStore for DiskStore {
     fn put_absent(&self, key: Key) {
         self.memory.put_absent(key);
     }
+
+    fn report(&self, out: &mut crate::metrics::Prom) {
+        self.memory.report(out);
+        let d = self.disk.stats();
+        out.gauge("store_disk_bytes", "Bytes held on disk.", d.bytes);
+        out.gauge(
+            "store_disk_limit_bytes",
+            "The disk bound.",
+            self.disk.max_bytes(),
+        );
+        out.gauge("store_disk_entries", "Objects held on disk.", d.entries);
+        out.counter(
+            "store_disk_evictions_total",
+            "Objects evicted from disk.",
+            d.evictions,
+        );
+        out.counter(
+            "store_disk_corrupt_total",
+            "Damaged files found and removed.",
+            d.corrupt,
+        );
+    }
 }

@@ -17,6 +17,7 @@ use super::config::{Config, Secrets};
 use crate::cache::CachingReader;
 use crate::disk::DiskStore;
 use crate::handler::ReadHandler;
+use crate::metrics::{Metered, Prom};
 use crate::role::Role;
 use crate::store::MemoryStore;
 use crate::upstream::{ClientUpstream, UpstreamConfig};
@@ -233,11 +234,16 @@ fn build_handler(
 /// A handler that can be shared as a trait object.
 pub trait DynHandler: Send + Sync + 'static {
     fn handle(&self, request: graftwood_proto::wire::Request) -> graftwood_proto::wire::Reply;
+    fn report(&self, out: &mut Prom);
 }
 
-impl<T: Handler> DynHandler for T {
+impl<T: Handler + Metered> DynHandler for T {
     fn handle(&self, request: graftwood_proto::wire::Request) -> graftwood_proto::wire::Reply {
         Handler::handle(self, request)
+    }
+
+    fn report(&self, out: &mut Prom) {
+        Metered::report(self, out);
     }
 }
 
@@ -287,7 +293,42 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
             // A tier that cannot reach the one above is still well: it serves
             // what it has.
             let probe: health::Probe = Arc::new(|| Ok(()));
-            Some(tokio::spawn(health::serve(listener, probe, stop_rx)))
+            let metrics: health::Metrics = {
+                let handler = Arc::clone(&handler);
+                let warm_stats = warmer.as_ref().map(|w| Arc::clone(&w.stats));
+                let tier = role.name();
+                Arc::new(move || {
+                    let mut out = Prom::new(tier);
+                    handler.report(&mut out);
+                    if let Some(w) = &warm_stats {
+                        use std::sync::atomic::Ordering::Relaxed;
+                        out.counter(
+                            "warm_rounds_total",
+                            "Warm start rounds run.",
+                            w.rounds.load(Relaxed),
+                        );
+                        out.counter("warm_trees_total", "Trees warmed.", w.trees.load(Relaxed));
+                        out.counter("warm_blobs_total", "Blobs warmed.", w.blobs.load(Relaxed));
+                        out.counter(
+                            "warm_paused_rounds_total",
+                            "Rounds paused by an outage above.",
+                            w.interrupted_rounds.load(Relaxed),
+                        );
+                        out.counter(
+                            "snapshots_written_total",
+                            "Snapshots written.",
+                            w.snapshots_written.load(Relaxed),
+                        );
+                    }
+                    out.finish()
+                })
+            };
+            Some(tokio::spawn(health::serve_with_metrics(
+                listener,
+                probe,
+                Some(metrics),
+                stop_rx,
+            )))
         }
     };
 
