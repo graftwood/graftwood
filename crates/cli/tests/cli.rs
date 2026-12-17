@@ -556,3 +556,47 @@ fn restore_discards_edits_and_brings_back_deleted_files() {
         "naming nothing is a usage error"
     );
 }
+
+#[test]
+fn unreachable_daemon_and_cache_tiers_fall_back_to_the_server() {
+    let env = Env::new();
+    let mut c = env.client();
+    publish(
+        &mut c,
+        None,
+        &[
+            ("README.md", "r\n"),
+            ("src/a.rs", "a\n"),
+            ("docs/d.md", "d\n"),
+        ],
+        &[],
+    );
+    // Nothing listens on these, as if the node's daemon and the regional
+    // cache were down.
+    let tiers = [
+        ("GW_DAEMON", "127.0.0.1:1"),
+        ("GW_CACHE_TIER", "127.0.0.1:2"),
+    ];
+    let wc = env.dir("wc");
+    let out = env.gw_in(
+        env.work.path(),
+        &["checkout", "main", "wc", "--sparse", "src"],
+        &tiers,
+    );
+    assert_eq!(out.code, 0, "{}{}", out.out, out.err);
+    assert!(wc.join("src/a.rs").exists());
+    let out = env.gw_in(&wc, &["sparse", "add", "docs"], &tiers);
+    assert_eq!(out.code, 0, "{}{}", out.out, out.err);
+    assert!(wc.join("docs/d.md").exists());
+    let out = env.gw_in(&wc, &["status"], &tiers);
+    assert_eq!(out.code, 0, "{}{}", out.out, out.err);
+
+    // A tier address that cannot be understood is a mistake worth reporting.
+    let out = env.gw_in(
+        env.work.path(),
+        &["checkout", "main", "wc2"],
+        &[("GW_DAEMON", "tls://")],
+    );
+    assert_ne!(out.code, 0);
+    assert!(out.err.contains("daemon"), "{}", out.err);
+}

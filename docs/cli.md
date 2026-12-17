@@ -11,7 +11,7 @@ gw --server localhost:7878 --repo project checkout main work
 cd work
 ```
 
-Settings come from, highest first: flags (`--server`, `--repo`), the environment (`GW_SERVER`, `GW_REPO`, `GW_AUTHOR`, `GW_CA`, `GW_CACHE_DIR`, `GW_CACHE_MAX_MB`, `GW_TOKEN`), the working copy's `.gw/config.toml`, and `~/.config/graftwood/config.toml` (or `$GW_CONFIG`). A server is `host:port`, `tls://host:port` (needing `ca`, a PEM file of trusted authorities) or `unix:/path`. The access token is read from `GW_TOKEN` or from the file named by `token_file`, and is never printed.
+Settings come from, highest first: flags (`--server`, `--repo`), the environment (`GW_SERVER`, `GW_REPO`, `GW_AUTHOR`, `GW_CA`, `GW_CACHE_DIR`, `GW_CACHE_MAX_MB`, `GW_TOKEN`), the working copy's `.gw/config.toml`, and `~/.config/graftwood/config.toml` (or `$GW_CONFIG`). A server is `host:port`, `tls://host:port` (needing `ca`, a PEM file of trusted authorities) or `unix:/path`. Reads of trees and blobs go through a daemon on the node (`GW_DAEMON` or `daemon`, found by itself at `$XDG_RUNTIME_DIR/graftwood/daemon.sock` or `/run/graftwood/daemon.sock` if it exists) and a regional cache (`GW_CACHE_TIER` or `cache_tier`) when there are any, nearest first, and fall back outward to the server when one is unavailable or sends something that fails verification. Writes and queries always go to the server. The access token is read from `GW_TOKEN` or from the file named by `token_file`, and is never printed.
 
 ## Revisions
 

@@ -142,7 +142,7 @@ Depends: Phase 5 (5.2) and 3.8.
 - [x] 6.6 `daemon`: periodically refreshed snapshot as a warm start
 - [x] 6.7 Hit-rate metrics per tier (target above 99%)
 - [x] 6.8 Failure-domain isolation test: a cache outage must not overwhelm the server
-- [ ] 6.9 Client discovers and falls back across tiers
+- [x] 6.9 Client discovers and falls back across tiers
 
 ## Phase 7: Service features
 Goal: what makes it usable by many CI jobs and agents.
