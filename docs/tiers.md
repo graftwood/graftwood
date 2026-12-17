@@ -46,7 +46,7 @@ shutdown_grace_secs = 30
 format = "text"               # or "json"
 ```
 
-Secrets are only in the environment: `GRAFTWOOD_TOKEN` is what clients must present, `GRAFTWOOD_UPSTREAM_TOKEN` is what this tier presents upstream.
+Secrets are only in the environment: `GRAFTWOOD_TOKEN` is the one shared token clients must present (or set `[auth] tokens` to a token file, as in `docs/server.md`, to name each caller), and `GRAFTWOOD_UPSTREAM_TOKEN` is what this tier presents upstream. Give it a `service` token issued by the server so the server sees `service:<name>`.
 
 ## Operating notes
 

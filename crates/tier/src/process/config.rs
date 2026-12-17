@@ -41,6 +41,7 @@ pub struct Config {
     pub limits: Limits,
     pub log: Log,
     pub health: Health,
+    pub auth: Auth,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -49,6 +50,15 @@ pub struct Listen {
     pub tcp: Option<String>,
     pub unix: Option<PathBuf>,
     pub allow_insecure: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Auth {
+    /// A file of hashed tokens naming who may connect to this tier (see
+    /// `graftwood-server token`). Without it, `GRAFTWOOD_TOKEN` is the one
+    /// shared secret.
+    pub tokens: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -272,13 +282,20 @@ impl Config {
                     "listen.tcp {addr:?} is not a host:port address (use an IP)"
                 ))
             })?;
-            let protected = self.tls.is_some() && secrets.token.is_some();
+            let protected =
+                self.tls.is_some() && (secrets.token.is_some() || self.auth.tokens.is_some());
             if !parsed.ip().is_loopback() && !protected && !self.listen.allow_insecure {
                 return err(format!(
                     "listen.tcp {addr} is reachable from the network but is not protected by both TLS and a token \
-                     (GRAFTWOOD_TOKEN). Set both, listen on loopback, or set listen.allow_insecure = true"
+                     (GRAFTWOOD_TOKEN or auth.tokens). Set both, listen on loopback, or set listen.allow_insecure = true"
                 ));
             }
+        }
+        if secrets.token.is_some() && self.auth.tokens.is_some() {
+            return err("both GRAFTWOOD_TOKEN and auth.tokens are set: use one");
+        }
+        if let Some(path) = &self.auth.tokens {
+            graftwood_net::TokenAuth::open(path).map_err(|e| ConfigError(e.to_string()))?;
         }
         if self.tls.is_some() && self.listen.tcp.is_none() {
             return err("[tls] is set but listen.tcp is not");

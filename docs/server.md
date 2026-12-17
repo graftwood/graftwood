@@ -66,7 +66,7 @@ Secrets come only from the environment:
 
 | Variable | Meaning |
 |---|---|
-| `GRAFTWOOD_TOKEN` | If set, clients must present this token (the hello's credentials) |
+| `GRAFTWOOD_TOKEN` | If set, clients must present this one shared token (the hello's credentials). Prefer `auth.tokens` |
 | `GRAFTWOOD_S3_ACCESS_KEY`, `GRAFTWOOD_S3_SECRET_KEY` | Required for S3 storage |
 | `GRAFTWOOD_S3_SESSION_TOKEN` | Optional, for temporary credentials |
 
@@ -85,7 +85,7 @@ Empty values are ignored. Secrets are never logged or printed.
 
 ## Exposure
 
-The server refuses to start with a TCP address that is not loopback unless the connection is protected by both TLS (`[tls]`) and a token (`GRAFTWOOD_TOKEN`), or `listen.allow_insecure = true` says the risk is accepted (for example behind a trusted network or a TLS-terminating proxy). Until real identities and permissions exist (tasks 7.1 and 7.2), a token is all-or-nothing access to every repository on the server.
+The server refuses to start with a TCP address that is not loopback unless the connection is protected by both TLS (`[tls]`) and a token (`GRAFTWOOD_TOKEN` or `auth.tokens`), or `listen.allow_insecure = true` says the risk is accepted (for example behind a trusted network or a TLS-terminating proxy). A token is all-or-nothing access to every repository on the server until permissions exist (task 7.2).
 
 ## Health
 
@@ -108,3 +108,20 @@ graftwood-server --config FILE derive recompute KIND REPO [--batch N]
 ```
 
 `KIND` is `skip-list`, `path-index`, `blame` or `copies`. `backfill` computes what is missing, `verify` checks stored values against a fresh computation and exits 1 if any is missing or wrong (it changes nothing), and `recompute` replaces everything. Each works through the repository in log order in batches, reports progress on stderr, and can be stopped and run again. A changeset's stored value is checked against its parents' stored values, so one damaged value is reported along with its direct children.
+
+## Identities and tokens
+
+Give each person, CI job, agent and tier its own token, so the logs say who did what and one can be revoked alone (ADR 0047).
+
+```toml
+[auth]
+tokens = "/etc/graftwood/tokens"   # a file of hashed tokens; holds no secret
+```
+
+```
+graftwood-server --config server.toml token new alice --kind person
+graftwood-server --config server.toml token new ci-nightly --kind job --days 30
+graftwood-server --config server.toml token new cache-eu --kind service
+```
+
+Each command prints the token once (`gwt_` and 64 hex digits) and adds a line to the file: the token's hash, its kind, its name and an optional `expires=` time. Give the token to its holder as `GW_TOKEN` (or `token_file`), or as `GRAFTWOOD_UPSTREAM_TOKEN` for a cache or daemon. To revoke one, delete its line: the server notices within a second and refuses it on new connections (a connection already open lasts until it ends or idles out). A change to the file that does not parse is logged and ignored, and a bad file at startup stops the server. `auth.tokens` and `GRAFTWOOD_TOKEN` cannot be used together.

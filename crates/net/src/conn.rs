@@ -10,7 +10,7 @@ use graftwood_proto::wire::{
 use tokio::time::timeout;
 
 use super::frames::{read_frame, write_frame};
-use super::{Context, Handler, Stream, TlsAcceptor};
+use super::{Context, Handler, Identity, Stream, TlsAcceptor};
 
 /// Hellos are small. Anything bigger is not a hello.
 const MAX_HELLO: usize = 64 * 1024;
@@ -66,8 +66,8 @@ pub(super) async fn run<H>(
             }
         }
     };
-    let version = match handshake(&mut stream, &peer, &ctx).await {
-        Ok(Some(version)) => version,
+    let (version, who) = match handshake(&mut stream, &peer, &ctx).await {
+        Ok(Some(accepted)) => accepted,
         Ok(None) => return,
         Err(err) => {
             tracing::debug!(%peer, "handshake failed: {err}");
@@ -75,19 +75,19 @@ pub(super) async fn run<H>(
         }
     };
     tracing::debug!(%peer, "connected");
-    if let Err(err) = requests(&mut stream, &peer, version, &ctx).await {
+    if let Err(err) = requests(&mut stream, &peer, version, &who, &ctx).await {
         tracing::debug!(%peer, "connection ended: {err}");
     }
 }
 
-/// Exchange hellos. `Ok(Some(version))` means the client is in, speaking that
-/// protocol version, and `Ok(None)` that it was
+/// Exchange hellos. `Ok(Some((version, who)))` means the client is in as `who`,
+/// speaking that protocol version, and `Ok(None)` that it was
 /// refused and told why.
 async fn handshake<H>(
     stream: &mut Box<dyn Stream>,
     peer: &str,
     ctx: &Context<H>,
-) -> Result<Option<u16>, FrameError>
+) -> Result<Option<(u16, Identity)>, FrameError>
 where
     H: Handler,
 {
@@ -99,6 +99,7 @@ where
 
     let refuse =
         |code: ErrorCode, message: String| ServerHello::Rejected(WireError::new(code, message));
+    let mut who = None;
     let reply = match ClientHello::decode(&frame) {
         Err(_) => refuse(
             ErrorCode::BadRequest,
@@ -114,8 +115,9 @@ where
                     tracing::warn!(%peer, client = %hello.client, "authentication failed: {err}");
                     refuse(ErrorCode::Unauthorized, err.to_string())
                 }
-                Ok(()) => {
-                    tracing::info!(%peer, client = %hello.client, version, "client accepted");
+                Ok(identity) => {
+                    tracing::info!(%peer, client = %hello.client, version, who = %identity, "client accepted");
+                    who = Some(identity);
                     ServerHello::Accepted {
                         version,
                         server: ctx.config.server_name.clone(),
@@ -125,9 +127,9 @@ where
             },
         },
     };
-    let accepted = match &reply {
-        ServerHello::Accepted { version, .. } => Some(*version),
-        ServerHello::Rejected(_) => None,
+    let accepted = match (&reply, who) {
+        (ServerHello::Accepted { version, .. }, Some(who)) => Some((*version, who)),
+        _ => None,
     };
     write_frame(stream, &reply.encode()).await?;
     Ok(accepted)
@@ -140,6 +142,7 @@ async fn requests<H>(
     stream: &mut Box<dyn Stream>,
     peer: &str,
     version: u16,
+    who: &Identity,
     ctx: &Arc<Context<H>>,
 ) -> Result<(), FrameError>
 where
@@ -186,7 +189,7 @@ where
                     );
                     (id, Err(error))
                 } else {
-                    (id, run_blocking(ctx, request).await)
+                    (id, run_blocking(ctx, who, request).await)
                 }
             }
             Err(err) => {
@@ -207,12 +210,13 @@ where
 
 /// Run a request on the blocking pool: operations are synchronous and may wait
 /// on storage or on a ref to move.
-async fn run_blocking<H>(ctx: &Arc<Context<H>>, request: Request) -> Reply
+async fn run_blocking<H>(ctx: &Arc<Context<H>>, who: &Identity, request: Request) -> Reply
 where
     H: Handler,
 {
     let handler = Arc::clone(&ctx.handler);
-    match tokio::task::spawn_blocking(move || handler.handle(request)).await {
+    let who = who.clone();
+    match tokio::task::spawn_blocking(move || handler.handle_as(&who, request)).await {
         Ok(reply) => reply,
         Err(err) => {
             // A panic inside an operation. Report it and keep the connection.

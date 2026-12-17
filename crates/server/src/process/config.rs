@@ -45,6 +45,7 @@ pub struct Config {
     pub log: Log,
     pub health: Health,
     pub derived: Derived,
+    pub auth: Auth,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -57,6 +58,15 @@ pub struct Listen {
     /// Serve plain, unauthenticated TCP on an address that is not loopback.
     /// Off by default, because it exposes the repository to the network.
     pub allow_insecure: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Auth {
+    /// A file of hashed tokens, one per person, job, agent or tier (see
+    /// `graftwood-server token`). It holds no secret, and is read again when it
+    /// changes. Without it, `GRAFTWOOD_TOKEN` is the one shared secret.
+    pub tokens: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -293,11 +303,12 @@ impl Config {
                     "listen.tcp {addr:?} is not a host:port address (use an IP, not a name)"
                 ))
             })?;
-            let protected = self.tls.is_some() && secrets.token.is_some();
+            let protected =
+                self.tls.is_some() && (secrets.token.is_some() || self.auth.tokens.is_some());
             if !parsed.ip().is_loopback() && !protected && !self.listen.allow_insecure {
                 return err(format!(
                     "listen.tcp {addr} is reachable from the network, but is not protected by both \
-                     TLS ([tls]) and a token (GRAFTWOOD_TOKEN). Set both, listen on loopback, or \
+                     TLS ([tls]) and a token (GRAFTWOOD_TOKEN or auth.tokens). Set both, listen on loopback, or \
                      set listen.allow_insecure = true to accept the risk"
                 ));
             }
@@ -311,6 +322,12 @@ impl Config {
                 // answers anyone, so it should stay on a trusted interface.
                 tracing::warn!("health.listen {addr} is not on loopback");
             }
+        }
+        if secrets.token.is_some() && self.auth.tokens.is_some() {
+            return err("both GRAFTWOOD_TOKEN and auth.tokens are set: use one");
+        }
+        if let Some(path) = &self.auth.tokens {
+            graftwood_net::TokenAuth::open(path).map_err(|e| ConfigError(e.to_string()))?;
         }
         if self.tls.is_some() && self.listen.tcp.is_none() {
             return err("[tls] is set but listen.tcp is not: TLS applies to the TCP listener");

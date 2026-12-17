@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use graftwood_client::config::ServerAddr;
 use graftwood_client::pool::RetryPolicy;
-use graftwood_net::{AllowAll, Authenticator, Handler, Listener, StaticToken, health, serve, tls};
+use graftwood_net::{Authenticator, Handler, Listener, health, serve, tls};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -277,10 +277,9 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
         tracing::info!(path = %path.display(), "listening on a unix socket");
         listeners.push(listener);
     }
-    let auth: Arc<dyn Authenticator> = match &secrets.token {
-        Some(token) => Arc::new(StaticToken::new(token.as_bytes())),
-        None => Arc::new(AllowAll),
-    };
+    let auth: Arc<dyn Authenticator> =
+        graftwood_net::authenticator(secrets.token.as_deref(), config.auth.tokens.as_deref())
+            .map_err(|e| e.to_string())?;
 
     let (stop_tx, stop_rx) = watch::channel(false);
     let health_task = match &config.health.listen {

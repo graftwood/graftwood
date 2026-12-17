@@ -711,3 +711,102 @@ fn the_gw_client_works_against_the_real_server_process() {
     server.signal("-TERM");
     assert!(server.finish().0.success());
 }
+
+#[test]
+fn tokens_are_issued_by_the_binary_and_a_revoked_one_stops_working() {
+    let mut site = Site::new();
+    let tokens = site.path("tokens");
+    site.extra = format!("[auth]\ntokens = \"{}\"\n", tokens.display());
+    let config = site.write_config();
+    let issue = |name: &str, kind: &str| -> String {
+        let out = site
+            .command()
+            .args([
+                "--config",
+                config.to_str().unwrap(),
+                "token",
+                "new",
+                name,
+                "--kind",
+                kind,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let alice = issue("alice", "person");
+    let bot = issue("ci-bot", "job");
+    let text = std::fs::read_to_string(&tokens).unwrap();
+    assert!(
+        !text.contains(&alice) && !text.contains(&bot),
+        "only hashes are stored"
+    );
+
+    let server = site.start(&[]);
+    let connect = |token: &str| {
+        Client::connect_tcp(
+            ("127.0.0.1", site.tcp),
+            &Options {
+                credentials: token.as_bytes().to_vec(),
+                ..Options::default()
+            },
+        )
+    };
+    connect(&alice).unwrap().ping().unwrap();
+    connect(&bot).unwrap().ping().unwrap();
+    assert!(connect("gwt_guess").is_err());
+
+    // Revoke by deleting the line; the running server notices.
+    let kept: Vec<&str> = text.lines().filter(|l| !l.contains(" ci-bot")).collect();
+    std::fs::write(&tokens, kept.join("\n") + "\n").unwrap();
+    let mut revoked = false;
+    for _ in 0..50 {
+        if connect(&bot).is_err() {
+            revoked = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(revoked, "the revoked token still works");
+    connect(&alice).unwrap().ping().unwrap();
+    server.signal("-TERM");
+    let (status, stderr) = server.finish();
+    assert!(status.success());
+    assert!(!stderr.contains(&alice), "no token in the logs");
+}
+
+#[test]
+fn a_shared_token_and_a_token_file_together_are_a_configuration_mistake() {
+    let mut site = Site::new();
+    let tokens = site.path("tokens");
+    std::fs::write(&tokens, "").unwrap();
+    site.extra = format!("[auth]\ntokens = \"{}\"\n", tokens.display());
+    let config = site.write_config();
+    let (code, stderr) = run_failing(
+        &site,
+        &["--config", config.to_str().unwrap(), "check-config"],
+        &[("GRAFTWOOD_TOKEN", "x")],
+    );
+    assert_eq!(code, Some(2));
+    assert!(stderr.contains("use one"), "{stderr}");
+    let (code, stderr) = run_failing(
+        &site,
+        &[
+            "--config",
+            config.to_str().unwrap(),
+            "token",
+            "new",
+            "x",
+            "--kind",
+            "robot",
+        ],
+        &[],
+    );
+    assert_eq!(code, Some(2));
+    assert!(stderr.contains("robot"), "{stderr}");
+}

@@ -30,7 +30,10 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::{Semaphore, watch};
 
-pub use auth::{AllowAll, AuthError, Authenticator, StaticToken};
+pub use auth::{
+    AllowAll, AuthError, Authenticator, Identity, Kind, NewToken, StaticToken, TOKEN_PREFIX,
+    TokenAuth, authenticator, issue, issue_to_file, unix_now,
+};
 pub use tls::TlsAcceptor;
 
 /// What answers requests. The server, the cache and the daemon each provide
@@ -41,6 +44,18 @@ pub use tls::TlsAcceptor;
 /// an upstream tier.
 pub trait Handler: Send + Sync + 'static {
     fn handle(&self, request: graftwood_proto::wire::Request) -> graftwood_proto::wire::Reply;
+
+    /// Handle a request made by an authenticated caller. The transport always
+    /// calls this one. A handler that does not care who is asking leaves the
+    /// default, which ignores the identity.
+    fn handle_as(
+        &self,
+        who: &Identity,
+        request: graftwood_proto::wire::Request,
+    ) -> graftwood_proto::wire::Reply {
+        let _ = who;
+        self.handle(request)
+    }
 }
 
 /// A byte stream a connection runs over: TCP, a unix socket, or either inside
