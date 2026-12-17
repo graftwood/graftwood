@@ -40,6 +40,14 @@ impl Ctx {
         Ok(config.connect()?)
     }
 
+    /// Object reads through the daemon and cache if there are any, then the server.
+    pub fn reader(
+        &self,
+        config: &ClientConfig,
+    ) -> Result<graftwood_client::tiers::Fallback<Client>, CliError> {
+        Ok(config.reader()?)
+    }
+
     pub fn cache(&self, config: &ClientConfig) -> Result<DiskCache, CliError> {
         std::fs::create_dir_all(&config.cache_dir)?;
         Ok(DiskCache::open(&config.cache_dir, config.cache_max_bytes)?)

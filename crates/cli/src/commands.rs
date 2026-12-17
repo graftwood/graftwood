@@ -114,7 +114,11 @@ pub fn checkout_cmd(
     let selector = SparseSelector::new(dirs.clone());
     let factory_config = config.clone();
     let fetcher = SharedFetcher::new(
-        move || factory_config.connect(),
+        move || {
+            factory_config
+                .reader()
+                .map_err(|e| graftwood_client::ClientError::Protocol(e.0))
+        },
         Arc::clone(&cache),
         repo.clone(),
         4,
@@ -123,7 +127,8 @@ pub fn checkout_cmd(
     let files = fetcher.fetch_changeset(&id, &selector, 4)?;
     let report = fetcher.report();
 
-    let mut remote = Remote::new(&mut client, &cache, repo.clone());
+    let mut reader = ctx.reader(&config)?;
+    let mut remote = Remote::new(&mut reader, &cache, repo.clone());
     let wc = checkout(&target, &repo, Some(&server), &mut remote, &id, &dirs)?;
     Ok(Report::new(
         "checkout",
@@ -206,7 +211,7 @@ pub fn restore_cmd(ctx: &Ctx, paths: Vec<String>) -> Result<Report> {
     let repo = wc.repo()?;
     let cache = ctx.cache(&config)?;
     // Most restores are served from the cache and never need the server.
-    let mut client = ctx.connect(&config).ok();
+    let mut client = ctx.reader(&config).ok();
     let restored = match client.as_mut() {
         Some(client) => {
             let mut remote = Remote::new(client, &cache, repo);
@@ -273,7 +278,7 @@ pub fn diff_cmd(ctx: &Ctx, paths: Vec<String>) -> Result<Report> {
         .into_iter()
         .map(|t| (t.path, t.blob))
         .collect();
-    let mut client: Option<Client> = None;
+    let mut client: Option<graftwood_client::tiers::Fallback<Client>> = None;
 
     let mut base_content = |path: &str| -> Result<Vec<u8>> {
         let blob = tracked
@@ -284,7 +289,7 @@ pub fn diff_cmd(ctx: &Ctx, paths: Vec<String>) -> Result<Report> {
             return Ok(b.into_content());
         }
         if client.is_none() {
-            client = Some(ctx.connect(&config)?);
+            client = Some(ctx.reader(&config)?);
         }
         let mut remote = Remote::new(client.as_mut().expect("just set"), &cache, repo.clone());
         Ok(remote.blob(&blob)?.into_content())
@@ -388,8 +393,8 @@ pub fn log_cmd(ctx: &Ctx, rev: &str, path: Option<String>, limit: usize) -> Resu
 }
 
 /// The blob of the file at `path` in the tree of `changeset`.
-fn file_blob_at(
-    remote: &mut Remote<'_, Client>,
+fn file_blob_at<S: graftwood_client::fetch::ObjectSource>(
+    remote: &mut Remote<'_, S>,
     changeset: &ChangesetId,
     path: &RepoPath,
 ) -> Result<Option<BlobId>> {
@@ -435,7 +440,8 @@ pub fn blame_cmd(ctx: &Ctx, path: &str, rev: &str) -> Result<Report> {
         }
     };
     let cache = ctx.cache(&config)?;
-    let mut remote = Remote::new(&mut client, &cache, repo.clone());
+    let mut reader = ctx.reader(&config)?;
+    let mut remote = Remote::new(&mut reader, &cache, repo.clone());
     let blob = file_blob_at(&mut remote, &id, &rp)?.ok_or_else(|| {
         CliError::new(
             ErrorKind::NotFound,
@@ -762,7 +768,6 @@ pub fn sparse_cmd(ctx: &Ctx, action: &str, dirs: Vec<String>) -> Result<Report> 
     }
     let config = ctx.config(Some(&wc))?;
     let repo = wc.repo()?;
-    let mut client = ctx.connect(&config)?;
     let cache = ctx.cache(&config)?;
     let new_set = match action {
         "set" => dirs,
@@ -773,7 +778,8 @@ pub fn sparse_cmd(ctx: &Ctx, action: &str, dirs: Vec<String>) -> Result<Report> 
         }
         other => return Err(CliError::usage(format!("unknown sparse action {other:?}"))),
     };
-    let mut remote = Remote::new(&mut client, &cache, repo);
+    let mut reader = ctx.reader(&config)?;
+    let mut remote = Remote::new(&mut reader, &cache, repo);
     let change = wc.set_sparse_dirs(&mut remote, &new_set, false)?;
     Ok(Report::new(
         "sparse",
@@ -803,7 +809,13 @@ pub fn mount_cmd(
         .get_changeset(&repo, &id)?
         .map_or(0, |c| c.timestamp_secs());
     let cache = Arc::new(ctx.cache(&config)?);
-    let tree = graftwood_client::virtualfs::VirtualTree::open(client, cache, repo, &id, when)?;
+    let tree = graftwood_client::virtualfs::VirtualTree::open(
+        ctx.reader(&config)?,
+        cache,
+        repo,
+        &id,
+        when,
+    )?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

@@ -15,6 +15,7 @@ use std::time::Duration;
 use graftwood_core::RepoId;
 use serde::Deserialize;
 
+use crate::tiers::Fallback;
 use crate::{Client, ClientError, Options};
 
 #[derive(Debug)]
@@ -96,6 +97,11 @@ impl fmt::Display for ServerAddr {
 #[serde(deny_unknown_fields, default)]
 pub struct FileConfig {
     pub server: Option<String>,
+    /// A daemon on this node, nearest of the tiers to read through. If unset,
+    /// the default socket is used when it exists.
+    pub daemon: Option<String>,
+    /// A regional cache to read through, between the daemon and the server.
+    pub cache_tier: Option<String>,
     pub repo: Option<String>,
     /// Who changesets are attributed to, as `Name <email>`.
     pub author: Option<String>,
@@ -128,6 +134,8 @@ impl FileConfig {
     fn or(self, lower: FileConfig) -> FileConfig {
         FileConfig {
             server: self.server.or(lower.server),
+            daemon: self.daemon.or(lower.daemon),
+            cache_tier: self.cache_tier.or(lower.cache_tier),
             repo: self.repo.or(lower.repo),
             author: self.author.or(lower.author),
             ca: self.ca.or(lower.ca),
@@ -143,6 +151,8 @@ impl FileConfig {
 #[derive(Clone)]
 pub struct ClientConfig {
     pub server: Option<ServerAddr>,
+    pub daemon: Option<ServerAddr>,
+    pub cache_tier: Option<ServerAddr>,
     pub repo: Option<RepoId>,
     pub author: String,
     pub ca: Option<PathBuf>,
@@ -157,6 +167,8 @@ impl fmt::Debug for ClientConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ClientConfig")
             .field("server", &self.server)
+            .field("daemon", &self.daemon)
+            .field("cache_tier", &self.cache_tier)
             .field("repo", &self.repo)
             .field("author", &self.author)
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
@@ -178,6 +190,20 @@ pub fn user_config_path(env: &HashMap<String, String>) -> Option<PathBuf> {
         None => PathBuf::from(env.get("HOME").filter(|v| !v.is_empty())?).join(".config"),
     };
     Some(base.join("graftwood").join("config.toml"))
+}
+
+/// The socket a daemon listens on by default, if one is there: in the user's
+/// runtime directory, else the system-wide one.
+fn discover_daemon(env: &HashMap<String, String>) -> Option<ServerAddr> {
+    let mut candidates = Vec::new();
+    if let Some(dir) = env.get("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+        candidates.push(PathBuf::from(dir).join("graftwood").join("daemon.sock"));
+    }
+    candidates.push(PathBuf::from("/run/graftwood/daemon.sock"));
+    candidates
+        .into_iter()
+        .find(|p| p.exists())
+        .map(ServerAddr::Unix)
 }
 
 fn default_cache_dir(env: &HashMap<String, String>) -> PathBuf {
@@ -202,6 +228,8 @@ impl ClientConfig {
         let from_env =
             FileConfig {
                 server: get("GW_SERVER"),
+                daemon: get("GW_DAEMON"),
+                cache_tier: get("GW_CACHE_TIER"),
                 repo: get("GW_REPO"),
                 author: get("GW_AUTHOR"),
                 ca: get("GW_CA").map(PathBuf::from),
@@ -233,6 +261,21 @@ impl ClientConfig {
             .as_deref()
             .map(ServerAddr::parse)
             .transpose()?;
+        let daemon = match merged.daemon.as_deref() {
+            Some(text) => Some(
+                ServerAddr::parse(text)
+                    .map_err(|e| ConfigError(format!("daemon {text:?}: {}", e.0)))?,
+            ),
+            None => discover_daemon(env),
+        };
+        let cache_tier = merged
+            .cache_tier
+            .as_deref()
+            .map(|text| {
+                ServerAddr::parse(text)
+                    .map_err(|e| ConfigError(format!("cache_tier {text:?}: {}", e.0)))
+            })
+            .transpose()?;
         let repo = match merged.repo.as_deref() {
             Some(name) => {
                 Some(RepoId::new(name).map_err(|e| ConfigError(format!("repo {name:?}: {e}")))?)
@@ -255,6 +298,8 @@ impl ClientConfig {
         }
         Ok(Self {
             server,
+            daemon,
+            cache_tier,
             repo,
             author: merged.author.unwrap_or_else(|| {
                 get("USER")
@@ -291,10 +336,16 @@ impl ClientConfig {
 
     /// Open a connection to the configured server.
     pub fn connect(&self) -> Result<Client, ClientError> {
-        let options = self.options();
         let addr = self
             .require_server()
             .map_err(|e| ClientError::Protocol(e.0))?;
+        self.connect_to(addr)
+    }
+
+    /// Open a connection to any one address, with this configuration's
+    /// credentials and trust.
+    pub fn connect_to(&self, addr: &ServerAddr) -> Result<Client, ClientError> {
+        let options = self.options();
         match addr {
             ServerAddr::Tcp(a) => Client::connect_tcp(a.as_str(), &options),
             ServerAddr::Unix(p) => Client::connect_unix(p, &options),
@@ -309,6 +360,32 @@ impl ClientConfig {
                 Client::connect_tls(addr.as_str(), host, &pem, &options)
             }
         }
+    }
+
+    /// The places to read objects from, nearest first, the server last.
+    pub fn read_tiers(&self) -> Result<Vec<(&'static str, ServerAddr)>, ConfigError> {
+        let mut tiers = Vec::new();
+        if let Some(a) = &self.daemon {
+            tiers.push(("daemon", a.clone()));
+        }
+        if let Some(a) = &self.cache_tier {
+            tiers.push(("cache", a.clone()));
+        }
+        tiers.push(("server", self.require_server()?.clone()));
+        Ok(tiers)
+    }
+
+    /// Object reads that go through the daemon and cache if they are
+    /// configured or found, and fall back outward to the server. Connections
+    /// are made when first needed. Everything but immutable object reads must
+    /// still use [`connect`](Self::connect): the server alone takes writes.
+    pub fn reader(&self) -> Result<Fallback<Client>, ConfigError> {
+        let tiers = self.read_tiers()?;
+        let names = tiers.iter().map(|(n, _)| (*n).to_owned()).collect();
+        let config = self.clone();
+        Ok(Fallback::new(names, move |i| {
+            config.connect_to(&tiers[i].1)
+        }))
     }
 }
 
@@ -508,5 +585,69 @@ mod tests {
             Some("/h/.config/graftwood/config.toml".into())
         );
         assert_eq!(user_config_path(&env(&[])), None);
+    }
+
+    #[test]
+    fn tiers_are_read_from_settings_nearest_first_with_the_server_last() {
+        let c = ClientConfig::resolve(
+            None,
+            &env(&[
+                ("GW_SERVER", "server.example:7878"),
+                ("GW_CACHE_TIER", "cache.example:7879"),
+                ("GW_DAEMON", "unix:/run/gw.sock"),
+            ]),
+            FileConfig::default(),
+        )
+        .unwrap();
+        let tiers = c.read_tiers().unwrap();
+        let names: Vec<&str> = tiers.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, ["daemon", "cache", "server"]);
+        assert_eq!(tiers[0].1, ServerAddr::Unix("/run/gw.sock".into()));
+        // With neither, only the server.
+        let c = ClientConfig::resolve(
+            None,
+            &env(&[("GW_SERVER", "server.example:7878")]),
+            FileConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(c.read_tiers().unwrap().len(), 1);
+        // The tiers need a server to fall back to.
+        let c = ClientConfig::resolve(
+            None,
+            &env(&[("GW_DAEMON", "unix:/run/gw.sock")]),
+            FileConfig::default(),
+        )
+        .unwrap();
+        assert!(c.read_tiers().is_err());
+    }
+
+    #[test]
+    fn a_daemon_socket_is_discovered_only_if_it_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket_dir = dir.path().join("graftwood");
+        let vars = env(&[("XDG_RUNTIME_DIR", dir.path().to_str().unwrap())]);
+        let none = ClientConfig::resolve(None, &vars, FileConfig::default()).unwrap();
+        assert_eq!(none.daemon, None);
+        std::fs::create_dir_all(&socket_dir).unwrap();
+        std::fs::write(socket_dir.join("daemon.sock"), b"").unwrap();
+        let found = ClientConfig::resolve(None, &vars, FileConfig::default()).unwrap();
+        assert_eq!(
+            found.daemon,
+            Some(ServerAddr::Unix(socket_dir.join("daemon.sock")))
+        );
+        // Explicit settings win over discovery.
+        let mut vars = vars;
+        vars.insert("GW_DAEMON".into(), "127.0.0.1:9".into());
+        let set = ClientConfig::resolve(None, &vars, FileConfig::default()).unwrap();
+        assert_eq!(set.daemon, Some(ServerAddr::Tcp("127.0.0.1:9".into())));
+    }
+
+    #[test]
+    fn a_bad_tier_address_names_the_setting() {
+        for (name, setting) in [("GW_DAEMON", "daemon"), ("GW_CACHE_TIER", "cache_tier")] {
+            let e = ClientConfig::resolve(None, &env(&[(name, "tls://")]), FileConfig::default())
+                .unwrap_err();
+            assert!(e.0.contains(setting), "{e}");
+        }
     }
 }

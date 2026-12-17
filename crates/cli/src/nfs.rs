@@ -17,12 +17,15 @@ use nfsserve::nfs::{
 };
 use nfsserve::vfs::{DirEntry, NFSFileSystem, ReadDirResult, VFSCapabilities};
 
+/// What the mount reads objects through.
+pub type Reader = graftwood_client::tiers::Fallback<Client>;
+
 pub struct View {
-    tree: Mutex<VirtualTree<Client>>,
+    tree: Mutex<VirtualTree<Reader>>,
 }
 
 impl View {
-    pub fn new(tree: VirtualTree<Client>) -> Self {
+    pub fn new(tree: VirtualTree<Reader>) -> Self {
         Self {
             tree: Mutex::new(tree),
         }
@@ -31,7 +34,7 @@ impl View {
     /// Run blocking work on the tree without stalling the server's other tasks.
     fn with<T>(
         &self,
-        work: impl FnOnce(&mut VirtualTree<Client>) -> Result<T, ClientError>,
+        work: impl FnOnce(&mut VirtualTree<Reader>) -> Result<T, ClientError>,
     ) -> Result<T, nfsstat3> {
         tokio::task::block_in_place(|| {
             let mut tree = self.tree.lock().map_err(|_| nfsstat3::NFS3ERR_IO)?;
