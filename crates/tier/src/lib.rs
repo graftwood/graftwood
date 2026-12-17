@@ -5,10 +5,14 @@
 //! is therefore a server of immutable objects that remembers what it has been
 //! asked for and asks the tier above only for what it lacks.
 
+pub mod cache;
 pub mod handler;
+pub mod process;
 pub mod role;
+pub mod store;
 pub mod upstream;
 
+pub use cache::CachingReader;
 pub use handler::{ObjectReader, PassThrough, ReadHandler};
 pub use role::{Role, TierError};
 pub use upstream::{ClientUpstream, Upstream, UpstreamConfig};

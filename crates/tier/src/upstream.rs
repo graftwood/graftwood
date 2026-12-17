@@ -89,13 +89,20 @@ impl ClientUpstream {
             check_upstream(me, &client.server).map_err(|e| ClientError::Protocol(e.to_string()))?;
             Ok(client)
         });
-        let probe = factory()?;
-        let upstream = Self {
+        // Prove the upstream is the right tier now if it can be reached. If it
+        // cannot be reached yet, start anyway: a tier must come up while the
+        // one above is down, serve what it has, and check the first time it
+        // does connect. Being the wrong tier is never tolerated.
+        match factory() {
+            Ok(_probe) => {}
+            Err(err) if err.is_transient() => {
+                tracing::warn!("the upstream is not reachable yet ({err}); starting anyway");
+            }
+            Err(err) => return Err(err),
+        }
+        Ok(Arc::new(Self {
             pool: Pool::new(factory, config.max_connections, config.retry),
-        };
-        // The probe connection is worth keeping: put it to work first.
-        drop(probe);
-        Ok(Arc::new(upstream))
+        }))
     }
 
     /// How many connections have been made, for tests and metrics.

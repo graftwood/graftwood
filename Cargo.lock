@@ -549,6 +549,16 @@ dependencies = [
 [[package]]
 name = "graftwood-cache"
 version = "0.1.0"
+dependencies = [
+ "graftwood-client",
+ "graftwood-core",
+ "graftwood-net",
+ "graftwood-proto",
+ "graftwood-server",
+ "graftwood-tier",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "graftwood-cli"
@@ -599,6 +609,9 @@ dependencies = [
 [[package]]
 name = "graftwood-daemon"
 version = "0.1.0"
+dependencies = [
+ "graftwood-tier",
+]
 
 [[package]]
 name = "graftwood-net"
@@ -678,9 +691,12 @@ dependencies = [
  "graftwood-net",
  "graftwood-proto",
  "graftwood-server",
+ "serde",
  "tempfile",
  "tokio",
+ "toml",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

@@ -11,7 +11,11 @@ graftwood-client.workspace = true
 graftwood-core.workspace = true
 graftwood-net.workspace = true
 graftwood-proto.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "time", "sync", "signal", "macros"] }
+toml = "1.2.3"
 tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
 
 [dev-dependencies]
 graftwood-server = { path = "../server" }
