@@ -1,6 +1,6 @@
 # 0042: The three tiers
 
-Status: Proposed. Roadmap: 6.1. Chosen by Claude while building Phase 6, awaiting confirmation.
+Status: Accepted. Roadmap: 6.1. Proposed while building Phase 6 and accepted after review.
 
 ## Decision
 - **One transport for all three.** The transport (framing, handshake, limits, TLS, authentication hook, graceful shutdown, health endpoint) is its own crate, `graftwood-net`, and anything that answers requests implements its `Handler` trait. The server, cache and daemon are therefore served by the same code, so they speak the same protocol with the same limits and behave the same when stopped.

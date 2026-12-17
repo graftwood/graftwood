@@ -1,6 +1,6 @@
 # 0043: The cache tier
 
-Status: Proposed. Roadmap: 6.2 to 6.4. Chosen by Claude while building Phase 6, awaiting confirmation.
+Status: Accepted. Roadmap: 6.2 to 6.4. Proposed while building Phase 6 and accepted after review.
 
 ## Decision
 - **A read-through cache of immutable objects, in memory.** The cache answers from memory, and on a miss asks the server once, checks the answer against the ID it asked for, remembers it, and returns it. It keeps changesets, trees, blob storage frames and the changeset-to-root-tree mapping, the last as a plain 32-byte answer.

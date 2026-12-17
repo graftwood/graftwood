@@ -1,6 +1,6 @@
 # 0045: Tier metrics and the hit-rate target
 
-Status: Proposed. Roadmap: 6.7. Chosen by Claude while building Phase 6, awaiting confirmation.
+Status: Accepted. Roadmap: 6.7. Proposed while building Phase 6 and accepted after review.
 
 ## Decision
 - **Hit rate is the share of object requests a tier answered without asking the tier above:** (remembered objects + remembered absences + requests that waited on a fetch already under way) divided by that plus the fetches actually made upstream. A request refused for load is neither. A tier nobody has asked reports 1.0.
