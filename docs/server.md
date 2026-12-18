@@ -45,6 +45,7 @@ idle_timeout_secs = 300
 stall_timeout_secs = 60
 shutdown_grace_secs = 30
 shutdown_delay_secs = 0             # report not ready this long before closing
+slow_request_ms = 1000              # slower requests are logged at warn and counted
 max_blocking_threads = 512          # also the most requests in flight
 max_blob_bytes = 268435456
 
@@ -206,3 +207,9 @@ timeout_secs = 10
 ```
 
 Before a covered ref is moved or deleted (directly, or by landing on it) the server POSTs `{"event": "ref.gate", "repo", "ref", "old", "new"}` with the `X-Graftwood-Signature` header. Answer 2xx to allow it, or 403 (409, 422) with a reason in the body to refuse: the caller gets `Forbidden` and the reason. Any other answer, or none, holds the move (`Unavailable`, safe to retry). A move that has already happened is not asked about again. `limits.max_land_attempts` (default 64) is how many lost races one landing absorbs before reporting contention. See ADR 0051.
+
+## Metrics and tracing
+
+`GET /metrics` on `health.listen` serves the Prometheus text format, the same series from the server, the cache and the daemon (ADR 0053): `graftwood_wire_requests_total`, `graftwood_wire_request_errors_total`, `graftwood_wire_errors_total` (by error code), the latency histogram `graftwood_wire_request_seconds`, connection counts, `graftwood_auth_failures_total` and `graftwood_slow_requests_total`, each with a `tier` label and operations by name. The cache and daemon add their hit-rate series (`docs/tiers.md`).
+
+Every request is logged inside a span `request{peer, who, op, id}`: `debug` when it finishes, `warn` when slower than `limits.slow_request_ms`, `error` when it fails internally. Use `log.format = "json"` to ship the fields to a log system. Request bodies are never logged.

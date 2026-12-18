@@ -15,6 +15,7 @@ mod auth;
 mod conn;
 pub mod frames;
 pub mod health;
+pub mod metrics;
 pub mod tls;
 
 use std::future::Future;
@@ -80,8 +81,13 @@ pub struct NetConfig {
     pub max_connections: usize,
     /// After shutdown starts, how long to wait for connections to finish.
     pub shutdown_grace: Duration,
+    /// A request that takes longer than this is logged as slow and counted.
+    /// Long polls are exempt.
+    pub slow_request: Duration,
     /// The name sent in the server hello.
     pub server_name: String,
+    /// What the transport measures. Keep a clone to render it.
+    pub metrics: Arc<metrics::Metrics>,
 }
 
 impl Default for NetConfig {
@@ -93,6 +99,8 @@ impl Default for NetConfig {
             stall_timeout: Duration::from_secs(60),
             max_connections: 1024,
             shutdown_grace: Duration::from_secs(30),
+            slow_request: Duration::from_secs(1),
+            metrics: Arc::default(),
             server_name: format!("graftwood-server {}", env!("CARGO_PKG_VERSION")),
         }
     }

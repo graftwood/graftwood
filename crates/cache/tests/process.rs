@@ -309,7 +309,12 @@ fn the_cache_reports_its_hit_rate_at_metrics() {
         text.contains("graftwood_store_memory_limit_bytes{tier=\"cache\"} 16777216\n"),
         "{text}"
     );
-    // Only /healthz and /metrics are answered.
+    // The transport's own figures come with every tier's metrics.
+    assert!(
+        text.contains("graftwood_wire_requests_total{tier=\"cache\",op=\"get_blob\"} 100\n"),
+        "{text}"
+    );
+    // Only the health and metrics paths are answered.
     assert!(graftwood_net::health::get(addr, "/other", Duration::from_secs(2)).is_err());
 }
 

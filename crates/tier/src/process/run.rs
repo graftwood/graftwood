@@ -316,6 +316,8 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
         graftwood_net::authenticator(secrets.token.as_deref(), config.auth.tokens.as_deref())
             .map_err(|e| e.to_string())?;
 
+    let net = config.net_config(role);
+    let net_metrics = Arc::clone(&net.metrics);
     let (stop_tx, stop_rx) = watch::channel(false);
     let draining = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let health_task = match &config.health.listen {
@@ -339,6 +341,7 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
                 let handler = Arc::clone(&handler);
                 let warm_stats = warmer.as_ref().map(|w| Arc::clone(&w.stats));
                 let tier = role.name();
+                let net_metrics = Arc::clone(&net_metrics);
                 Arc::new(move || {
                     let mut out = Prom::new(tier);
                     handler.report(&mut out);
@@ -362,7 +365,9 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
                             w.snapshots_written.load(Relaxed),
                         );
                     }
-                    out.finish()
+                    let mut text = out.finish();
+                    text.push_str(&net_metrics.render(tier));
+                    text
                 })
             };
             Some(tokio::spawn(health::serve_with_metrics(
@@ -384,14 +389,7 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
         }
         let _ = stop_tx.send(true);
     };
-    let summary = serve(
-        listeners,
-        Arc::new(Dyn(handler)),
-        config.net_config(role),
-        auth,
-        shutdown,
-    )
-    .await;
+    let summary = serve(listeners, Arc::new(Dyn(handler)), net, auth, shutdown).await;
     if let Some(task) = health_task {
         let _ = task.await;
     }

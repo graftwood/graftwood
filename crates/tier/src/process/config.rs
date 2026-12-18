@@ -164,6 +164,9 @@ pub struct Limits {
     /// After a shutdown signal, how long to report not ready (while still
     /// serving) before the listeners close. Zero closes at once.
     pub shutdown_delay_secs: u64,
+    /// A request slower than this is logged as slow and counted, in
+    /// milliseconds.
+    pub slow_request_ms: u64,
 }
 
 impl Default for Limits {
@@ -173,6 +176,7 @@ impl Default for Limits {
             idle_timeout_secs: 300,
             shutdown_grace_secs: 30,
             shutdown_delay_secs: 0,
+            slow_request_ms: 1000,
         }
     }
 }
@@ -351,6 +355,7 @@ impl Config {
             max_connections: self.limits.max_connections,
             idle_timeout: Duration::from_secs(self.limits.idle_timeout_secs.max(1)),
             shutdown_grace: Duration::from_secs(self.limits.shutdown_grace_secs),
+            slow_request: Duration::from_millis(self.limits.slow_request_ms),
             server_name: role.announcement(),
             ..NetConfig::default()
         }
