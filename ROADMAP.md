@@ -152,7 +152,7 @@ Depends: Phase 3, Phase 4.
 - [x] 7.1 Authentication (identity for clients, CI jobs and agents) and service-to-service auth between tiers
 - [x] 7.2 Decide the permission model, then enforce per-directory access control
 - [x] 7.3 Enforce permissions in caches and the daemon too, not only the server (cached objects must not leak across permission boundaries)
-- [ ] 7.4 CI-facing APIs: diff against a merge base, history, blame, with no local repo
+- [x] 7.4 CI-facing APIs: diff against a merge base, history, blame, with no local repo
 - [ ] 7.5 Event or webhook interface for CI triggers (builds on 3.12)
 - [ ] 7.6 Example automations built on the API: bisect and revert
 - [ ] 7.7 Merge flow without a global lock, with hooks for post-merge and pre-deploy testing

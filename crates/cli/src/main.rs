@@ -133,6 +133,35 @@ enum Command {
         #[arg(long, default_value = "127.0.0.1")]
         bind: String,
     },
+    /// Compare a revision with a base, the way a review or CI wants it: the
+    /// changes HEAD made since it left BASE (against their merge base). Needs no
+    /// working copy.
+    Compare {
+        /// The branch or revision being compared against, usually main.
+        base: String,
+        /// The revision with the changes.
+        head: String,
+        /// Also print the changes as a unified diff.
+        #[arg(long)]
+        patch: bool,
+    },
+    /// Print the best common ancestor(s) of two revisions. Needs no working copy.
+    MergeBase { a: String, b: String },
+    /// Say whether one revision is part of another's history. Needs no working copy.
+    IsAncestor {
+        ancestor: String,
+        descendant: String,
+    },
+    /// Find files by a path pattern (`*` within a directory, `**` across them) at a revision.
+    Search {
+        pattern: String,
+        #[arg(long, default_value = "main")]
+        rev: String,
+        #[arg(short = 'i', long)]
+        ignore_case: bool,
+        #[arg(short = 'n', long, default_value_t = 100)]
+        limit: usize,
+    },
     /// List the refs.
     Refs,
     /// Print what `--json` output and exit codes look like, as JSON.
@@ -257,6 +286,18 @@ fn run(cli: Cli) -> Result<Report, CliError> {
                 serde_json::json!({"stopped": true}),
             ))
         }
+        Command::Compare { base, head, patch } => commands::compare_cmd(&ctx, &base, &head, patch),
+        Command::MergeBase { a, b } => commands::merge_base_cmd(&ctx, &a, &b),
+        Command::IsAncestor {
+            ancestor,
+            descendant,
+        } => commands::is_ancestor_cmd(&ctx, &ancestor, &descendant),
+        Command::Search {
+            pattern,
+            rev,
+            ignore_case,
+            limit,
+        } => commands::search_cmd(&ctx, &pattern, &rev, ignore_case, limit),
         Command::Refs => commands::refs_cmd(&ctx),
         Command::Schema => Ok(Report::new(
             "schema",

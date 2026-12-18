@@ -34,6 +34,10 @@ A revision is a ref name such as `main`, a full 64-character changeset ID, or `@
 | `gw rebase [ONTO]` | Replay the base onto ONTO (default `main`) on the server, then update to it. |
 | `gw revert REV [--onto REV]` | Create a changeset that undoes REV on top of `main`. Land it with `gw land`. |
 | `gw mount [REV] [--port N]` | Serve a read-only virtual checkout of REV over loopback NFS, and print the command that mounts it. Files are fetched only when read. Mounting needs the privileges `mount` always needs. |
+| `gw compare BASE HEAD [--patch]` | What HEAD changed since it left BASE, against their merge base. Needs no working copy. |
+| `gw merge-base A B` | The best common ancestor(s) of two revisions. Needs no working copy. |
+| `gw is-ancestor A B` | Whether A is part of B's history. Needs no working copy. |
+| `gw search PATTERN [--rev REV] [-i] [-n N]` | Files at REV whose paths match a glob (`*` within a directory, `**` across them). |
 | `gw refs` | List refs. |
 | `gw sparse list\|set DIR...\|add DIR...` | See or change which directories the working copy holds. |
 | `gw schema` | Print, as JSON, the shape of `--json` output and the exit codes. |
@@ -41,6 +45,10 @@ A revision is a ref name such as `main`, a full 64-character changeset ID, or `@
 Global flags: `--json`, `-C DIR` (run as if started in DIR), `--server`, `--repo`.
 
 Ignored files are listed in `.gwignore` (gitignore syntax: `*`, `?`, `**`, a trailing `/` for directories, `!` to bring a file back). The `.gw` directory is always ignored. Ignoring only hides files that are not tracked. Name an ignored file in `gw commit PATH` to commit it on purpose.
+
+## Without a working copy (CI)
+
+A job that only needs to ask a question does not check anything out: `log`, `blame`, `refs`, `compare`, `merge-base`, `is-ancestor` and `search` run in any directory given `--server` and `--repo` (or `GW_SERVER` and `GW_REPO`), name revisions as refs or full changeset IDs, and write nothing next to them. See `docs/ci.md`.
 
 ## Conflicts
 
