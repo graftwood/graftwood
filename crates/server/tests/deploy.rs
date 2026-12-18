@@ -333,3 +333,34 @@ fn every_format_installs_man_pages_completions_and_licences() {
         assert!(pkg.contains("usr/local/share/doc/graftwood-$role"));
     }
 }
+
+#[test]
+fn the_release_workflow_dry_runs_unsigned_packages_on_pull_requests() {
+    let workflow = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.github/workflows/release.yml"),
+    )
+    .unwrap();
+    assert!(workflow.contains("pull_request:"));
+    for job in ["package-linux", "package-macos"] {
+        let start = workflow
+            .find(&format!("  {job}:"))
+            .unwrap_or_else(|| panic!("no {job} job"));
+        let rest = &workflow[start..];
+        let end = rest
+            .find("\n  release-linux:")
+            .or_else(|| rest.find("\n  release-macos:"))
+            .or_else(|| rest.find("\n  publish-release:"))
+            .unwrap();
+        let block = &rest[..end];
+        assert!(
+            block.contains("!startsWith(github.ref, 'refs/tags/v')"),
+            "{job}"
+        );
+        assert!(!block.contains("secrets."), "{job} must not use secrets");
+        assert!(
+            !block.contains("environment:"),
+            "{job} must not need approval"
+        );
+    }
+}
