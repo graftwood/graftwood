@@ -44,6 +44,12 @@ COMMANDS:
                    trees and derived data nothing uses (after gc.grace_hours,
                    24). Landed history is never removed. Safe while serving.
                    --dry-run reports what would go and removes nothing.
+    fsck REPO [--blobs] [--recompute]
+                   Check REPO's integrity: every changeset, tree and blob
+                   hashes to its ID, parents and refs exist, ancestry agrees,
+                   and every tree and blob in use is present. --blobs reads
+                   every blob; --recompute rebuilds every root tree from the
+                   changes and compares. Exits 1 if anything is wrong.
     derive WHAT KIND REPO [--batch N]
                    Maintain derived data directly in the stores, with the
                    server stopped or running. WHAT is backfill (compute what
@@ -76,6 +82,11 @@ enum Command {
         dry_run: bool,
         unlanded_days: Option<u64>,
         grace_hours: Option<u64>,
+    },
+    Fsck {
+        repo: String,
+        blobs: bool,
+        recompute: bool,
     },
     Derive {
         what: Maintenance,
@@ -145,6 +156,26 @@ pub fn main() -> ExitCode {
                     kind,
                     days,
                     file,
+                };
+            }
+            "fsck" => {
+                let Some(repo) = args.next() else {
+                    return usage_error("fsck needs REPO");
+                };
+                let (mut blobs, mut recompute) = (false, false);
+                for flag in args.by_ref() {
+                    match flag.as_str() {
+                        "--blobs" => blobs = true,
+                        "--recompute" => recompute = true,
+                        other => {
+                            return usage_error(&format!("unexpected fsck argument {other:?}"));
+                        }
+                    }
+                }
+                command = Command::Fsck {
+                    repo,
+                    blobs,
+                    recompute,
                 };
             }
             "gc" => {
@@ -246,6 +277,64 @@ pub fn main() -> ExitCode {
                 }
                 Err(e) => {
                     eprintln!("graftwood-server: indexing stopped: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Fsck {
+            repo,
+            blobs,
+            recompute,
+        } => {
+            let Ok(repo) = RepoId::new(&repo) else {
+                return usage_error(&format!("{repo:?} is not a valid repository name"));
+            };
+            if let Err(e) = config.validate(&secrets) {
+                return usage_error(&e.to_string());
+            }
+            let server = match open_stores(&config, &secrets) {
+                Ok(server) => server,
+                Err(e) => {
+                    eprintln!("graftwood-server: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let opts = crate::fsck::FsckOptions {
+                verify_blobs: blobs,
+                recompute,
+                ..crate::fsck::FsckOptions::default()
+            };
+            match server.check_integrity(&repo, &opts) {
+                Ok(r) => {
+                    for problem in &r.problems {
+                        println!("{repo}: PROBLEM {problem}");
+                    }
+                    if r.problem_count > r.problems.len() as u64 {
+                        println!(
+                            "{repo}: ... and {} more",
+                            r.problem_count - r.problems.len() as u64
+                        );
+                    }
+                    println!(
+                        "{repo}: checked {} changesets, {} trees, {} blobs ({} read): {}",
+                        r.changesets,
+                        r.trees,
+                        r.blobs,
+                        r.blobs_verified,
+                        if r.is_clean() {
+                            "clean".to_owned()
+                        } else {
+                            format!("{} problems", r.problem_count)
+                        }
+                    );
+                    if r.is_clean() {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    }
+                }
+                Err(e) => {
+                    eprintln!("graftwood-server: the check could not finish: {e}");
                     ExitCode::FAILURE
                 }
             }
