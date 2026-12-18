@@ -953,3 +953,19 @@ fn version_reports_commit_and_build_date() {
     assert!(run.out.contains("commit"), "{}", run.out);
     assert!(run.out.contains("built"), "{}", run.out);
 }
+
+#[test]
+fn generate_docs_writes_the_man_page_and_completions() {
+    let env = Env::new();
+    let dir = env.dir("generated-docs");
+    let run = env.gw(&["docs", dir.to_str().unwrap()]);
+    assert_eq!(run.code, 0, "{} {}", run.out, run.err);
+    for name in ["gw.1", "gw.bash", "_gw", "gw.fish"] {
+        let path = dir.join(name);
+        let len = std::fs::metadata(&path).unwrap().len();
+        assert!(len > 100, "{name} is only {len} bytes");
+    }
+    let man = std::fs::read_to_string(dir.join("gw.1")).unwrap();
+    assert!(man.contains(".TH"), "not a man page: {man}");
+    assert!(man.contains("gw"), "{man}");
+}
