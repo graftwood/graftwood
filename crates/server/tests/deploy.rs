@@ -364,3 +364,55 @@ fn the_release_workflow_dry_runs_unsigned_packages_on_pull_requests() {
         );
     }
 }
+
+#[test]
+fn every_workflow_action_is_pinned_to_a_commit() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("yml") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for line in text.lines() {
+            let Some(rest) = line.trim().strip_prefix("uses: ") else {
+                continue;
+            };
+            let (_, reference) = rest
+                .rsplit_once('@')
+                .unwrap_or_else(|| panic!("{}: {line}", path.display()));
+            assert_eq!(
+                reference.len(),
+                40,
+                "{}: {reference} is not a commit SHA",
+                path.display()
+            );
+            assert!(
+                reference.chars().all(|c| c.is_ascii_hexdigit()),
+                "{}: {reference} is not a commit SHA",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_release_workflow_gates_and_attests() {
+    let workflow = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.github/workflows/release.yml"),
+    )
+    .unwrap();
+    for needed in [
+        "EmbarkStudios/cargo-deny-action@",
+        "anchore/sbom-action@",
+        "actions/attest-build-provenance@",
+        "subject-path: release/*",
+        "needs: [release-linux, release-macos, deny]",
+    ] {
+        assert!(
+            workflow.contains(needed),
+            "release workflow missing {needed}"
+        );
+    }
+}
