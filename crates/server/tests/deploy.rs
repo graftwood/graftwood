@@ -433,6 +433,7 @@ fn the_container_workflow_builds_multi_architecture_without_pushing_on_prs() {
     assert!(text.contains("push: false"));
     assert!(text.contains("docker/setup-buildx-action@"));
     assert!(text.contains("docker/build-push-action@"));
+    assert!(text.contains("test-container.sh"));
     let release = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.github/workflows/release.yml"),
