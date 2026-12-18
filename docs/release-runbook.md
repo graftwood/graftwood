@@ -35,9 +35,11 @@ decisions behind it are ADRs 0078–0084; the workflow is
    green CI.
 2. **Tag:** from an up-to-date `main`, create a signed tag:
    ```sh
-   git tag -s vX.Y.Z -m "graftwood X.Y.Z"
-   git push origin vX.Y.Z
+   scripts/release/cut-release.sh vX.Y.Z --dry-run   # checks tree and changelog
+   scripts/release/cut-release.sh vX.Y.Z
    ```
+   The script checks a clean tree, the changelog section and an unused tag,
+   then creates and pushes a signed tag.
 3. **Approve:** the tag starts the workflow. Approve the `release`
    environment deployments (Linux packages, macOS installer, draft release,
    repository publish). A pre-release tag is published as a pre-release and
