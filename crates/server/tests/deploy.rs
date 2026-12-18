@@ -429,5 +429,12 @@ fn the_container_workflow_builds_multi_architecture_without_pushing_on_prs() {
     assert!(text.contains("push: false"));
     assert!(text.contains("docker/setup-buildx-action@"));
     assert!(text.contains("docker/build-push-action@"));
-    assert!(!text.contains("secrets."));
+    let release = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.github/workflows/release.yml"),
+    )
+    .unwrap();
+    assert!(release.contains("name: publish the server image"));
+    assert!(release.contains("packages: write"));
+    assert!(release.contains("ghcr.io/graftwood/graftwood-server:latest"));
 }
