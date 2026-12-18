@@ -53,11 +53,16 @@ impl ChangesetLog for SqliteStore {
             }
 
             let seq: i64 = tx
-                .prepare_cached("SELECT COALESCE(MAX(seq), 0) + 1 FROM changesets WHERE repo = ?1")?
+                .prepare_cached(
+                    "SELECT MAX(
+                         COALESCE((SELECT MAX(seq) FROM changesets WHERE repo = ?1), 0),
+                         COALESCE((SELECT last FROM log_seq WHERE repo = ?1), 0)
+                     ) + 1",
+                )?
                 .query_row(params![repo.as_str()], |row| row.get(0))?;
             tx.prepare_cached(
-                "INSERT INTO changesets (repo, seq, id, encoded, generation)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO changesets (repo, seq, id, encoded, generation, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, CAST(strftime('%s', 'now') AS INTEGER))",
             )?
             .execute(params![
                 repo.as_str(),

@@ -13,7 +13,9 @@ impl TreeStore for SqliteStore {
         let encoded = tree.encode();
         self.with_conn(|conn| {
             conn.prepare_cached(
-                "INSERT OR IGNORE INTO trees (repo, id, encoded) VALUES (?1, ?2, ?3)",
+                "INSERT INTO trees (repo, id, encoded, touched_at)
+                 VALUES (?1, ?2, ?3, CAST(strftime('%s', 'now') AS INTEGER))
+                 ON CONFLICT (repo, id) DO UPDATE SET touched_at = excluded.touched_at",
             )?
             .execute(params![
                 repo.as_str(),

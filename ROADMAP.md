@@ -166,7 +166,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [x] 8.1 Configuration, health checks, graceful shutdown
 - [x] 8.2 Metrics and tracing across all tiers
 - [x] 8.3 Rate limiting and quotas
-- [ ] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)
+- [x] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)
 - [ ] 8.5 Integrity checker (an fsck equivalent: verify hashes and reachability)
 - [ ] 8.6 Backup, restore and disaster-recovery runbook
 - [ ] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
@@ -277,6 +277,7 @@ Server container image on GitHub Container Registry (`ghcr.io`):
 ## Deferred
 Work that waits on something outside the code:
 - [ ] D.1 Record the first real-agent baseline for the skill (follow-up to 5.16): enable the `skill-eval` workflow with an API key, review the results, and commit `eval/baseline.json`.
+- [ ] D.2 Let the S3 blob store list and delete blobs (follow-up to 8.4): ListObjectsV2 and DeleteObject with the fake server and the VersityGW job covering them, so `gc` can sweep blobs there too. Until then `gc` collects only changesets and trees on S3 and leaves blobs to the bucket's lifecycle rules.
 
 ## Out of scope (for now)
 Code review, code search, CI and a web UI. The Scion page treats these as separate systems that a migration has to replace, so graftwood only exposes APIs they can build on.

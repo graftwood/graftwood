@@ -187,7 +187,7 @@ impl BlobStore for FsBlobStore {
     fn put_frame(&self, repo: &RepoId, id: &BlobId, frame: &[u8]) -> Result<(), StoreError> {
         let dest = self.blob_path(repo, id);
         if dest.is_file() {
-            return Ok(());
+            return self.touch(repo, id);
         }
         let dir = dest.parent().expect("blob paths have a parent");
         let tmp_dir = self.tmp_dir(repo);
@@ -216,6 +216,92 @@ impl BlobStore for FsBlobStore {
     fn contains(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
         match fs::metadata(self.blob_path(repo, id)) {
             Ok(meta) => Ok(meta.is_file()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(StoreError::backend(err)),
+        }
+    }
+
+    fn can_sweep(&self) -> bool {
+        true
+    }
+
+    fn touch(&self, repo: &RepoId, id: &BlobId) -> Result<(), StoreError> {
+        match fs::File::options()
+            .write(true)
+            .open(self.blob_path(repo, id))
+            .and_then(|f| f.set_modified(SystemTime::now()))
+        {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(StoreError::backend(err)),
+        }
+    }
+
+    fn list_blobs(
+        &self,
+        repo: &RepoId,
+        after: Option<&BlobId>,
+        limit: usize,
+    ) -> Result<Vec<crate::BlobEntry>, StoreError> {
+        let root = self.repo_dir(repo).join("blobs");
+        let after_hex = after.map(BlobId::to_hex);
+        let mut prefixes: Vec<String> = match fs::read_dir(&root) {
+            Ok(dir) => dir
+                .filter_map(Result::ok)
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.len() == 2)
+                .collect(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(StoreError::backend(err)),
+        };
+        prefixes.sort();
+        let mut out = Vec::new();
+        for prefix in prefixes {
+            if after_hex
+                .as_ref()
+                .is_some_and(|a| prefix.as_str() < &a[..2])
+            {
+                continue;
+            }
+            let mut names: Vec<String> = fs::read_dir(root.join(&prefix))
+                .map_err(StoreError::backend)?
+                .filter_map(Result::ok)
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect();
+            names.sort();
+            for name in names {
+                let hex = format!("{prefix}{name}");
+                if after_hex.as_ref().is_some_and(|a| hex <= *a) {
+                    continue;
+                }
+                let Ok(id) = hex.parse::<BlobId>() else {
+                    continue; // Not a blob: leave it alone.
+                };
+                let meta = match fs::metadata(root.join(&prefix).join(&name)) {
+                    Ok(m) if m.is_file() => m,
+                    _ => continue,
+                };
+                let stored_at = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
+                out.push(crate::BlobEntry {
+                    id,
+                    stored_at,
+                    size: meta.len(),
+                });
+                if out.len() >= limit {
+                    return Ok(out);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn delete_blob(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
+        match fs::remove_file(self.blob_path(repo, id)) {
+            Ok(()) => Ok(true),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(err) => Err(StoreError::backend(err)),
         }
@@ -255,6 +341,27 @@ mod tests {
         fn contains(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
             self.store.contains(repo, id)
         }
+
+        fn can_sweep(&self) -> bool {
+            self.store.can_sweep()
+        }
+
+        fn touch(&self, repo: &RepoId, id: &BlobId) -> Result<(), StoreError> {
+            self.store.touch(repo, id)
+        }
+
+        fn list_blobs(
+            &self,
+            repo: &RepoId,
+            after: Option<&BlobId>,
+            limit: usize,
+        ) -> Result<Vec<crate::BlobEntry>, StoreError> {
+            self.store.list_blobs(repo, after, limit)
+        }
+
+        fn delete_blob(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
+            self.store.delete_blob(repo, id)
+        }
     }
 
     fn repo() -> RepoId {
@@ -268,6 +375,30 @@ mod tests {
     #[test]
     fn blob_store_conforms() {
         conformance::blob_store(Temp::new);
+    }
+
+    #[test]
+    fn blob_sweep_conforms() {
+        conformance::blob_sweep(Temp::new);
+    }
+
+    #[test]
+    fn storing_an_existing_blob_renews_its_time() {
+        let t = Temp::new();
+        let id = t.store.put(&repo(), &blob(b"renew")).unwrap();
+        let path = t.store.blob_path(&repo(), &id);
+        let old = SystemTime::now() - std::time::Duration::from_secs(10 * 86_400);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        let listed = t.store.list_blobs(&repo(), None, 10).unwrap();
+        assert!(listed[0].stored_at + 86_400 < crate::unix_now());
+        t.store.put(&repo(), &blob(b"renew")).unwrap();
+        let listed = t.store.list_blobs(&repo(), None, 10).unwrap();
+        assert!(listed[0].stored_at + 60 > crate::unix_now(), "renewed");
     }
 
     #[test]
