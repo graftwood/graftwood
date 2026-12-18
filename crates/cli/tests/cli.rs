@@ -6,6 +6,8 @@ use std::process::Command;
 use std::sync::Arc;
 
 use common::*;
+use graftwood_core::{Change, FileMode, RefName, RepoId, RepoPath};
+use graftwood_proto::{MoveMode, NewChangeset};
 use graftwood_server::net::StaticToken;
 
 #[test]
@@ -560,6 +562,62 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
         String::from_utf8_lossy(&release.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&release.stdout).trim(), "one");
+
+    // A second changeset is exported incrementally, on top of the first.
+    let imported_repo = RepoId::new("imported").unwrap();
+    let main_ref = RefName::new("main").unwrap();
+    let mut c = env.client();
+    let tip = c.get_ref(&imported_repo, &main_ref).unwrap().unwrap();
+    let blob = c.upload_blob(&imported_repo, b"two\n").unwrap();
+    let second = c
+        .create_changeset(
+            &imported_repo,
+            NewChangeset {
+                parents: vec![tip],
+                changes: vec![Change::Upsert {
+                    path: RepoPath::new("b.txt").unwrap(),
+                    blob,
+                    mode: FileMode::Regular,
+                }],
+                author: "Ada <ada@example.com>".into(),
+                message: "second".into(),
+                timestamp_secs: 1_700_000_000,
+            },
+        )
+        .unwrap();
+    c.move_ref(
+        &imported_repo,
+        &main_ref,
+        Some(tip),
+        second.id,
+        MoveMode::FastForwardOnly,
+    )
+    .unwrap();
+    let incremental = env.gw_in(
+        env.work.path(),
+        &["--json", "export", dest.to_str().unwrap()],
+        &[("GW_REPO", "imported")],
+    );
+    assert_eq!(
+        incremental.code, 0,
+        "incremental export failed: {} {}",
+        incremental.out, incremental.err
+    );
+    assert_eq!(incremental.json()["commits"], 1, "{}", incremental.out);
+    let show_b = Command::new("git")
+        .arg("-C")
+        .arg(&dest)
+        .args(["show", "HEAD:b.txt"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&show_b.stdout).trim(), "two");
+    let count = Command::new("git")
+        .arg("-C")
+        .arg(&dest)
+        .args(["rev-list", "--count", "refs/heads/main"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&count.stdout).trim(), "2");
 
     // Every command in the schema was seen producing conforming output.
     for name in commands.keys() {
