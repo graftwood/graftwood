@@ -161,6 +161,9 @@ pub struct Limits {
     pub max_connections: usize,
     pub idle_timeout_secs: u64,
     pub shutdown_grace_secs: u64,
+    /// After a shutdown signal, how long to report not ready (while still
+    /// serving) before the listeners close. Zero closes at once.
+    pub shutdown_delay_secs: u64,
 }
 
 impl Default for Limits {
@@ -169,6 +172,7 @@ impl Default for Limits {
             max_connections: 4096,
             idle_timeout_secs: 300,
             shutdown_grace_secs: 30,
+            shutdown_delay_secs: 0,
         }
     }
 }

@@ -35,6 +35,8 @@ struct Site {
     health: u16,
     /// More TOML appended to the generated configuration.
     extra: String,
+    /// `limits.shutdown_delay_secs`.
+    drain_delay: u64,
 }
 
 impl Site {
@@ -44,6 +46,7 @@ impl Site {
             tcp: free_port(),
             health: free_port(),
             extra: String::new(),
+            drain_delay: 0,
         }
     }
 
@@ -64,6 +67,7 @@ impl Site {
             path = "{}"
             [limits]
             shutdown_grace_secs = 5
+            shutdown_delay_secs = {}
             [health]
             listen = "127.0.0.1:{}"
             "#,
@@ -71,6 +75,7 @@ impl Site {
             self.path("gw.sock").display(),
             self.path("data/meta.db").display(),
             self.path("data/blobs").display(),
+            self.drain_delay,
             self.health,
         ) + &self.extra
     }
@@ -1129,4 +1134,32 @@ fn gate_configuration_mistakes_are_named() {
         assert_eq!(code, Some(2), "{extra}: {stderr}");
         assert!(stderr.contains(needle), "{needle}: {stderr}");
     }
+}
+
+#[test]
+fn a_draining_server_says_not_ready_but_keeps_serving_until_the_delay_ends() {
+    use graftwood_server::net::health::get;
+    let mut site = Site::new();
+    site.drain_delay = 3;
+    let server = site.start(&[]);
+    let addr = format!("127.0.0.1:{}", site.health).parse().unwrap();
+    let wait = Duration::from_secs(1);
+    assert!(get(addr, "/readyz", wait).is_ok());
+    assert!(get(addr, "/livez", wait).is_ok());
+
+    server.signal("-TERM");
+    std::thread::sleep(Duration::from_millis(700));
+
+    // Not ready, so the load balancer stops sending work...
+    let status = get(addr, "/readyz", wait).unwrap_err();
+    assert!(status.contains("503"), "{status}");
+    // ...but the process is alive and still answers real requests.
+    assert!(get(addr, "/livez", wait).is_ok());
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    assert!(c.list_refs(&repo()).is_ok(), "still serving while draining");
+    drop(c);
+
+    let (status, stderr) = server.finish();
+    assert!(status.success(), "{stderr}");
+    assert!(stderr.contains("draining"), "{stderr}");
 }

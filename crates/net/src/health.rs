@@ -1,7 +1,9 @@
 //! The health endpoint: a minimal HTTP/1.1 responder.
 //!
-//! `GET /healthz` answers 200 when the server can reach its metadata store
-//! and 503 when it cannot or is shutting down. It exists for orchestrators and
+//! `GET /readyz` (also `/healthz`) answers 200 when the server can reach its
+//! metadata store and is not draining, and 503 when it cannot or is. `GET
+//! /livez` answers 200 whenever the process is running, so an orchestrator
+//! can tell "stop sending work" from "restart me". It exists for orchestrators and
 //! container health checks, and for the `health` subcommand. It speaks just
 //! enough HTTP for that and nothing else, and reveals nothing about the
 //! server beyond whether it is well.
@@ -88,7 +90,11 @@ async fn answer(
             Ok(text) => ("200 OK", text),
             Err(_) => ("500 Internal Server Error", "error\n".to_owned()),
         }
-    } else if path != "/healthz" {
+    } else if path == "/livez" {
+        // Alive means the process answers at all. It says nothing about the
+        // stores, so an orchestrator restarts on this only when it is stuck.
+        ("200 OK", "alive\n".to_owned())
+    } else if path != "/healthz" && path != "/readyz" {
         ("404 Not Found", "not found\n".to_owned())
     } else if stopping {
         ("503 Service Unavailable", "shutting down\n".to_owned())
@@ -217,6 +223,20 @@ mod tests {
                 .unwrap()
                 .is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn liveness_ignores_the_probe_and_readiness_follows_it() {
+        let (addr, _stop) = start(Arc::new(|| Err("store down".into()))).await;
+        let live = get(addr, "GET /livez HTTP/1.1\r\n\r\n").await;
+        assert!(live.starts_with("HTTP/1.1 200"), "{live}");
+        for request in [
+            "GET /readyz HTTP/1.1\r\n\r\n",
+            "GET /healthz HTTP/1.1\r\n\r\n",
+        ] {
+            let bad = get(addr, request).await;
+            assert!(bad.starts_with("HTTP/1.1 503"), "{request}: {bad}");
+        }
     }
 
     #[tokio::test]
