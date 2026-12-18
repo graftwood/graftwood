@@ -37,6 +37,16 @@ impl GitRepository {
         &self.path
     }
 
+    /// Whether this repository has the commit object.
+    pub fn has_commit(&self, oid: &GitOid) -> bool {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&self.path)
+            .args(["cat-file", "-e", &format!("{oid}^{{commit}}")])
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
     /// Read one commit by object ID.
     pub fn commit(&self, oid: &GitOid) -> Result<Commit, GitError> {
         CatFile::open(&self.path)?.read_commit(oid)

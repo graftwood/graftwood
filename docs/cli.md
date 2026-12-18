@@ -39,6 +39,7 @@ A revision is a ref name such as `main`, a full 64-character changeset ID, or `@
 | `gw is-ancestor A B` | Whether A is part of B's history. Needs no working copy. |
 | `gw search PATTERN [--rev REV] [-i] [-n N]` | Files at REV whose paths match a glob (`*` within a directory, `**` across them). |
 | `gw refs` | List refs. |
+| `gw import [PATH] [--remote URL] [--all-refs] [--skip-unrepresentable] [--max-blob-bytes N]` | Import a git repository's history, or fetch `--remote` into a temporary mirror first. `main` and `release/*` branches become refs; other branches and tags are reported (and imported as unlanded history with `--all-refs`). Entries the model cannot hold, including blobs over the limit, fail the import unless `--skip-unrepresentable` omits and reports them; set `--max-blob-bytes` to the server's `limits.max_blob_bytes` when it is configured lower. The report also lists converted metadata, case-colliding paths, LFS pointers, rewritten refs and refs it may not move. Moving refs needs `admin`; recording mappings needs read and write everywhere. |
 | `gw sparse list\|set DIR...\|add DIR...` | See or change which directories the working copy holds. |
 | `gw schema` | Print, as JSON, the shape of `--json` output and the exit codes. |
 

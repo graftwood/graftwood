@@ -612,6 +612,7 @@ dependencies = [
  "graftwood-access",
  "graftwood-client",
  "graftwood-core",
+ "graftwood-git",
  "graftwood-proto",
  "graftwood-server",
  "graftwood-tier",

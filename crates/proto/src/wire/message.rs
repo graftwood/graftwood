@@ -1,7 +1,7 @@
 //! The messages of the protocol.
 
 use graftwood_core::{
-    BlobId, Changeset, ChangesetId, RefName, RefUpdate, RepoId, RepoPath, Tree, TreeId,
+    BlobId, Changeset, ChangesetId, GitOid, RefName, RefUpdate, RepoId, RepoPath, Tree, TreeId,
 };
 
 use super::error::WireError;
@@ -57,6 +57,23 @@ pub enum Request {
     CreateChangeset {
         repo: RepoId,
         new: NewChangeset,
+    },
+
+    // -- Git import mappings (protocol version 4, ADR 0068) --
+    /// Which changeset each git commit became.
+    ChangesetsForGit {
+        repo: RepoId,
+        oids: Vec<GitOid>,
+    },
+    /// Which git commit each changeset came from.
+    GitForChangesets {
+        repo: RepoId,
+        changesets: Vec<ChangesetId>,
+    },
+    /// Record that an import mapped these git commits to these changesets.
+    RecordGitCommits {
+        repo: RepoId,
+        entries: Vec<(GitOid, ChangesetId)>,
     },
 
     // -- Refs --
@@ -186,8 +203,9 @@ impl Request {
     /// The first protocol version that has this operation.
     pub fn min_version(&self) -> u16 {
         match self.opcode() {
-            29.. => 3,
-            25.. => 2,
+            30.. => 4,
+            29 => 3,
+            25..=28 => 2,
             _ => 1,
         }
     }
@@ -225,6 +243,12 @@ pub enum Response {
     Blame(Option<FileBlame>),
     Copies(Vec<CopyRecord>),
     Search(SearchPage),
+    /// The changeset for each requested git commit, aligned with the request.
+    ChangesetsForGit(Vec<Option<ChangesetId>>),
+    /// Every git commit that became each requested changeset, aligned with the request.
+    GitForChangesets(Vec<Vec<GitOid>>),
+    /// How many mapping entries were newly recorded.
+    GitCommitsRecorded(u64),
 }
 
 /// What a reply carries: the answer, or the reason there is none.

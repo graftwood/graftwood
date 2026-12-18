@@ -60,6 +60,12 @@ pub fn commands() -> Value {
         "is-ancestor": { "ancestor": "string", "descendant": "string", "is_ancestor": "bool" },
         "search": { "at": "string", "pattern": "string", "files": "array", "more": "bool" },
         "refs": { "refs": "array" },
+        "import": {
+            "repo": "string", "commits": "int", "changesets": "int", "blobs": "int",
+            "omitted": "array", "converted": "array", "case_collisions": "array",
+            "lfs": "array", "refs": "array", "unmoved": "array", "rewritten": "array",
+            "ignored": "array", "up_to_date": "bool",
+        },
         "mount": { "revision": "string?", "address": "string?", "port": "int?", "mount": "object?", "stopped": "bool?" },
         "skill": { "action": "string", "version": "string", "path": "string?", "result": "string?", "files": "array?" },
         "sparse": {

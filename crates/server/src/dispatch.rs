@@ -15,7 +15,7 @@ use graftwood_core::integrity::{IntegrityError, open_blob_frame};
 use graftwood_core::{BlobId, RepoId};
 use graftwood_proto::ObjectService;
 use graftwood_proto::wire::{ErrorCode, Reply, Request, Response, WireError};
-use graftwood_store::{BlobStore, MetaStore};
+use graftwood_store::{BlobStore, MetaStore, StoreError};
 
 use crate::{Server, ServerError};
 
@@ -23,6 +23,9 @@ use crate::{Server, ServerError};
 pub fn wire_error(err: &ServerError) -> WireError {
     let message = err.to_string();
     match err {
+        ServerError::Store(StoreError::GitMappingConflict { .. }) => {
+            WireError::new(ErrorCode::GitMappingConflict, message)
+        }
         ServerError::Store(_) | ServerError::MissingTree(_) | ServerError::Inconsistent(_) => {
             WireError::new(ErrorCode::Internal, "internal error")
         }
@@ -129,6 +132,36 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             }
             Request::CreateChangeset { repo, new } => {
                 Response::Created(self.create_changeset(&repo, new)?)
+            }
+
+            Request::ChangesetsForGit { repo, oids } => {
+                let mut out = Vec::with_capacity(oids.len());
+                for oid in oids {
+                    out.push(self.meta().changeset_for_git_commit(&repo, &oid)?);
+                }
+                Response::ChangesetsForGit(out)
+            }
+            Request::GitForChangesets { repo, changesets } => {
+                let mut out = Vec::with_capacity(changesets.len());
+                for changeset in changesets {
+                    out.push(self.meta().git_commits_for_changeset(&repo, &changeset)?);
+                }
+                Response::GitForChangesets(out)
+            }
+            Request::RecordGitCommits { repo, entries } => {
+                for (_, changeset) in &entries {
+                    if !self.meta().contains(&repo, changeset)? {
+                        return Err(ServerError::MissingChangeset(*changeset));
+                    }
+                }
+                let mut recorded = 0u64;
+                for (git, changeset) in entries {
+                    if self.meta().changeset_for_git_commit(&repo, &git)?.is_none() {
+                        recorded += 1;
+                    }
+                    self.meta().record_git_commit(&repo, git, changeset)?;
+                }
+                Response::GitCommitsRecorded(recorded)
             }
 
             Request::GetRef { repo, name } => Response::Ref(self.get_ref(&repo, &name)?),

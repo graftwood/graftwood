@@ -48,7 +48,10 @@ fn the_whole_write_and_read_path_over_tcp_and_a_unix_socket() {
     let r = repo();
 
     let mut c = server.tcp(&options).unwrap();
-    assert_eq!(c.version, 3);
+    assert_eq!(
+        c.version,
+        *graftwood_proto::wire::SUPPORTED_VERSIONS.last().unwrap()
+    );
     c.ping().unwrap();
 
     let blob = c.upload_blob(&r, b"first file").unwrap();
@@ -354,7 +357,10 @@ fn a_mismatched_key_is_rejected_when_loading() {
 fn the_version_two_queries_work_end_to_end() {
     let server = TestServer::start(Arc::new(AllowAll));
     let mut c = server.tcp(&Options::default()).unwrap();
-    assert_eq!(c.version, 3);
+    assert_eq!(
+        c.version,
+        *graftwood_proto::wire::SUPPORTED_VERSIONS.last().unwrap()
+    );
     let r = repo();
     let text = "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n";
 
@@ -594,7 +600,10 @@ fn many_blobs_upload_together_and_an_older_server_gets_them_one_by_one() {
 
     // Version 3: batches, and every blob arrives.
     let mut c = server.tcp(&Options::default()).unwrap();
-    assert_eq!(c.version, 3);
+    assert_eq!(
+        c.version,
+        *graftwood_proto::wire::SUPPORTED_VERSIONS.last().unwrap()
+    );
     let ids = c.upload_blobs(&r, &refs).unwrap();
     assert_eq!(ids.len(), contents.len());
     for (id, content) in ids.iter().zip(&contents) {

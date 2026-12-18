@@ -464,6 +464,47 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
     check(&env.gw_in(&a, &["--json", "rebase"], &[]), "rebase");
     check(&env.gw_in(&a, &["--json", "revert", &main], &[]), "revert");
 
+    // Import a git repository into a separate repository.
+    let src = env.dir("import-src");
+    std::fs::create_dir_all(&src).unwrap();
+    write(
+        &src.join("a.txt"),
+        "one
+",
+    );
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&src)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Importer"]);
+    git(&["config", "user.email", "import@example.com"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "root"]);
+    let imported = env.gw_in(
+        env.work.path(),
+        &["--json", "import", src.to_str().unwrap()],
+        &[("GW_REPO", "imported")],
+    );
+    assert_eq!(
+        imported.code, 0,
+        "import failed: {} {}",
+        imported.out, imported.err
+    );
+    assert_eq!(imported.json()["commits"], 1, "{}", imported.out);
+    check(&imported, "import");
+
     // Every command in the schema was seen producing conforming output.
     for name in commands.keys() {
         assert!(seen.contains(name), "no test produced output for {name}");

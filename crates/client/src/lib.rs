@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use graftwood_core::integrity::open_blob_frame;
 use graftwood_core::{
-    Blob, BlobId, Changeset, ChangesetId, RefName, RepoId, RepoPath, Tree, TreeId,
+    Blob, BlobId, Changeset, ChangesetId, GitOid, RefName, RepoId, RepoPath, Tree, TreeId,
 };
 use graftwood_proto::wire::{
     ClientHello, FrameError, Request, Response, SUPPORTED_VERSIONS, ServerHello, WireError,
@@ -346,6 +346,60 @@ impl Client {
                 "{what} needs protocol version {min}, but the server speaks version {}",
                 self.version
             )))
+        }
+    }
+
+    /// The changeset each git commit became, in the same order, or `None` for
+    /// one that was never imported. Needs protocol version 4.
+    pub fn changesets_for_git(
+        &mut self,
+        repo: &RepoId,
+        oids: &[GitOid],
+    ) -> Result<Vec<Option<ChangesetId>>> {
+        self.require_version("the git commit mapping", 4)?;
+        match self.call(Request::ChangesetsForGit {
+            repo: repo.clone(),
+            oids: oids.to_vec(),
+        })? {
+            Response::ChangesetsForGit(ids) => Ok(ids),
+            other => unexpected("a git commit mapping", other),
+        }
+    }
+
+    /// Every git commit that became each changeset, in the same order, empty
+    /// for a changeset that did not come from git. A changeset can have more
+    /// than one (an imported commit and each export that wrote it), so callers
+    /// pick the object ID that exists in the git repository they mean. Needs
+    /// protocol version 4.
+    pub fn git_for_changesets(
+        &mut self,
+        repo: &RepoId,
+        changesets: &[ChangesetId],
+    ) -> Result<Vec<Vec<GitOid>>> {
+        self.require_version("the git commit mapping", 4)?;
+        match self.call(Request::GitForChangesets {
+            repo: repo.clone(),
+            changesets: changesets.to_vec(),
+        })? {
+            Response::GitForChangesets(oids) => Ok(oids),
+            other => unexpected("a git commit mapping", other),
+        }
+    }
+
+    /// Record that these git commits were imported as these changesets.
+    /// Returns how many entries were new. Needs protocol version 4.
+    pub fn record_git_commits(
+        &mut self,
+        repo: &RepoId,
+        entries: &[(GitOid, ChangesetId)],
+    ) -> Result<u64> {
+        self.require_version("the git commit mapping", 4)?;
+        match self.call(Request::RecordGitCommits {
+            repo: repo.clone(),
+            entries: entries.to_vec(),
+        })? {
+            Response::GitCommitsRecorded(count) => Ok(count),
+            other => unexpected("a recorded count", other),
         }
     }
 

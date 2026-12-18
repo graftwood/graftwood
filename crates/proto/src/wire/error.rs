@@ -49,6 +49,8 @@ pub enum ErrorCode {
     /// The caller is over a rate limit or quota (ADR 0054). Retrying after a
     /// pause is safe; the message says how long.
     RateLimited,
+    /// A git commit was already mapped to a different changeset (ADR 0068).
+    GitMappingConflict,
     /// A code this version does not know. Treat it like `Internal`.
     Other(u8),
 }
@@ -76,6 +78,7 @@ impl ErrorCode {
             Self::Unavailable => 18,
             Self::Forbidden => 19,
             Self::RateLimited => 20,
+            Self::GitMappingConflict => 21,
             Self::Other(code) => code,
         }
     }
@@ -102,6 +105,7 @@ impl ErrorCode {
             18 => Self::Unavailable,
             19 => Self::Forbidden,
             20 => Self::RateLimited,
+            21 => Self::GitMappingConflict,
             other => Self::Other(other),
         }
     }

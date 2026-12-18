@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common::TestServer;
 use graftwood_client::{ClientError, ErrorCode, Options};
-use graftwood_core::{BlobId, ChangesetId, RefName, RepoId, RepoPath, TreeId};
+use graftwood_core::{BlobId, ChangesetId, GitOid, RefName, RepoId, RepoPath, TreeId};
 use graftwood_proto::wire::{Request, SUPPORTED_VERSIONS};
 use graftwood_proto::{HistoryMode, MergeRequest, MoveMode, NewChangeset, RevertRequest};
 use graftwood_server::net::AllowAll;
@@ -182,12 +182,24 @@ fn one_of_each() -> Vec<Request> {
             changeset: c,
         },
         Request::SearchPaths {
-            repo: r,
+            repo: r.clone(),
             changeset: c,
             pattern: "**".into(),
             case_insensitive: false,
             cursor: None,
             limit: 10,
+        },
+        Request::ChangesetsForGit {
+            repo: r.clone(),
+            oids: vec![GitOid::from_bytes(&[5; 20]).unwrap()],
+        },
+        Request::GitForChangesets {
+            repo: r.clone(),
+            changesets: vec![c],
+        },
+        Request::RecordGitCommits {
+            repo: r,
+            entries: vec![(GitOid::from_bytes(&[5; 20]).unwrap(), c)],
         },
     ]
 }
@@ -197,7 +209,7 @@ fn every_operation_of_every_supported_version_works_and_the_others_are_refused_c
     let server = TestServer::start(Arc::new(AllowAll));
     let all = one_of_each();
     let opcodes: std::collections::BTreeSet<u8> = all.iter().map(Request::opcode).collect();
-    assert_eq!(opcodes.len(), 30, "one of each operation");
+    assert_eq!(opcodes.len(), 33, "one of each operation");
 
     for &version in SUPPORTED_VERSIONS {
         let mut client = server
