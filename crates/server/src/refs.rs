@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use graftwood_core::{ChangesetId, RefName, RepoId};
 use graftwood_store::{BlobStore, CasOutcome, MetaStore, RefStore, RefUpdate};
 
+use crate::gate::{GateRequest, Verdict};
 use crate::{Server, ServerError};
 
 pub use graftwood_proto::{MoveMode, RefMove};
@@ -31,6 +32,35 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             Ok(())
         } else {
             Err(ServerError::RefNotAllowed(name.clone()))
+        }
+    }
+
+    /// Ask the gate, if there is one, whether this move may happen.
+    fn consult_gate(
+        &self,
+        repo: &RepoId,
+        name: &RefName,
+        old: Option<ChangesetId>,
+        new: Option<ChangesetId>,
+    ) -> Result<(), ServerError> {
+        let Some(gate) = &self.gate else {
+            return Ok(());
+        };
+        match gate.check(&GateRequest {
+            repo,
+            name,
+            old,
+            new,
+        }) {
+            Verdict::Allow => Ok(()),
+            Verdict::Deny(reason) => Err(ServerError::RefGate {
+                refused: true,
+                reason,
+            }),
+            Verdict::Unavailable(reason) => Err(ServerError::RefGate {
+                refused: false,
+                reason,
+            }),
         }
     }
 
@@ -71,6 +101,13 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             return Err(ServerError::NotFastForward { current, new });
         }
 
+        // A move that already happened is not asked about again, so a retry of
+        // a move the gate allowed cannot be refused by a gate that has since
+        // changed its mind.
+        let current = self.get_ref(repo, name)?;
+        if current != Some(new) {
+            self.consult_gate(repo, name, current, Some(new))?;
+        }
         let outcome = self
             .meta()
             .compare_and_swap(repo, name, expected, Some(new))?;
@@ -146,6 +183,9 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         self.check_ref_allowed(name)?;
         if name.as_str() == "main" {
             return Err(ServerError::RefNotDeletable(name.clone()));
+        }
+        if self.get_ref(repo, name)?.is_some() {
+            self.consult_gate(repo, name, Some(expected), None)?;
         }
         Ok(
             match self

@@ -1033,3 +1033,100 @@ fn webhook_configuration_mistakes_are_named() {
         assert!(stderr.contains(needle), "{needle}: {stderr}");
     }
 }
+
+#[test]
+fn the_real_server_asks_its_gate_before_moving_a_release_ref() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let gate = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = conn.unwrap();
+            conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            // Read the whole request, or the reply can overtake the body and
+            // the client sees a reset instead of the answer.
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = conn.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&raw[..end]).to_lowercase();
+                    let len: usize = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length: "))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    if raw.len() >= end + 4 + len {
+                        break;
+                    }
+                }
+            }
+            let reason = "the release checklist is not done";
+            let _ = write!(
+                conn,
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reason}",
+                reason.len()
+            );
+        }
+    });
+    let mut site = Site::new();
+    site.extra = format!(
+        "[[gate]]\nrefs = [\"release/*\"]\nurl = \"http://{gate}/ask\"\nsecret_env = \"GATE_SECRET\"\n"
+    );
+    let server = site.start(&[("GATE_SECRET", "gate-secret")]);
+    let mut client = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let id = commit(&mut client, b"a", vec![]);
+    let mv = |client: &mut Client, name: &str| {
+        client.move_ref(
+            &repo(),
+            &graftwood_core::RefName::new(name).unwrap(),
+            None,
+            id,
+            graftwood_proto::MoveMode::FastForwardOnly,
+        )
+    };
+    mv(&mut client, "main").unwrap();
+    let err = mv(&mut client, "release/1").unwrap_err();
+    assert_eq!(err.code(), Some(graftwood_client::ErrorCode::Forbidden));
+    assert!(
+        err.to_string()
+            .contains("the release checklist is not done"),
+        "{err}"
+    );
+    server.signal("-TERM");
+    let (status, stderr) = server.finish();
+    assert!(status.success());
+    assert!(!stderr.contains("gate-secret"));
+}
+
+#[test]
+fn gate_configuration_mistakes_are_named() {
+    for (extra, needle) in [
+        ("[[gate]]\nurl = \"ftp://x/\"\n", "http"),
+        ("[[gate]]\nurl = \"http://x/\"\n", "secret_env"),
+        (
+            "[[gate]]\nurl = \"https://x/\"\nsecret_env = \"NOPE\"\n",
+            "NOPE",
+        ),
+        ("[[gate]]\nurl = \"https://x/\"\nrefs = [\"../x\"]\n", "ref"),
+        (
+            "[[gate]]\nurl = \"https://x/\"\ntimeout_secs = 0\n",
+            "timeout",
+        ),
+    ] {
+        let mut site = Site::new();
+        site.extra = extra.to_owned();
+        let config = site.write_config();
+        let (code, stderr) = run_failing(
+            &site,
+            &["--config", config.to_str().unwrap(), "check-config"],
+            &[],
+        );
+        assert_eq!(code, Some(2), "{extra}: {stderr}");
+        assert!(stderr.contains(needle), "{needle}: {stderr}");
+    }
+}

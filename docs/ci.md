@@ -28,3 +28,12 @@ CI should not poll for work. Either the server tells it, or it waits on the ref-
 
 - **Webhooks.** Configure `[[events.webhook]]` (see `docs/server.md`) and the server POSTs each matching ref update to your CI system, signed, in order and at least once. Check the signature with HMAC-SHA256 of the raw body under your secret, in constant time (`graftwood_server::webhook::verify` does it), and ignore a `X-Graftwood-Delivery` you have handled. The payload says which ref moved from what to what; follow up with `gw compare` for the details.
 - **Waiting.** `RefUpdates` (`Client::ref_updates`) returns updates after a position and, with a wait, holds the request until one arrives, so a worker can follow `main` without polling and without a public endpoint.
+
+## The merge flow, and where testing fits
+
+Landing takes no lock and has no queue (`gw land`, `Land`): many jobs and agents can land at once, each rebased onto the head it finds, and each either lands or is told its work conflicts with what landed since. Tests therefore run after the fact:
+
+1. **After a merge**: a webhook on `main` (or a poller) starts the test run for the new head. If it fails, `graftwood-bisect` finds the change and `graftwood-autorevert` undoes it (`docs/automation.md`).
+2. **Before a deploy**: the ref a deployment follows, `release/*`, is covered by a `[[gate]]` (`docs/server.md`). Moving it asks your CI system whether the changeset has passed, and the ref stays where it is until the answer is yes.
+
+So the throughput of `main` does not depend on the test suite, and nothing reaches a release without it.

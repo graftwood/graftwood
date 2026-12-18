@@ -47,6 +47,8 @@ pub struct Config {
     pub derived: Derived,
     pub auth: Auth,
     pub events: Events,
+    /// Questions asked before a ref moves (ADR 0051).
+    pub gate: Vec<GateConfig>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -121,6 +123,9 @@ pub struct LimitsConfig {
     pub max_blocking_threads: usize,
     /// The largest blob accepted, in bytes.
     pub max_blob_bytes: u64,
+    /// How many times one landing starts over after losing a race for the
+    /// ref before it reports contention.
+    pub max_land_attempts: u32,
 }
 
 impl Default for LimitsConfig {
@@ -134,6 +139,7 @@ impl Default for LimitsConfig {
             shutdown_grace_secs: net.shutdown_grace.as_secs(),
             max_blocking_threads: 512,
             max_blob_bytes: Limits::default().max_blob_bytes,
+            max_land_attempts: Limits::default().max_land_attempts,
         }
     }
 }
@@ -206,6 +212,24 @@ pub struct WebhookConfig {
     pub start: String,
     /// Seconds to keep retrying one update before setting it aside.
     pub give_up_after_secs: Option<u64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GateConfig {
+    /// Refs the gate covers: `release/*`, or a name. All of them if empty.
+    #[serde(default)]
+    pub refs: Vec<String>,
+    /// Asked with a POST before a covered ref moves or is deleted: answer 2xx
+    /// to allow, 403, 409 or 422 (with a reason in the body) to refuse.
+    pub url: String,
+    /// The name of the environment variable holding the signing secret.
+    pub secret_env: Option<String>,
+    /// Let moves through when the gate cannot be asked. Off by default.
+    #[serde(default)]
+    pub fail_open: bool,
+    /// Seconds to wait for an answer.
+    pub timeout_secs: Option<u64>,
 }
 
 fn now() -> String {
@@ -328,6 +352,33 @@ impl Config {
 
     /// Check the whole configuration before anything is opened, so a mistake
     /// is one clear message at startup and not a failure later.
+    fn validate_gates(&self, secrets: &Secrets) -> Result<(), ConfigError> {
+        for (n, g) in self.gate.iter().enumerate() {
+            let at = |why: String| ConfigError(format!("gate {} ({}): {why}", n + 1, g.url));
+            if !(g.url.starts_with("http://") || g.url.starts_with("https://")) {
+                return Err(at("url must start with http:// or https://".into()));
+            }
+            if g.url.starts_with("http://") && g.secret_env.is_none() {
+                return Err(at(
+                    "a plain http url needs a secret_env, or anyone on the path could answer for the gate".into(),
+                ));
+            }
+            for r in &g.refs {
+                graftwood_core::RepoPath::new(r.strip_suffix("/*").unwrap_or(r))
+                    .map_err(|e| at(format!("ref {r:?}: {e}")))?;
+            }
+            if let Some(var) = &g.secret_env
+                && secrets.named(var).is_none()
+            {
+                return Err(at(format!("the environment variable {var} is not set")));
+            }
+            if g.timeout_secs == Some(0) {
+                return Err(at("timeout_secs must be positive".into()));
+            }
+        }
+        Ok(())
+    }
+
     fn validate_events(&self, secrets: &Secrets) -> Result<(), ConfigError> {
         if self.events.webhook.is_empty() {
             return Ok(());
@@ -434,6 +485,7 @@ impl Config {
             graftwood_net::TokenAuth::open(path).map_err(|e| ConfigError(e.to_string()))?;
         }
         self.validate_events(secrets)?;
+        self.validate_gates(secrets)?;
         if let Some(path) = &self.auth.policy {
             graftwood_access::PolicyFile::open(path).map_err(|e| ConfigError(e.to_string()))?;
             if secrets.token.is_none() && self.auth.tokens.is_none() {
@@ -499,6 +551,7 @@ impl Config {
     pub fn server_limits(&self) -> Limits {
         Limits {
             max_blob_bytes: self.limits.max_blob_bytes,
+            max_land_attempts: self.limits.max_land_attempts,
             ..Limits::default()
         }
     }
