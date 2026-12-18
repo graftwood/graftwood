@@ -309,7 +309,7 @@ pub fn render_readme(results: &Results) -> String {
     );
     let _ = writeln!(
         o,
-        "| Commit one changed file | Edit a file, `git add` it, `git commit` | Edit a file in a checkout, `commit` (which scans for changes, uploads the blob and creates the changeset on the server) |"
+        "| Commit one changed file | Edit a file, `git add` it, `git commit` | Edit a file in a checkout, `gw commit FILE` (which looks only at that file, uploads the blob and creates the changeset on the server) |"
     );
     let _ = writeln!(
         o,
@@ -343,11 +343,11 @@ pub fn render_readme(results: &Results) -> String {
     );
     let _ = writeln!(
         o,
-        "- **Syncing is not the same on every system.** On macOS, Rust's `sync_all` (which graftwood uses for every blob file and every SQLite commit) flushes the drive's own cache, while git's `fsync` does not, so on a Mac the durable server does more work per write than git does. Linux on a server disk is kinder to it. gw (memory) shows the design without that cost."
+        "- **Syncing is not the same on every system.** gw (durable) does not answer until the data is on the drive: each uploaded batch of blobs is pushed to disk and ends with one flush of the drive's own cache (ADR 0065), and every SQLite commit is synced. git, by default, does not sync the loose objects it writes at all. So the durable server does more work per write than git does; gw (memory) shows the design without it. On macOS a flush of the drive's cache is slow, so a Mac is a harsh place for the durable server, and Linux on a server disk is kinder."
     );
     let _ = writeln!(
         o,
-        "- **Every blob is synced on its own** when a durable server imports a repository, which is what makes the durable import slow; batching them is a known follow-up (roadmap D.7)."
+        "- **A full clone is many small requests** (every blob is its own fetch and its own file in the client's cache), where git streams one pack. That is the job where gw is least ahead. A batched fetch would close the gap (roadmap D.9)."
     );
     let _ = writeln!(o, "\n## Raw numbers\n");
     let _ = writeln!(
