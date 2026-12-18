@@ -294,3 +294,42 @@ fn the_packaging_units_and_launchd_plists_are_hardened() {
         }
     }
 }
+
+#[test]
+fn every_format_installs_man_pages_completions_and_licences() {
+    let dir = packaging_dir();
+    let client = std::fs::read_to_string(dir.join("nfpm/client.yaml")).unwrap();
+    for needed in [
+        "/usr/share/man/man1/gw.1.gz",
+        "/usr/share/bash-completion/completions/gw",
+        "/usr/share/zsh/site-functions/_gw",
+        "/usr/share/fish/vendor_completions.d/gw.fish",
+        "/usr/share/licenses/graftwood-client/LICENSE",
+        "/usr/share/doc/graftwood-client/copyright",
+    ] {
+        assert!(client.contains(needed), "nfpm client missing {needed}");
+    }
+    let pkg = std::fs::read_to_string(dir.join("macos/build-pkg.sh")).unwrap();
+    for needed in [
+        "gw.1.gz",
+        "gw.bash",
+        "_gw",
+        "gw.fish",
+        "/usr/local/share/doc/graftwood-client/LICENSE",
+        "/usr/local/share/doc/graftwood-client/copyright",
+    ] {
+        assert!(pkg.contains(needed), "macOS installer missing {needed}");
+    }
+    for role in ["server", "cache", "daemon"] {
+        let config = std::fs::read_to_string(dir.join(format!("nfpm/{role}.yaml"))).unwrap();
+        for needed in [
+            format!("/usr/share/man/man1/graftwood-{role}.1.gz"),
+            format!("/usr/share/licenses/graftwood-{role}/LICENSE"),
+            format!("/usr/share/doc/graftwood-{role}/copyright"),
+        ] {
+            assert!(config.contains(&needed), "nfpm {role} missing {needed}");
+        }
+        assert!(pkg.contains("graftwood-$role.1.gz"));
+        assert!(pkg.contains("usr/local/share/doc/graftwood-$role"));
+    }
+}
