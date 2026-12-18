@@ -535,8 +535,8 @@ pub fn run(plan: &Plan) -> Result<Results, String> {
             let mut client = Client::connect_tcp(addr, &Options::default()).unwrap();
             let mut runs = Vec::new();
             for i in 0..plan.runs {
-                let rel = &files[(i * 13) % count].0;
-                let file = work.join("tree").join(rel);
+                let rel = files[(i * 13) % count].0.clone();
+                let file = work.join("tree").join(&rel);
                 let mut text = std::fs::read(&file).unwrap();
                 text.extend_from_slice(format!("// edit {i}\n").as_bytes());
                 std::fs::write(&file, text).unwrap();
@@ -546,7 +546,8 @@ pub fn run(plan: &Plan) -> Result<Results, String> {
                         &CommitSpec {
                             message: "edit".into(),
                             author: "bench".into(),
-                            paths: None,
+                            // The one file, as `git add FILE && git commit` does.
+                            paths: Some(vec![rel.clone()]),
                             allow_empty: false,
                         },
                     )

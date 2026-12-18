@@ -227,6 +227,73 @@ impl WorkingCopy {
         Ok(out)
     }
 
+    /// The tracked files at `rel` or under it (when it is a directory).
+    pub(crate) fn tracked_within(&self, rel: &str) -> Result<Vec<TrackedFile>> {
+        // Everything under `rel/` sorts between "rel/" and "rel0", since '0'
+        // is the character after '/'.
+        let mut stmt = self.db.prepare(
+            "SELECT path, blob, mode, size, mtime_ns, recorded_ns FROM files
+             WHERE path = ?1 OR (path >= ?2 AND path < ?3) ORDER BY path",
+        )?;
+        let rows = stmt.query_map(params![rel, format!("{rel}/"), format!("{rel}0")], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (path, blob, mode, size, mtime_ns, recorded_ns) = row?;
+            let blob = <[u8; 32]>::try_from(blob.as_slice()).map_err(|_| {
+                WorkError::State(format!("the state's record of {path} is damaged"))
+            })?;
+            let mode = mode_from_i64(mode).ok_or_else(|| {
+                WorkError::State(format!("the state's record of {path} is damaged"))
+            })?;
+            out.push(TrackedFile {
+                path,
+                blob: BlobId::from_bytes(blob),
+                mode,
+                size: u64::try_from(size).unwrap_or(0),
+                mtime_ns,
+                recorded_ns,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Remember several files' stats in one transaction. One transaction per
+    /// file made a scan that touched a whole checkout slower than reading it.
+    pub(crate) fn upsert_many(&self, rows: &[TrackedFile]) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let tx = self.db.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO files (path, blob, mode, size, mtime_ns, recorded_ns) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(path) DO UPDATE SET blob = excluded.blob, mode = excluded.mode, size = excluded.size,
+                     mtime_ns = excluded.mtime_ns, recorded_ns = excluded.recorded_ns",
+            )?;
+            for f in rows {
+                stmt.execute(params![
+                    f.path,
+                    f.blob.as_bytes().as_slice(),
+                    mode_to_i64(f.mode),
+                    f.size as i64,
+                    f.mtime_ns,
+                    f.recorded_ns
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub(crate) fn remove(&self, path: &str) -> Result<()> {
         self.db
             .execute("DELETE FROM files WHERE path = ?1", [path])?;

@@ -1,11 +1,13 @@
 //! Writing files into a working copy.
 
+use std::collections::HashSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use graftwood_core::{ChangesetId, FileMode, RepoId, RepoPath};
+use graftwood_core::{BlobId, ChangesetId, FileMode, RepoId, RepoPath};
 use graftwood_proto::FileEntry;
 
 use super::scan::{Probe, now_ns, probe};
@@ -20,14 +22,37 @@ static TEMP: AtomicU64 = AtomicU64::new(0);
 /// directories. Refuses to go through a symlink, so a repository cannot make
 /// a checkout write outside the working copy, or to a file where a directory
 /// is needed.
+#[cfg(test)]
 pub(crate) fn ensure_parents(root: &Path, rel: &str) -> Result<PathBuf> {
+    ensure_parents_cached(root, rel, &mut HashSet::new())
+}
+
+/// The same, remembering directories already checked, so the many files of
+/// one directory check it once.
+pub(crate) fn ensure_parents_cached(
+    root: &Path,
+    rel: &str,
+    known: &mut HashSet<String>,
+) -> Result<PathBuf> {
+    let parent = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
+    if parent.is_empty() || known.contains(parent) {
+        return Ok(root.join(rel));
+    }
     let mut dir = root.to_owned();
+    let mut prefix = String::new();
     let mut parts = rel.split('/').peekable();
     while let Some(part) = parts.next() {
         if parts.peek().is_none() {
             break;
         }
         dir.push(part);
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(part);
+        if known.contains(&prefix) {
+            continue;
+        }
         match fs::symlink_metadata(&dir) {
             Ok(m) if m.file_type().is_symlink() => {
                 return Err(WorkError::Refused(format!(
@@ -42,9 +67,17 @@ pub(crate) fn ensure_parents(root: &Path, rel: &str) -> Result<PathBuf> {
                     dir.display()
                 )));
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&dir)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => match fs::create_dir(&dir) {
+                Ok(()) => {}
+                // Another writer made it first: fine if it is a real directory.
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::AlreadyExists
+                        && fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) => {}
+                Err(e) => return Err(e.into()),
+            },
             Err(e) => return Err(e.into()),
         }
+        known.insert(prefix.clone());
     }
     Ok(root.join(rel))
 }
@@ -57,12 +90,27 @@ pub(crate) fn write_file(
     mode: FileMode,
     content: &[u8],
 ) -> Result<TrackedFile> {
+    write_file_known(root, rel, mode, content, None, &mut HashSet::new())
+}
+
+/// [`write_file`] for a caller that already knows the content's ID (it was
+/// checked when it was read) and keeps the set of directories it has made
+/// sure of, which saves hashing the content again and re-checking every
+/// directory for every file.
+pub(crate) fn write_file_known(
+    root: &Path,
+    rel: &str,
+    mode: FileMode,
+    content: &[u8],
+    blob: Option<BlobId>,
+    known_dirs: &mut HashSet<String>,
+) -> Result<TrackedFile> {
     debug_assert!(
         Path::new(rel)
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
     );
-    let target = ensure_parents(root, rel)?;
+    let target = ensure_parents_cached(root, rel, known_dirs)?;
     if let Ok(m) = fs::symlink_metadata(&target)
         && m.is_dir()
     {
@@ -76,39 +124,49 @@ pub(crate) fn write_file(
         std::process::id(),
         TEMP.fetch_add(1, Ordering::Relaxed)
     ));
-    let result = (|| -> Result<()> {
+    let blob = blob.unwrap_or_else(|| BlobId::of(content));
+    let result = (|| -> Result<(u64, i64)> {
         if mode == FileMode::Symlink {
             use std::os::unix::ffi::OsStrExt;
             let link_target = std::ffi::OsStr::from_bytes(content);
             std::os::unix::fs::symlink(link_target, &temp)?;
-        } else {
-            fs::write(&temp, content)?;
-            let bits = if mode == FileMode::Executable {
-                0o755
-            } else {
-                0o644
+            fs::rename(&temp, &target)?;
+            let Probe::File(disk) = probe(&target)? else {
+                return Err(WorkError::State(format!(
+                    "{} vanished after being written",
+                    target.display()
+                )));
             };
-            fs::set_permissions(&temp, fs::Permissions::from_mode(bits))?;
+            return Ok((disk.size, disk.mtime_ns));
         }
+        // Everything about the file is learned from the open handle, which
+        // saves a chmod, a stat and a probe by path.
+        let bits = if mode == FileMode::Executable {
+            0o755
+        } else {
+            0o644
+        };
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        file.write_all(content)?;
+        file.set_permissions(fs::Permissions::from_mode(bits))?;
+        let meta = file.metadata()?;
+        drop(file);
         fs::rename(&temp, &target)?;
-        Ok(())
+        Ok((meta.len(), meta.mtime() * 1_000_000_000 + meta.mtime_nsec()))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
-    result?;
-    let Probe::File(disk) = probe(&target)? else {
-        return Err(WorkError::State(format!(
-            "{} vanished after being written",
-            target.display()
-        )));
-    };
+    let (size, mtime_ns) = result?;
     Ok(TrackedFile {
         path: rel.to_owned(),
-        blob: graftwood_core::BlobId::of(content),
+        blob,
         mode,
-        size: disk.size,
-        mtime_ns: disk.mtime_ns,
+        size,
+        mtime_ns,
         recorded_ns: now_ns(),
     })
 }
@@ -177,24 +235,76 @@ pub fn checkout<S: ObjectSource>(
 
 /// Write `files` into the working copy and record them, in one transaction
 /// per batch so a crash loses at most a batch of bookkeeping.
+///
+/// The files are independent, so they are written by several threads at once,
+/// each taking a run of neighbours (and so of the same directories). A blob
+/// that is not in the cache (the fetch before the checkout normally filled it)
+/// is fetched afterwards, one at a time, which is the only part that needs the
+/// connection.
 pub(crate) fn write_files<S: ObjectSource>(
     wc: &mut WorkingCopy,
     remote: &mut Remote<'_, S>,
     files: &[(RepoPath, FileEntry)],
 ) -> Result<()> {
-    for batch in files.chunks(200) {
-        let mut written = Vec::with_capacity(batch.len());
-        for (path, entry) in batch {
-            let blob = remote.blob(&entry.blob)?;
-            written.push(write_file(
-                &wc.root,
-                path.as_str(),
-                entry.mode,
-                blob.content(),
-            )?);
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .clamp(1, 8);
+    for batch in files.chunks(2000) {
+        let root = &wc.root;
+        let cache = remote.cache;
+        let per_thread = batch.len().div_ceil(threads).max(1);
+        let parts: Vec<Result<Vec<Option<TrackedFile>>>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = batch
+                .chunks(per_thread)
+                .map(|part| {
+                    scope.spawn(move || {
+                        let mut dirs = HashSet::new();
+                        part.iter()
+                            .map(|(path, entry)| match cache.get_blob(&entry.blob) {
+                                Some(blob) => write_file_known(
+                                    root,
+                                    path.as_str(),
+                                    entry.mode,
+                                    blob.content(),
+                                    Some(entry.blob),
+                                    &mut dirs,
+                                )
+                                .map(Some),
+                                None => Ok(None),
+                            })
+                            .collect()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("a checkout writer panicked"))
+                .collect()
+        });
+        let mut written: Vec<Option<TrackedFile>> = Vec::with_capacity(batch.len());
+        for part in parts {
+            written.extend(part?);
+        }
+        let mut dirs = HashSet::new();
+        let mut rows = Vec::with_capacity(batch.len());
+        for (slot, (path, entry)) in written.into_iter().zip(batch) {
+            rows.push(match slot {
+                Some(done) => done,
+                None => {
+                    let blob = remote.blob(&entry.blob)?;
+                    write_file_known(
+                        &wc.root,
+                        path.as_str(),
+                        entry.mode,
+                        blob.content(),
+                        Some(entry.blob),
+                        &mut dirs,
+                    )?
+                }
+            });
         }
         wc.transaction(|tx| {
-            for f in &written {
+            for f in &rows {
                 tx.upsert(f)?;
             }
             Ok(())

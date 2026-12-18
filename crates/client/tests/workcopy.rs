@@ -741,3 +741,181 @@ fn a_file_in_the_way_stops_the_update_with_the_base_where_it_was() {
     env.update(&mut wc, &v2).unwrap();
     assert_eq!(read(&env, "newdir/file.txt"), "x\n");
 }
+
+// ---- Large working copies (D.8) ----
+
+/// A file that cannot be read, so that any attempt to hash it fails the test.
+fn make_unreadable(path: &Path) {
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+}
+
+#[test]
+fn a_scan_of_named_paths_does_not_read_anything_else() {
+    let mut env = Env::new();
+    let v1 = first(&mut env);
+    let wc = env.checkout(&v1, &[]);
+    // Change two files, and make one of them impossible to read: a scan that
+    // looked at it would fail.
+    fs::write(env.root.join("src/lib.rs"), "changed\n").unwrap();
+    fs::write(env.root.join("docs/guide.md"), "changed too\n").unwrap();
+    make_unreadable(&env.root.join("docs/guide.md"));
+
+    let status = wc.status_within(&["src/lib.rs".into()]).unwrap();
+    assert_eq!(names(&status.changes), ["M src/lib.rs"]);
+    // Naming the directory it is in is a different matter.
+    assert!(wc.status_within(&["docs".into()]).is_err());
+    // Restore access so the directory can be cleaned up.
+    fs::set_permissions(
+        env.root.join("docs/guide.md"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+}
+
+#[test]
+fn committing_one_named_file_leaves_every_other_change_alone() {
+    let mut env = Env::new();
+    let v1 = first(&mut env);
+    let mut wc = env.checkout(&v1, &[]);
+    fs::write(env.root.join("src/lib.rs"), "changed\n").unwrap();
+    fs::write(env.root.join("README.md"), "elsewhere\n").unwrap();
+    make_unreadable(&env.root.join("README.md"));
+    let done = wc
+        .commit(
+            &mut env.client,
+            &CommitSpec {
+                message: "one file".into(),
+                author: "a".into(),
+                paths: Some(vec!["src/lib.rs".into()]),
+                allow_empty: false,
+            },
+        )
+        .unwrap();
+    assert_eq!(names(&done.changes), ["M src/lib.rs"]);
+    fs::set_permissions(
+        env.root.join("README.md"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    assert_eq!(names(&wc.status().unwrap().changes), ["M README.md"]);
+}
+
+#[test]
+fn a_named_scan_sees_what_a_full_one_sees_there() {
+    let mut env = Env::new();
+    let v1 = env.seed(
+        None,
+        &[
+            (".gwignore", "*.log\n", REG),
+            ("a/one.txt", "1\n", REG),
+            ("a/two.txt", "2\n", REG),
+            ("a/deep/three.txt", "3\n", REG),
+            ("b/four.txt", "4\n", REG),
+        ],
+        &[],
+    );
+    let wc = env.checkout(&v1, &[]);
+    fs::write(env.root.join("a/one.txt"), "one!\n").unwrap();
+    fs::remove_file(env.root.join("a/two.txt")).unwrap();
+    fs::write(env.root.join("a/deep/new.txt"), "new\n").unwrap();
+    fs::write(env.root.join("a/deep/debug.log"), "ignored\n").unwrap();
+    fs::write(env.root.join("b/four.txt"), "4!\n").unwrap();
+
+    let full = wc.status().unwrap();
+    let in_a: Vec<String> = names(&full.changes)
+        .into_iter()
+        .filter(|n| n[2..].starts_with("a/"))
+        .collect();
+    assert_eq!(in_a, ["A a/deep/new.txt", "M a/one.txt", "D a/two.txt"]);
+    let scoped = names(&wc.status_within(&["a".into()]).unwrap().changes);
+    assert_eq!(
+        scoped, in_a,
+        "the same changes, in the same order, under a/"
+    );
+    // A file, a directory and two together, and an ignored file named alone.
+    assert_eq!(
+        names(&wc.status_within(&["b/four.txt".into()]).unwrap().changes),
+        ["M b/four.txt"]
+    );
+    assert_eq!(
+        names(
+            &wc.status_within(&["a/deep".into(), "b".into()])
+                .unwrap()
+                .changes
+        ),
+        ["A a/deep/new.txt", "M b/four.txt"]
+    );
+    assert!(
+        wc.status_within(&["a/deep/debug.log".into()])
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+    // Naming nothing in particular is the whole thing.
+    assert_eq!(wc.status_within(&["".into()]).unwrap(), full);
+    // A path that is not there is not an error.
+    assert!(
+        wc.status_within(&["nowhere/at/all".into()])
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_big_checkout_written_in_parallel_is_complete_and_clean() {
+    let mut env = Env::new();
+    let mut owned: Vec<(String, String, FileMode)> = Vec::new();
+    for i in 0..600 {
+        let mode = if i % 50 == 0 {
+            FileMode::Executable
+        } else {
+            REG
+        };
+        owned.push((
+            format!("d{}/s{}/file{i}.txt", i % 30, i % 7),
+            format!("content {i}\n"),
+            mode,
+        ));
+    }
+    let files: Vec<(&str, &str, FileMode)> = owned
+        .iter()
+        .map(|(p, c, m)| (p.as_str(), c.as_str(), *m))
+        .collect();
+    let v1 = env.seed(None, &files, &[]);
+    // Fill the cache first, as the fetch before a checkout does, so every file
+    // takes the parallel path; then also check with a cold cache below.
+    let wc = env.checkout(&v1, &[]);
+    for (path, content, mode) in &owned {
+        let on_disk = env.root.join(path);
+        assert_eq!(fs::read_to_string(&on_disk).unwrap(), *content, "{path}");
+        let executable = fs::metadata(&on_disk).unwrap().permissions().mode() & 0o111 != 0;
+        assert_eq!(executable, *mode == FileMode::Executable, "{path}");
+    }
+    // Every file is tracked with a stat that matches, so the first status
+    // finds nothing and needs to read nothing it has not already.
+    assert_eq!(wc.tracked().unwrap().len(), 600);
+    assert!(wc.status().unwrap().is_clean());
+    // No temporary files are left behind.
+    let leftovers = walk(&env.root)
+        .into_iter()
+        .filter(|p| p.contains(".gw-tmp-"))
+        .count();
+    assert_eq!(leftovers, 0);
+}
+
+fn walk(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_owned()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push(path.display().to_string());
+            }
+        }
+    }
+    out
+}

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use graftwood_client::Client;
 use graftwood_client::fetch::Remote;
-use graftwood_client::parallel::{RetryPolicy, SharedFetcher};
+use graftwood_client::parallel::{FETCH_THREADS, RetryPolicy, SharedFetcher};
 use graftwood_client::workcopy::{
     CommitSpec, ConflictKind, Resolution, SparseSelector, WorkChange, WorkingCopy, checkout,
     normalize_sparse,
@@ -121,10 +121,10 @@ pub fn checkout_cmd(
         },
         Arc::clone(&cache),
         repo.clone(),
-        4,
+        FETCH_THREADS,
         RetryPolicy::default(),
     );
-    let files = fetcher.fetch_changeset(&id, &selector, 4)?;
+    let files = fetcher.fetch_changeset(&id, &selector, FETCH_THREADS)?;
     let report = fetcher.report();
 
     let mut reader = ctx.reader(&config)?;
