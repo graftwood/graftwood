@@ -168,6 +168,27 @@ impl From<ClientError> for CliError {
     }
 }
 
+impl From<graftwood_git::GitError> for CliError {
+    fn from(err: graftwood_git::GitError) -> Self {
+        use graftwood_git::GitError;
+        let message = err.to_string();
+        match &err {
+            GitError::Io(_) => Self::new(ErrorKind::Failed, message)
+                .next("check that the path exists and is readable"),
+            GitError::Git(_) => Self::new(ErrorKind::Failed, message)
+                .next("check that git is installed and the path is a git repository"),
+            GitError::Protocol(_) => Self::new(ErrorKind::Failed, message),
+            GitError::Unrepresentable { .. } => Self::new(ErrorKind::Failed, message)
+                .next("use --skip-unrepresentable to omit it and continue"),
+            GitError::BlobTooLarge { .. } => Self::new(ErrorKind::Failed, message)
+                .next("raise the server's max_blob_bytes, or use --skip-unrepresentable"),
+            GitError::MissingParent(_) => {
+                Self::new(ErrorKind::Failed, message).next("run the import again")
+            }
+        }
+    }
+}
+
 impl From<WorkError> for CliError {
     fn from(err: WorkError) -> Self {
         match err {

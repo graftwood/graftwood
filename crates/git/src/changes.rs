@@ -18,6 +18,8 @@ pub struct ChangesetText {
     pub author: String,
     pub message: String,
     pub timestamp_secs: i64,
+    /// What was converted or truncated on the way in, for the import report.
+    pub converted: Vec<String>,
 }
 
 /// A change read from git, before blob content is resolved.
@@ -229,16 +231,33 @@ pub fn mapped_parents(
 /// oversized author or message is truncated at a UTF-8 boundary. All three are
 /// deterministic, so a re-import produces the same changeset.
 pub fn changeset_text(commit: &Commit) -> ChangesetText {
-    let author = limit_utf8(&String::from_utf8_lossy(&commit.author), MAX_AUTHOR_BYTES);
+    let mut converted = Vec::new();
+    let mut author = String::from_utf8_lossy(&commit.author).into_owned();
+    if std::str::from_utf8(&commit.author).is_err() {
+        converted.push("author had non-UTF-8 bytes, replaced".to_string());
+    }
+    if author.len() > MAX_AUTHOR_BYTES {
+        author = limit_utf8(&author, MAX_AUTHOR_BYTES);
+        converted.push(format!("author truncated to {MAX_AUTHOR_BYTES} bytes"));
+    }
     let author = if author.is_empty() {
         "unknown".to_string()
     } else {
         author
     };
+    let mut message = String::from_utf8_lossy(&commit.message).into_owned();
+    if std::str::from_utf8(&commit.message).is_err() {
+        converted.push("message had non-UTF-8 bytes, replaced".to_string());
+    }
+    if message.len() > MAX_MESSAGE_BYTES {
+        message = limit_utf8(&message, MAX_MESSAGE_BYTES);
+        converted.push(format!("message truncated to {MAX_MESSAGE_BYTES} bytes"));
+    }
     ChangesetText {
         author,
-        message: limit_utf8(&String::from_utf8_lossy(&commit.message), MAX_MESSAGE_BYTES),
+        message,
         timestamp_secs: commit.author_time,
+        converted,
     }
 }
 
@@ -586,6 +605,7 @@ mod tests {
                 author: "Name <email>".into(),
                 message: "subject\n\nbody\n".into(),
                 timestamp_secs: 1_700_000_000,
+                converted: vec![],
             }
         );
 
@@ -604,6 +624,7 @@ mod tests {
         let text = changeset_text(&invalid);
         assert!(text.author.contains('\u{fffd}'), "{}", text.author);
         assert!(text.message.contains('\u{fffd}'), "{}", text.message);
+        assert_eq!(text.converted.len(), 2, "{:?}", text.converted);
     }
 
     #[test]
@@ -624,6 +645,7 @@ mod tests {
         assert_eq!(text.author.len(), MAX_AUTHOR_BYTES - 1);
         assert_eq!(text.message.len(), MAX_MESSAGE_BYTES - 1);
         assert!(text.message.is_char_boundary(text.message.len()));
+        assert_eq!(text.converted.len(), 2, "{:?}", text.converted);
     }
 
     #[test]

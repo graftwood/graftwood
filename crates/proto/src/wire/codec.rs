@@ -8,7 +8,7 @@
 
 use graftwood_core::encoding::{DecodeError, Reader, Writer};
 use graftwood_core::{
-    BlobId, Change, Changeset, ChangesetId, FileMode, LogEntry, RefName, RefUpdate, RepoId,
+    BlobId, Change, Changeset, ChangesetId, FileMode, GitOid, LogEntry, RefName, RefUpdate, RepoId,
     RepoPath, Tree, TreeId,
 };
 
@@ -17,7 +17,7 @@ use super::message::{ClientHello, Reply, Request, Response, ServerHello};
 use crate::types::*;
 
 /// Protocol versions this crate speaks.
-pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2, 3];
+pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2, 3, 4];
 
 /// Supported versions that are to be removed (ADR 0052). A server logs a
 /// warning when a client negotiates one, so operators can find old clients
@@ -115,6 +115,14 @@ macro_rules! id_codec {
 id_codec!(put_cid, get_cid, ChangesetId);
 id_codec!(put_bid, get_bid, BlobId);
 id_codec!(put_tid, get_tid, TreeId);
+
+fn put_git_oid(w: &mut Writer, oid: &GitOid) {
+    w.bytes(oid.as_bytes());
+}
+
+fn get_git_oid(r: &mut Reader<'_>) -> R<GitOid> {
+    GitOid::from_bytes(r.bytes()?).map_err(|_| bad("git object ID"))
+}
 
 fn put_repo(w: &mut Writer, repo: &RepoId) {
     w.str(repo.as_str());
@@ -840,6 +848,9 @@ impl Request {
             Self::CopiesIn { .. } => 27,
             Self::SearchPaths { .. } => 28,
             Self::UploadBlobs { .. } => 29,
+            Self::ChangesetsForGit { .. } => 30,
+            Self::GitForChangesets { .. } => 31,
+            Self::RecordGitCommits { .. } => 32,
         }
     }
 
@@ -876,6 +887,21 @@ impl Request {
                 put_seq(&mut w, blobs, |w, (id, frame)| {
                     put_bid(w, id);
                     w.bytes(frame);
+                });
+            }
+            Self::ChangesetsForGit { repo, oids } => {
+                put_repo(&mut w, repo);
+                put_seq(&mut w, oids, put_git_oid);
+            }
+            Self::GitForChangesets { repo, changesets } => {
+                put_repo(&mut w, repo);
+                put_seq(&mut w, changesets, put_cid);
+            }
+            Self::RecordGitCommits { repo, entries } => {
+                put_repo(&mut w, repo);
+                put_seq(&mut w, entries, |w, (oid, changeset)| {
+                    put_git_oid(w, oid);
+                    put_cid(w, changeset);
                 });
             }
             Self::MissingBlobs { repo, ids } => {
@@ -1072,6 +1098,19 @@ impl Request {
                 // An ID and an (at least one byte long) length-prefixed frame.
                 blobs: get_seq(&mut r, 34, |r| Ok((get_bid(r)?, r.bytes()?.to_vec())))?,
             },
+            30 => Self::ChangesetsForGit {
+                repo: get_repo(&mut r)?,
+                // A length-prefixed 20- or 32-byte object ID.
+                oids: get_seq(&mut r, 21, get_git_oid)?,
+            },
+            31 => Self::GitForChangesets {
+                repo: get_repo(&mut r)?,
+                changesets: get_seq(&mut r, 32, get_cid)?,
+            },
+            32 => Self::RecordGitCommits {
+                repo: get_repo(&mut r)?,
+                entries: get_seq(&mut r, 52, |r| Ok((get_git_oid(r)?, get_cid(r)?)))?,
+            },
             6 => Self::MissingBlobs {
                 repo: get_repo(&mut r)?,
                 ids: get_seq(&mut r, 32, get_bid)?,
@@ -1238,6 +1277,9 @@ impl Response {
             Self::Blame(_) => 26,
             Self::Copies(_) => 27,
             Self::Search(_) => 28,
+            Self::ChangesetsForGit(_) => 30,
+            Self::GitForChangesets(_) => 31,
+            Self::GitCommitsRecorded(_) => 32,
         }
     }
 }
@@ -1298,6 +1340,15 @@ fn put_response(w: &mut Writer, response: &Response) {
         Response::Blame(b) => put_opt(w, b, put_file_blame),
         Response::Copies(c) => put_seq(w, c, put_copy),
         Response::Search(p) => put_search_page(w, p),
+        Response::ChangesetsForGit(ids) => {
+            put_seq(w, ids, |w, id| put_opt(w, id, put_cid));
+        }
+        Response::GitForChangesets(lists) => {
+            put_seq(w, lists, |w, oids| put_seq(w, oids, put_git_oid));
+        }
+        Response::GitCommitsRecorded(count) => {
+            w.varint(*count);
+        }
     }
 }
 
@@ -1355,6 +1406,9 @@ fn get_response(r: &mut Reader<'_>, kind: u8) -> R<Response> {
         26 => Response::Blame(get_opt(r, get_file_blame)?),
         27 => Response::Copies(get_seq(r, 6, get_copy)?),
         28 => Response::Search(get_search_page(r)?),
+        30 => Response::ChangesetsForGit(get_seq(r, 1, |r| get_opt(r, get_cid))?),
+        31 => Response::GitForChangesets(get_seq(r, 1, |r| get_seq(r, 20, get_git_oid))?),
+        32 => Response::GitCommitsRecorded(r.varint()?),
         tag => {
             return Err(DecodeError::UnknownTag {
                 field: "response",

@@ -1,12 +1,12 @@
 //! One example of every request, reply and error, for tests and fuzzing.
 //!
 //! The examples are valid, cover every operation (a test checks the numbers
-//! 0 to 28 are all there), and use small, fixed values. They are the seed
+//! 0 to 32 are all there), and use small, fixed values. They are the seed
 //! corpus the fuzzer mutates and what the codec tests round-trip.
 
 use graftwood_core::{
-    BlobId, Change, Changeset, ChangesetId, FileMode, LogEntry, Name, RefName, RefUpdate, RepoId,
-    RepoPath, Tree, TreeEntry, TreeId,
+    BlobId, Change, Changeset, ChangesetId, FileMode, GitOid, LogEntry, Name, RefName, RefUpdate,
+    RepoId, RepoPath, Tree, TreeEntry, TreeId,
 };
 
 use super::*;
@@ -22,6 +22,14 @@ pub fn cid(n: u8) -> ChangesetId {
 
 pub(crate) fn bid(n: u8) -> BlobId {
     BlobId::from_bytes([n; 32])
+}
+
+pub fn oid(n: u8) -> GitOid {
+    GitOid::from_bytes(&[n; 20]).unwrap()
+}
+
+pub fn oid256(n: u8) -> GitOid {
+    GitOid::from_bytes(&[n; 32]).unwrap()
 }
 
 pub(crate) fn tid(n: u8) -> TreeId {
@@ -290,12 +298,24 @@ pub fn requests() -> Vec<Request> {
             limit: 100,
         },
         Request::SearchPaths {
-            repo: r,
+            repo: r.clone(),
             changeset: cid(5),
             pattern: "*".into(),
             case_insensitive: false,
             cursor: None,
             limit: 1,
+        },
+        Request::ChangesetsForGit {
+            repo: r.clone(),
+            oids: vec![oid(1), oid256(2)],
+        },
+        Request::GitForChangesets {
+            repo: r.clone(),
+            changesets: vec![cid(1), cid(2)],
+        },
+        Request::RecordGitCommits {
+            repo: r,
+            entries: vec![(oid(1), cid(1)), (oid256(2), cid(2))],
         },
     ]
 }
@@ -475,6 +495,9 @@ pub fn responses() -> Vec<Response> {
             next: None,
             scanned: 3,
         }),
+        Response::ChangesetsForGit(vec![Some(cid(1)), None]),
+        Response::GitForChangesets(vec![vec![oid(1)], vec![]]),
+        Response::GitCommitsRecorded(2),
     ]
 }
 

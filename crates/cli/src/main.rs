@@ -164,6 +164,24 @@ enum Command {
     },
     /// List the refs.
     Refs,
+    /// Import a git repository's history through the server.
+    Import {
+        /// The git repository to read.
+        path: Option<PathBuf>,
+        /// Fetch this remote URL into a temporary mirror and import it.
+        #[arg(long)]
+        remote: Option<String>,
+        /// Import every branch and tag as unlanded history, not only main and release/*.
+        #[arg(long)]
+        all_refs: bool,
+        /// Skip entries the model cannot hold instead of failing, and report them.
+        #[arg(long)]
+        skip_unrepresentable: bool,
+        /// The server's blob size limit (defaults to MAX_BLOB_SIZE); set it to
+        /// limits.max_blob_bytes when the server is configured lower.
+        #[arg(long)]
+        max_blob_bytes: Option<u64>,
+    },
     /// Print what `--json` output and exit codes look like, as JSON.
     Schema,
     /// The agent skill: install it for agent tools, or print it.
@@ -299,6 +317,20 @@ fn run(cli: Cli) -> Result<Report, CliError> {
             limit,
         } => commands::search_cmd(&ctx, &pattern, &rev, ignore_case, limit),
         Command::Refs => commands::refs_cmd(&ctx),
+        Command::Import {
+            path,
+            remote,
+            all_refs,
+            skip_unrepresentable,
+            max_blob_bytes,
+        } => commands::import_cmd(
+            &ctx,
+            path.as_deref(),
+            remote.as_deref(),
+            all_refs,
+            skip_unrepresentable,
+            max_blob_bytes,
+        ),
         Command::Schema => Ok(Report::new(
             "schema",
             serde_json::to_string_pretty(&schema::describe()).expect("JSON values print") + "\n",

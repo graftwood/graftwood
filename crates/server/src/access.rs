@@ -101,7 +101,10 @@ fn repo_of(request: &Request) -> Option<&RepoId> {
         | PathHistory { repo, .. }
         | Blame { repo, .. }
         | CopiesIn { repo, .. }
-        | SearchPaths { repo, .. } => Some(repo),
+        | SearchPaths { repo, .. }
+        | ChangesetsForGit { repo, .. }
+        | GitForChangesets { repo, .. }
+        | RecordGitCommits { repo, .. } => Some(repo),
     }
 }
 
@@ -343,6 +346,26 @@ impl<B: BlobStore, M: MetaStore> Check<'_, B, M> {
                             )));
                         }
                     }
+                }
+                self.pass(request)
+            }
+
+            // ---- git import mappings (ADR 0068) ----
+            Request::ChangesetsForGit { .. } | Request::GitForChangesets { .. } => {
+                if !self.policy.allows_somewhere(self.who, repo, Perm::Read) {
+                    return Err(forbidden(format!(
+                        "{} may not read the git mapping of {repo}",
+                        self.who
+                    )));
+                }
+                self.pass(request)
+            }
+            Request::RecordGitCommits { .. } => {
+                if !(full && self.policy.allows_everywhere(self.who, repo, Perm::Write)) {
+                    return Err(forbidden(format!(
+                        "{} may not record git mappings for {repo}: it needs read and write access to all of it",
+                        self.who
+                    )));
                 }
                 self.pass(request)
             }

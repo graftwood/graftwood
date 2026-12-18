@@ -40,7 +40,7 @@ accepted:    version (varint, the highest both sides speak), server (str), max_f
 rejected:    an error, as in a reply (see below)
 ```
 
-Versions `1`, `2` and `3` exist. Version 2 adds operations 25 to 28 and version 3 adds operation 29 (`UploadBlobs`); neither changes anything else, so an older client works against a newer server, and a newer client works against an older server except for the operations the older version lacks (the client library refuses to send them, and falls back to uploading blobs one at a time). A server answers an operation the connection's version lacks with `BadRequest` and keeps the connection open. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
+Versions `1`, `2`, `3` and `4` exist. Version 2 adds operations 25 to 28, version 3 adds operation 29 (`UploadBlobs`), and version 4 adds operations 30 to 32 for the git import mapping; none changes anything else, so an older client works against a newer server, and a newer client works against an older server except for the operations the older version lacks (the client library refuses to send them, and falls back to uploading blobs one at a time). A server answers an operation the connection's version lacks with `BadRequest` and keeps the connection open. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
 
 ## Requests
 
@@ -84,6 +84,9 @@ Repositories are `str` names (ADR 0004). `Option<X>` is a `u8` of 0 (absent) or 
 | 27 | CopiesIn (v2) | repo, changeset id |
 | 28 | SearchPaths (v2) | repo, changeset id, pattern (`str`), case_insensitive (bool), cursor (`Option<bytes>`, a path), limit (varint) |
 | 29 | UploadBlobs (v3) | repo, list of (blob id, frame `bytes`); the reply is the same as for UploadBlob, sent once every blob is durable |
+| 30 | ChangesetsForGit (v4) | repo, list of git object ids (`bytes`: 20 or 32 bytes) |
+| 31 | GitForChangesets (v4) | repo, list of changeset ids |
+| 32 | RecordGitCommits (v4) | repo, list of (git object id, changeset id) |
 
 A **change** in `CreateChangeset` is a path (`str`), a tag (`u8`), and for tags 0 to 2 a blob id. Tags 0, 1 and 2 are an upsert of a regular file, an executable file or a symlink, and tag 3 is a delete (no blob id). This matches the changeset encoding in `docs/encoding.md`.
 
@@ -127,6 +130,9 @@ An answer's **kind** equals the operation number of the request, with two except
 | 26 | `Option<blame>`: tag 0 lines (list of runs: origin id, origin_line varint, len varint), 1 too large, 2 binary |
 | 27 | list of copy records: destination (`str`), source (`str`), kind (u8: 0 rename, 1 copy), similarity (u8, 0 to 100) |
 | 28 | search page: list of (path `str`, blob id, mode u8), next cursor (`Option<bytes>`), scanned (varint) |
+| 30 | list of `Option<changeset id>`, aligned with the request |
+| 31 | list (aligned with the request) of lists of git object ids (`bytes`, 20 or 32) |
+| 32 | count of entries newly recorded (varint) |
 
 A **conflict** is a path (`str`) then three `Option<entry>` for the base, ours and theirs sides. An **entry** is a tag (0 file: blob id and mode `u8`; 1 directory: tree id). A **diff entry** is a tag (0 added, 1 removed, 2 modified), a path, and the file or files (`blob id, mode u8`), with the old file first when both are present.
 
@@ -154,6 +160,7 @@ A **conflict** is a path (`str`) then three `Option<entry>` for the base, ours a
 | 18 Unavailable | The server is shutting down or at capacity. Retrying later is safe. |
 | 19 Forbidden | The caller is authenticated but not permitted to do this (ADR 0048). Not retryable. A client from before this code sees an unknown code and treats it as `Internal`. |
 | 20 RateLimited | The caller is over a rate limit or quota (ADR 0054). The message says how long to wait. Retryable. A client from before this code treats it as `Internal`. |
+| 21 GitMappingConflict | A git commit is already mapped to a different changeset (ADR 0068). A client from before this code treats it as `Internal`. |
 
 A code a receiver does not know is treated as `Internal`. Expected outcomes (a lost race, a merge conflict, a missing object) are not errors: they are ordinary answers.
 
