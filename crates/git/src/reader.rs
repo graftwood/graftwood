@@ -222,14 +222,14 @@ impl Drop for Commits {
 }
 
 /// A long-lived `git cat-file --batch` process.
-struct CatFile {
+pub(crate) struct CatFile {
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
 }
 
 impl CatFile {
-    fn open(path: &Path) -> Result<Self, GitError> {
+    pub(crate) fn open(path: &Path) -> Result<Self, GitError> {
         let mut child = Command::new("git")
             .arg("-C")
             .arg(path)
@@ -253,7 +253,21 @@ impl CatFile {
         })
     }
 
-    fn read_commit(&mut self, oid: &GitOid) -> Result<Commit, GitError> {
+    pub(crate) fn read_commit(&mut self, oid: &GitOid) -> Result<Commit, GitError> {
+        let content = self.read_object(oid, "commit", u64::MAX)?;
+        Commit::parse(*oid, content)
+    }
+
+    pub(crate) fn read_blob(&mut self, oid: &GitOid, limit: u64) -> Result<Vec<u8>, GitError> {
+        self.read_object(oid, "blob", limit)
+    }
+
+    fn read_object(
+        &mut self,
+        oid: &GitOid,
+        expected: &str,
+        limit: u64,
+    ) -> Result<Vec<u8>, GitError> {
         writeln!(self.stdin, "{oid}")?;
         self.stdin.flush()?;
 
@@ -263,19 +277,48 @@ impl CatFile {
         }
         let fields: Vec<&str> = header.trim_end().split(' ').collect();
         if fields.len() == 2 && fields[1] == "missing" {
-            return Err(GitError::Git(format!("commit {oid} is missing")));
+            return Err(GitError::Git(format!("object {oid} is missing")));
         }
-        if fields.len() != 3 || fields[1] != "commit" {
+        if fields.len() != 3 || fields[1] != expected {
             return Err(GitError::Protocol(format!(
-                "expected a commit for {oid}, got {:?}",
+                "expected a {expected} for {oid}, got {:?}",
                 header.trim_end()
             )));
         }
-        let size: usize = fields[2]
+        let size: u64 = fields[2]
             .parse()
             .map_err(|_| GitError::Protocol(format!("bad object size {:?}", fields[2])))?;
+        if size > limit {
+            // Keep the batch stream aligned before reporting the refusal, so
+            // the next lookup still works.
+            self.discard(size)?;
+            return Err(GitError::BlobTooLarge {
+                oid: *oid,
+                size,
+                limit,
+            });
+        }
+        let size = usize::try_from(size).map_err(|_| {
+            GitError::Protocol("object is larger than this machine can hold".into())
+        })?;
         let mut content = vec![0u8; size];
         self.stdout.read_exact(&mut content)?;
+        self.read_newline()?;
+        Ok(content)
+    }
+
+    fn discard(&mut self, size: u64) -> Result<(), GitError> {
+        let mut buffer = [0u8; 8192];
+        let mut left = size;
+        while left > 0 {
+            let chunk = usize::try_from(left.min(buffer.len() as u64)).unwrap_or(buffer.len());
+            self.stdout.read_exact(&mut buffer[..chunk])?;
+            left -= chunk as u64;
+        }
+        self.read_newline()
+    }
+
+    fn read_newline(&mut self) -> Result<(), GitError> {
         let mut newline = [0u8; 1];
         self.stdout.read_exact(&mut newline)?;
         if newline[0] != b'\n' {
@@ -283,7 +326,7 @@ impl CatFile {
                 "git cat-file did not end the object with a newline".into(),
             ));
         }
-        Commit::parse(*oid, content)
+        Ok(())
     }
 }
 

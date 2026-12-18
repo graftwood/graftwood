@@ -4,6 +4,8 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 
+use graftwood_store::GitOid;
+
 /// A failure reading a git repository.
 #[derive(Debug)]
 pub enum GitError {
@@ -20,6 +22,8 @@ pub enum GitError {
         /// What about it the model cannot hold.
         reason: String,
     },
+    /// A blob is larger than the server accepts.
+    BlobTooLarge { oid: GitOid, size: u64, limit: u64 },
 }
 
 impl fmt::Display for GitError {
@@ -31,6 +35,10 @@ impl fmt::Display for GitError {
             Self::Unrepresentable { path, reason } => {
                 write!(f, "cannot import {path:?}: {reason}")
             }
+            Self::BlobTooLarge { oid, size, limit } => write!(
+                f,
+                "blob {oid} is {size} bytes, larger than the {limit}-byte limit"
+            ),
         }
     }
 }

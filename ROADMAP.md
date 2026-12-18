@@ -199,7 +199,7 @@ Decisions (each gets an ADR before the code that depends on it):
 Import (git to graftwood):
 - [x] 10.5 Read commits in topological order from a local repository or a fetched remote, bounded in memory
 - [x] 10.6 Translate each commit to a changeset: diff against the first parent into `Change`s, map file modes (regular, executable, symlink), and map author, message and timestamp (decide where the timezone and committer go)
-- [ ] 10.7 Import blobs with deduplication, enforcing the size limit and verifying IDs (task 1.7)
+- [x] 10.7 Import blobs with deduplication, enforcing the size limit and verifying IDs (task 1.7)
 - [ ] 10.8 Merge commits: map every parent, in order, and decide what the changeset records for the merge
 - [ ] 10.9 Import refs: map `main` and release branches to graftwood refs, and decide what happens to other branches and to tags (refs are rare by design)
 - [ ] 10.10 Incremental import: bring in only commits newer than the last import using the mapping from 10.2, and detect rewritten history or force-pushes instead of silently duplicating

@@ -5,10 +5,12 @@
 //! one commit object at a time, so a large history does not have to fit in
 //! memory.
 
+mod blobs;
 mod changes;
 mod error;
 mod reader;
 
+pub use blobs::{BlobReader, FetchedBlob};
 pub use changes::{
     ChangesetText, MAX_AUTHOR_BYTES, MAX_MESSAGE_BYTES, Omitted, PreparedChange, RawChange,
     Translated, changeset_text, translate_changes,
