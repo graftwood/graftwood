@@ -131,7 +131,7 @@ impl Default for GcConfig {
         Self {
             unlanded_retention_days: 14,
             grace_hours: 24,
-            max_marked: 100_000_000,
+            max_marked: 10_000_000,
         }
     }
 }

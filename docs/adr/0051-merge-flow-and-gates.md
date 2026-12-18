@@ -1,6 +1,6 @@
 # 0051: The merge flow, post-merge testing and gates
 
-Status: Proposed. Roadmap: 7.7. Chosen by Claude while building Phase 7, awaiting confirmation.
+Status: Accepted. Roadmap: 7.7. Proposed while building Phase 7 and accepted after review.
 
 ## Decision
 - **No lock, no queue, and each landing is one compare-and-swap.** Landing (ADR 0018) rebases the work onto the head it read, and moves the ref only if the head is still what was read. If another landing got in first the swap fails and the work is rebased again onto the new head. Nothing waits for anything else, and a lost race means somebody else's landing succeeded, so the system as a whole always moves forward. What was missing was a bound that fits the load: a landing gave up after ten lost races, so sixteen landings starting together left five reporting contention, though every one of them would have succeeded in order. The bound is now `limits.max_land_attempts` (64 by default), a landing pauses a randomised and growing time after its third lost race so that landings that keep colliding stop doing so, and an end-to-end test lands 16 changes at once, all from the same base, with every one succeeding and `main` ending as one straight line of 17 changesets (64 at once also works). Contention is still reported, never hidden, when the bound is reached: nothing has moved and trying again is safe.

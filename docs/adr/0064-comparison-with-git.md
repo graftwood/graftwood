@@ -1,6 +1,6 @@
 # 0064: Measuring gw against git
 
-Status: Proposed. Roadmap: 8.11. Chosen by Claude, awaiting confirmation.
+Status: Accepted. Roadmap: 8.11. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 
@@ -20,7 +20,7 @@ Tests check that both tools run all four jobs on a tiny repository, and that the
 
 ## Consequences
 
-- The first run (before D.7 and D.8) showed `gw` behind on three of four jobs; the chart was refreshed after those fixes, and the first run's data is in the history of `benchmarks/results.json`.
+- The first run (before D.7 and D.8) showed `gw` behind on three of four jobs; the chart was refreshed after those fixes, and the first run's data is in the history of `benchmarks/results.json`. It remains provisional until D.9 (batched fetches) lands; rerun the comparison then.
 - The numbers are one machine's, with client and server on loopback. They show shape, not what a deployment will do, and the methodology page says so.
 - Comparing only where graftwood is built to be good is a bias; the page names what git is better at (long histories, offline work, branching, smaller transfers through delta compression).
 - Re-running takes minutes and is manual; the committed numbers are as of the commit that produced them, recorded in the file.

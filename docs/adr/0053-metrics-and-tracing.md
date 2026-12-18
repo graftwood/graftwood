@@ -1,6 +1,6 @@
 # 0053: Metrics and tracing
 
-Status: Proposed. Roadmap: 8.2. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.2. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

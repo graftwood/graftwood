@@ -1,6 +1,6 @@
 # 0059: A deleted directory merges file by file
 
-Status: Proposed. Roadmap: 8.7. Chosen by Claude while building Phase 8, awaiting confirmation. Partly supersedes ADR 0017.
+Status: Accepted. Roadmap: 8.7. Proposed while building Phase 8 and accepted after review. Partly supersedes ADR 0017.
 
 ## Context
 

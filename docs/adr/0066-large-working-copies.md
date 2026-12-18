@@ -1,6 +1,6 @@
 # 0066: Working copies of thousands of files
 
-Status: Proposed. Roadmap: D.8. Chosen by Claude, awaiting confirmation.
+Status: Accepted. Roadmap: D.8. Proposed while doing D.8 and accepted after review.
 
 ## Context
 

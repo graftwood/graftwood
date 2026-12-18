@@ -1,6 +1,6 @@
 # 0052: Versioning and compatibility
 
-Status: Proposed. Roadmap: 7.8. Chosen by Claude while building Phase 7, awaiting confirmation.
+Status: Accepted. Roadmap: 7.8. Proposed while building Phase 7 and accepted after review.
 
 ## Decision
 - **Everything a program outside a component can depend on has a version it can read.** The wire protocol has a negotiated integer. The CLI's JSON has a `schema` number. Webhook and gate payloads have a `version` field. Object formats have format versions and hash contexts, the database has numbered migrations, and the files an operator edits are read by the binary that knows their keys. `docs/compatibility.md` lists them and is the policy.

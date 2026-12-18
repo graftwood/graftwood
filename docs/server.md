@@ -237,7 +237,7 @@ Removes what nothing refers to (ADR 0055): changesets that were created and neve
 [gc]
 unlanded_retention_days = 14
 grace_hours = 24
-max_marked = 100000000     # stop, deleting nothing, past this many live trees and blobs
+max_marked = 10000000      # stop, deleting nothing, past this many live trees and blobs (~400 MB)
 ```
 
 ## Rate limits and quotas

@@ -1,6 +1,6 @@
 # 0065: Uploading many blobs, and group commit
 
-Status: Proposed. Roadmap: D.7. Chosen by Claude, awaiting confirmation.
+Status: Accepted. Roadmap: D.7. Proposed while doing D.7 and accepted after review.
 
 ## Context
 

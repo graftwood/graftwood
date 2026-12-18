@@ -1,6 +1,6 @@
 # 0054: Rate limits and quotas
 
-Status: Proposed. Roadmap: 8.3. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.3. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

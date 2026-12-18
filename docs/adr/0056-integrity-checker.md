@@ -1,6 +1,6 @@
 # 0056: Integrity checker
 
-Status: Proposed. Roadmap: 8.5. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.5. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

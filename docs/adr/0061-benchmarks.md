@@ -1,6 +1,6 @@
 # 0061: Load generator and benchmarks
 
-Status: Proposed. Roadmap: 8.9. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.9. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

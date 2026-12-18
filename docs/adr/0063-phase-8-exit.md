@@ -1,6 +1,6 @@
 # 0063: The Phase 8 exit test and the soak
 
-Status: Proposed. Roadmap: Phase 8 exit criteria. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: Phase 8 exit criteria. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 
