@@ -78,6 +78,21 @@ for pair in graftwood-client:client graftwood-server:server graftwood-cache:cach
                 "$rendered/$config-$format.yaml" > "$rendered/$config-$format.tmp"
             mv "$rendered/$config-$format.tmp" "$rendered/$config-$format.yaml"
         fi
+        if [ -n "${GPG_KEY_FILE:-}" ] && [ -n "${GPG_KEY_ID:-}" ]; then
+            cat >> "$rendered/$config-$format.yaml" <<SIGNING
+deb:
+  signature:
+    key_file: $GPG_KEY_FILE
+    key_id: $GPG_KEY_ID
+    method: debsign
+    type: origin
+    signer: graftwood
+rpm:
+  signature:
+    key_file: $GPG_KEY_FILE
+    key_id: $GPG_KEY_ID
+SIGNING
+        fi
         if [ "$format" = deb ]; then
             target="$OUT/${package}_${version}-1_${ARCH}.deb"
         else
