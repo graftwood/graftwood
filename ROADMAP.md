@@ -208,19 +208,19 @@ Import (git to graftwood):
 - [x] 10.13 Import entry points: the `gw` command and the server-side API, and decide whether translation runs in the client or the server (ADR 0072)
 
 Export (graftwood to git):
-- [ ] 10.14 Materialize the tree at each changeset (task 3.4) and write git objects, using `git fast-import` or direct object writing (decide in 10.4)
-- [ ] 10.15 Translate changesets to git commits: author, message, timestamp, merge parents as git merge commits, and committer set from the author
-- [ ] 10.16 Identity on round trip: for commits that originally came from git, decide how much original commit data is kept so re-export can reproduce the same SHA, and implement the chosen level
-- [ ] 10.17 Export refs: `main` and release branches become git branches, and decide how release markers map to tags
-- [ ] 10.18 Incremental export: continue from the last exported changeset using the mapping from 10.2
-- [ ] 10.19 Permissions: export only what the caller is allowed to read, enforced with the per-directory model from task 7.2, and decide how denied paths appear in the export
-- [ ] 10.20 Export entry points: the `gw` command and the server-side API
+- [x] 10.14 Materialize the tree at each changeset (task 3.4) and write git objects, using `git fast-import` or direct object writing (decide in 10.4) (fast-import; ADR 0073)
+- [x] 10.15 Translate changesets to git commits: author, message, timestamp, merge parents as git merge commits, and committer set from the author (ADR 0073)
+- [x] 10.16 Identity on round trip: for commits that originally came from git, decide how much original commit data is kept so re-export can reproduce the same SHA, and implement the chosen level (none; committer = author, UTC; ADR 0073)
+- [x] 10.17 Export refs: `main` and release branches become git branches, and decide how release markers map to tags (branches only, no tags; ADR 0074)
+- [x] 10.18 Incremental export: continue from the last exported changeset using the mapping from 10.2
+- [x] 10.19 Permissions: export only what the caller is allowed to read, enforced with the per-directory model from task 7.2, and decide how denied paths appear in the export (refuse a partial export; `CanReadAll`; ADR 0075)
+- [x] 10.20 Export entry points: the `gw` command and the server-side API (`gw export`, client-side; ADR 0076)
 
 Verification and documentation:
 - [ ] 10.21 Fixture repositories that cover the edge cases: merges including octopus merges, symlinks, executable bits, empty files, a file near the size limit, unusual and Unicode file names, deep paths, renames, a submodule and an empty commit
 - [ ] 10.22 Round-trip tests: git to graftwood to git gives identical trees at every commit, run on the fixtures and on generated repositories with property tests
 - [ ] 10.23 Migration guide: how to import a repository, verify it, and cut over, plus a table of what is lost and what is kept in each direction
-- [ ] 10.24 Decide whether ongoing two-way sync (a live mirror between a git remote and graftwood) is in scope. If yes, add tasks for conflict handling and loop prevention in this phase
+- [x] 10.24 Decide whether ongoing two-way sync (a live mirror between a git remote and graftwood) is in scope. If yes, add tasks for conflict handling and loop prevention in this phase (no; ADR 0077)
 
 ## Phase 11: Release and packaging
 Goal: publish signed, verifiable releases of the binaries (`gw`, `graftwood-server`, `graftwood-cache`, `graftwood-daemon`) as `deb` and `rpm` packages for Linux and `pkg` installers for macOS.
