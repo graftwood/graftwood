@@ -22,10 +22,11 @@ for role in server cache daemon; do
     gzip -9n -c "$workspace/packaging/man/graftwood-$role.1" > "$docs/graftwood-$role.1.gz"
 done
 
-payload_base="$work/payload"
-mkdir -p "$payload_base/usr/local/bin"
-install_bin() {
-    install -m755 "$DIST/universal/$1" "$payload_base/usr/local/bin/$1"
+sign_binary() {
+    if [ -n "${APPLE_APPLICATION_IDENTITY:-}" ]; then
+        codesign --force --options runtime --timestamp \
+            --sign "$APPLE_APPLICATION_IDENTITY" "$1"
+    fi
 }
 
 build_component() {
@@ -52,6 +53,7 @@ mkdir -p "$client/usr/local/bin" "$client/usr/local/share/man/man1" \
     "$client/usr/local/share/graftwood/skills" \
     "$client/usr/local/share/doc/graftwood-client"
 install -m755 "$DIST/universal/gw" "$client/usr/local/bin/gw"
+sign_binary "$client/usr/local/bin/gw"
 install -m644 "$docs/gw.1.gz" "$client/usr/local/share/man/man1/gw.1.gz"
 install -m644 "$docs/gw.bash" "$client/usr/local/share/bash-completion/completions/gw"
 install -m644 "$docs/_gw" "$client/usr/local/share/zsh/site-functions/_gw"
@@ -68,6 +70,7 @@ for role in server cache daemon; do
         "$root/usr/local/share/man/man1" "$root/usr/local/share/doc/graftwood-$role" \
         "$root/Library/LaunchDaemons"
     install -m755 "$DIST/universal/graftwood-$role" "$root/usr/local/bin/graftwood-$role"
+    sign_binary "$root/usr/local/bin/graftwood-$role"
     install -m644 "$workspace/packaging/macos/config/$role.toml" "$root/usr/local/etc/graftwood/$role.toml.default"
     install -m644 "$workspace/packaging/launchd/dev.graftwood.$role.plist" "$root/Library/LaunchDaemons/dev.graftwood.$role.plist"
     install -m644 "$docs/graftwood-$role.1.gz" "$root/usr/local/share/man/man1/graftwood-$role.1.gz"
