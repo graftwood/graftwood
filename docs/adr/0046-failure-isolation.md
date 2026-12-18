@@ -1,6 +1,6 @@
 # 0046: Failure domains and how they are kept apart
 
-Status: Proposed. Roadmap: 6.8 and 6.9. Chosen by Claude while building Phase 6, awaiting confirmation.
+Status: Accepted. Roadmap: 6.8 and 6.9. Proposed while building Phase 6 and accepted after review.
 
 ## Decision
 - **Isolation comes from structure, and is tested rather than asserted.** A daemon has no way to reach the server: its upstream must announce itself as a cache, and a cache's as a server, checked on every connection (ADR 0042). So a cache outage cannot be answered by daemons "going round" to the server, whatever their configuration says.

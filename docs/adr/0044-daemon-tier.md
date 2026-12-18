@@ -1,6 +1,6 @@
 # 0044: The daemon tier
 
-Status: Proposed. Roadmap: 6.5 and 6.6. Chosen by Claude while building Phase 6, awaiting confirmation.
+Status: Accepted. Roadmap: 6.5 and 6.6. Proposed while building Phase 6 and accepted after review.
 
 ## Decision
 - **One daemon per node, listening on a unix socket (and optionally TCP on loopback),** that every job on the node connects to. It speaks the same object-read protocol as the server and cache (ADR 0042), so a client needs no special code to use it.
