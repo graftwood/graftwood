@@ -161,11 +161,102 @@ impl WorkingCopy {
         )?;
 
         // Best effort: a failure to remember a stat only costs a re-read.
-        for f in refreshed {
-            let _ = self.upsert(&f);
-        }
+        let _ = self.upsert_many(&refreshed);
         changes.sort_by(|a, b| a.path().cmp(b.path()));
         skipped.sort();
+        Ok(Status {
+            base: self.base()?,
+            changes,
+            skipped,
+        })
+    }
+
+    /// What changed at the given paths only (files, or directories for
+    /// everything under them): the work `gw commit PATH` needs, without
+    /// looking at the rest of a large working copy. An ignored file is not
+    /// reported unless it is tracked; naming one on purpose is the caller's
+    /// to handle.
+    pub fn status_within(&self, selected: &[String]) -> Result<Status> {
+        let mut tracked: Vec<TrackedFile> = Vec::new();
+        let mut wanted: Vec<&str> = Vec::new();
+        for name in selected {
+            let rel = name.trim_matches('/');
+            if rel.is_empty() {
+                // The whole working copy.
+                return self.status();
+            }
+            if rel == ".gw" || rel.starts_with(".gw/") {
+                continue;
+            }
+            tracked.extend(self.tracked_within(rel)?);
+            wanted.push(rel);
+        }
+        tracked.sort_by(|a, b| a.path.cmp(&b.path));
+        tracked.dedup_by(|a, b| a.path == b.path);
+        let by_path: HashMap<&str, &TrackedFile> =
+            tracked.iter().map(|t| (t.path.as_str(), t)).collect();
+
+        let mut changes = Vec::new();
+        let mut refreshed: Vec<TrackedFile> = Vec::new();
+        for t in &tracked {
+            changes.extend(self.check_tracked(t, &mut refreshed)?);
+        }
+
+        let mut skipped = Vec::new();
+        for rel in wanted {
+            // The rules that apply are those of every directory above.
+            let mut rules = IgnoreRules::with_defaults();
+            let mut above = String::new();
+            let parts: Vec<&str> = rel.split('/').collect();
+            for part in &parts[..parts.len() - 1] {
+                if let Ok(text) = fs::read_to_string(self.root.join(&above).join(".gwignore")) {
+                    rules.add_file(&above, &text);
+                }
+                if !above.is_empty() {
+                    above.push('/');
+                }
+                above.push_str(part);
+            }
+            if let Ok(text) = fs::read_to_string(self.root.join(&above).join(".gwignore")) {
+                rules.add_file(&above, &text);
+            }
+            let abs = self.root.join(rel);
+            match probe(&abs)? {
+                Probe::Missing => {}
+                Probe::Directory => {
+                    if !rules.is_ignored(rel, true) {
+                        self.walk_untracked(
+                            &abs,
+                            rel,
+                            &by_path,
+                            &mut rules,
+                            &mut changes,
+                            &mut skipped,
+                        )?;
+                    }
+                }
+                Probe::Other => {
+                    if !by_path.contains_key(rel) && !rules.is_ignored(rel, false) {
+                        skipped.push(rel.to_owned());
+                    }
+                }
+                Probe::File(disk) => {
+                    if !by_path.contains_key(rel) && !rules.is_ignored(rel, false) {
+                        changes.push(WorkChange::Added {
+                            path: rel.to_owned(),
+                            blob: hash(&abs, disk.mode)?,
+                            mode: disk.mode,
+                        });
+                    }
+                }
+            }
+        }
+
+        let _ = self.upsert_many(&refreshed);
+        changes.sort_by(|a, b| a.path().cmp(b.path()));
+        changes.dedup_by(|a, b| a.path() == b.path());
+        skipped.sort();
+        skipped.dedup();
         Ok(Status {
             base: self.base()?,
             changes,

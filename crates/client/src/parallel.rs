@@ -29,6 +29,11 @@ type Result<T> = std::result::Result<T, ClientError>;
 
 pub use crate::pool::RetryPolicy;
 
+/// How many connections and threads a checkout fetches over. Each object is a
+/// small request, so more connections keep the server and the disk busier;
+/// beyond eight a run on a laptop stopped gaining.
+pub const FETCH_THREADS: usize = 8;
+
 pub struct SharedFetcher<S, F> {
     pool: Pool<S, F>,
     cache: Arc<DiskCache>,

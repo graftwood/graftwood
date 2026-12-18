@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use graftwood_client::cache::DiskCache;
 use graftwood_client::config::ServerAddr;
 use graftwood_client::fetch::Remote;
-use graftwood_client::parallel::{RetryPolicy, SharedFetcher};
+use graftwood_client::parallel::{FETCH_THREADS, RetryPolicy, SharedFetcher};
 use graftwood_client::workcopy::{SparseSelector, checkout as materialize};
 use graftwood_client::{Client, Options};
 use graftwood_core::{Change, ChangesetId, FileMode, RefName, RepoId, RepoPath};
@@ -532,13 +532,13 @@ pub fn one_checkout_sparse(
         move || Client::connect_tcp(daemon, &Options::default()),
         Arc::clone(&cache),
         repo(),
-        4,
+        FETCH_THREADS,
         RetryPolicy::default(),
     );
     let selector = SparseSelector::new(sparse.clone());
     let t_fetch = Instant::now();
     let files = fetcher
-        .fetch_changeset(rev, &selector, 4)
+        .fetch_changeset(rev, &selector, FETCH_THREADS)
         .expect("the fetch works");
     let fetch_took = t_fetch.elapsed();
     let t_write = Instant::now();

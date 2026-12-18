@@ -85,7 +85,12 @@ impl WorkingCopy {
             return Err(WorkError::Refused("a commit needs a message".into()));
         }
 
-        let status = self.status()?;
+        // Naming paths limits the scan to them: committing one file of a big
+        // working copy must not read all the others.
+        let status = match &spec.paths {
+            None => self.status()?,
+            Some(selected) => self.status_within(selected)?,
+        };
         let mut changes: Vec<WorkChange> = match &spec.paths {
             None => status.changes,
             Some(selected) => status
@@ -104,7 +109,7 @@ impl WorkingCopy {
                 {
                     continue;
                 }
-                if self.tracked()?.iter().any(|t| t.path == rel) {
+                if self.tracked_within(rel)?.iter().any(|t| t.path == rel) {
                     continue;
                 }
                 if let Probe::File(disk) = probe(&self.root.join(rel))? {

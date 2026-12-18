@@ -50,7 +50,14 @@ struct Entry {
     size: u64,
     /// Larger is more recent.
     tick: u64,
+    /// When the file's modification time was last renewed by this process, so
+    /// that a hot object is not touched on disk at every read.
+    touched: std::time::Instant,
 }
+
+/// How long a read may go without renewing the file's modification time (which
+/// is what a restart takes recency from).
+const TOUCH_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Default)]
 struct Index {
@@ -171,7 +178,14 @@ impl DiskCache {
             index.clock += 1;
             let tick = index.clock;
             index.total += size;
-            index.entries.insert(key, Entry { size, tick });
+            index.entries.insert(
+                key,
+                Entry {
+                    size,
+                    tick,
+                    touched: std::time::Instant::now(),
+                },
+            );
         }
         self.evict_locked(&mut index);
         Ok(())
@@ -201,7 +215,7 @@ impl DiskCache {
     }
 
     fn read(&self, key: Key) -> Option<Vec<u8>> {
-        {
+        let renew = {
             let mut index = self.index.lock().unwrap();
             if !index.entries.contains_key(&key) {
                 // Another process may have added it since we looked.
@@ -209,10 +223,18 @@ impl DiskCache {
                 return self.read_unindexed(key);
             }
             index.touch(&key);
-        }
+            // Renewing the file's time costs a second open and a write of the
+            // inode, so a hot object does it once a minute, not at every read.
+            let entry = index.entries.get_mut(&key).expect("checked above");
+            let due = entry.touched.elapsed() >= TOUCH_EVERY;
+            if due {
+                entry.touched = std::time::Instant::now();
+            }
+            due
+        };
         match fs::read(self.path(&key)) {
             Ok(bytes) => {
-                if let Ok(file) = File::options().write(true).open(self.path(&key)) {
+                if renew && let Ok(file) = File::options().write(true).open(self.path(&key)) {
                     let _ = file.set_modified(SystemTime::now());
                 }
                 Some(bytes)
@@ -240,6 +262,9 @@ impl DiskCache {
             Entry {
                 size: bytes.len() as u64,
                 tick,
+                // It was just read from disk, so renew it on the next read
+                // after a while, not now.
+                touched: std::time::Instant::now(),
             },
         );
         self.evict_locked(&mut index);
@@ -276,7 +301,14 @@ impl DiskCache {
         let mut index = self.index.lock().unwrap();
         index.clock += 1;
         let tick = index.clock;
-        if let Some(old) = index.entries.insert(key, Entry { size, tick }) {
+        if let Some(old) = index.entries.insert(
+            key,
+            Entry {
+                size,
+                tick,
+                touched: std::time::Instant::now(),
+            },
+        ) {
             index.total -= old.size;
         }
         index.total += size;
