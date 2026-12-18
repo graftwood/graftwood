@@ -80,6 +80,14 @@ sudo /usr/local/share/graftwood/uninstall.sh          # keeps config and data
 sudo /usr/local/share/graftwood/uninstall.sh --purge  # removes everything
 ```
 
+## Tarballs
+
+Each release also has `graftwood-<version>-linux-<arch>.tar.gz` and
+`graftwood-<version>-macos-universal.tar.gz` with the four binaries, licence,
+man pages, completions, default configurations and unit/plist files. Unpack
+one under `/usr/local` (macOS) or `/usr` (Linux) and run `gw --version`; the
+tarballs do not create the service user or install the jobs.
+
 ## Server container image
 
 See [container.md](container.md) (and the Compose example under

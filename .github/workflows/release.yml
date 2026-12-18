@@ -177,6 +177,7 @@ jobs:
             PACKAGERS="deb rpm" TAG=v0.0.9 ARCH="$arch" DIST=dist \
               GW_DOCS_BIN=dist/amd64/gw OUT=previous packaging/build-packages.sh
           done
+          TAG=v0.0.0-dev DIST=dist OUT=release scripts/release/build-tarballs.sh
       - name: Lint packages
         run: |
           mkdir -p lint
@@ -208,6 +209,7 @@ jobs:
         run: |
           chmod +x dist/universal/*
           TAG=v0.0.0-dev DIST=dist OUT=release packaging/macos/build-pkg.sh
+          TAG=v0.0.0-dev DIST=dist OUT=release scripts/release/build-tarballs.sh
       - name: Install test (unsigned)
         run: sudo CHECK_GATEKEEPER=0 scripts/release/test-macos-install.sh release/Graftwood-0.0.0-dev.pkg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -269,6 +271,7 @@ jobs:
           done
           PACKAGERS="deb rpm" TAG=v0.0.9 ARCH=amd64 DIST=dist \
             GW_DOCS_BIN=dist/amd64/gw OUT=previous packaging/build-packages.sh
+          TAG="$GITHUB_REF_NAME" DIST=dist OUT=release scripts/release/build-tarballs.sh
       - name: Install, upgrade, remove and purge in containers
         run: ARTIFACTS=release PREVIOUS=previous ARCH=amd64 CONTAINER=docker scripts/release/test-install.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -315,6 +318,7 @@ jobs:
           chmod +x dist/universal/*
           TAG="$GITHUB_REF_NAME" DIST=dist OUT=unsigned packaging/macos/build-pkg.sh
           packaging/macos/sign.sh "unsigned/Graftwood-${GITHUB_REF_NAME#v}.pkg" release
+          TAG="$GITHUB_REF_NAME" DIST=dist OUT=release scripts/release/build-tarballs.sh
       - name: Install test (signed and notarized)
         run: sudo CHECK_GATEKEEPER=1 scripts/release/test-macos-install.sh "release/Graftwood-${GITHUB_REF_NAME#v}-signed.pkg"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
