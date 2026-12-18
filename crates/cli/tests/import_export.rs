@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use common::*;
+use graftwood_core::{Change, FileMode, RefName, RepoId, RepoPath};
+use graftwood_proto::{MoveMode, NewChangeset};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -562,4 +564,92 @@ fn an_imported_commit_has_a_new_object_id_on_export() {
         git(&src, &["ls-tree", "-r", "main"])
     );
     assert_eq!(history(&dest, "main"), history(&src, "main"));
+}
+
+/// A history created in graftwood, exported to git and imported back keeps
+/// the same changeset IDs: every field a changeset has is written and read.
+#[test]
+fn a_native_history_round_trips_with_the_same_changeset_ids() {
+    let env = Env::new();
+    let repo = RepoId::new("native").unwrap();
+    let main = RefName::new("main").unwrap();
+    let mut c = env.client();
+
+    let first_blob = c.upload_blob(&repo, b"one\n").unwrap();
+    let first = c
+        .create_changeset(
+            &repo,
+            NewChangeset {
+                parents: vec![],
+                changes: vec![Change::Upsert {
+                    path: RepoPath::new("a.txt").unwrap(),
+                    blob: first_blob,
+                    mode: FileMode::Regular,
+                }],
+                author: "Native <native@example.com>".into(),
+                message: "first".into(),
+                timestamp_secs: 10,
+            },
+        )
+        .unwrap();
+    c.move_ref(&repo, &main, None, first.id, MoveMode::FastForwardOnly)
+        .unwrap();
+
+    let second_blob = c.upload_blob(&repo, b"two\n").unwrap();
+    let second = c
+        .create_changeset(
+            &repo,
+            NewChangeset {
+                parents: vec![first.id],
+                changes: vec![Change::Upsert {
+                    path: RepoPath::new("b.txt").unwrap(),
+                    blob: second_blob,
+                    mode: FileMode::Executable,
+                }],
+                author: "Native <native@example.com>".into(),
+                message: "second".into(),
+                timestamp_secs: 20,
+            },
+        )
+        .unwrap();
+    c.move_ref(
+        &repo,
+        &main,
+        Some(first.id),
+        second.id,
+        MoveMode::FastForwardOnly,
+    )
+    .unwrap();
+
+    let dest = env.dir("native-dest");
+    let exported = env.gw_in(
+        env.work.path(),
+        &["--json", "export", dest.to_str().unwrap(), "--init"],
+        &[("GW_REPO", "native")],
+    );
+    assert_eq!(
+        exported.code, 0,
+        "export failed: {} {}",
+        exported.out, exported.err
+    );
+    let imported = env.gw_in(
+        env.work.path(),
+        &["--json", "import", dest.to_str().unwrap()],
+        &[("GW_REPO", "native-back")],
+    );
+    assert_eq!(
+        imported.code, 0,
+        "import failed: {} {}",
+        imported.out, imported.err
+    );
+
+    let back = RepoId::new("native-back").unwrap();
+    let mut c = env.client();
+    let tip = c.get_ref(&back, &main).unwrap().unwrap();
+    assert_eq!(tip, second.id, "the tip changeset ID is unchanged");
+    assert_eq!(
+        c.get_changeset(&back, &tip).unwrap().unwrap(),
+        c.get_changeset(&repo, &second.id).unwrap().unwrap(),
+        "every changeset field round-trips"
+    );
 }
