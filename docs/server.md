@@ -173,3 +173,21 @@ allow = ["admin"]         # moving and deleting refs directly
 - **What is not hidden.** Anyone who may read a file may list the directories above it, so they see the names (and hashes) of their neighbours, but not the contents. A changeset is readable only if every path it changes is, so someone with partial access sees only some of the history.
 - **The policy reloads** when its file changes, for connections already open too. A broken edit is logged and ignored; a broken file at startup stops the server.
 - **Data from before permissions** needs `graftwood-server permissions reindex REPO` once, so trees and blobs can be checked by ID for callers who cannot read the whole repository. Callers who can read everything never need it.
+
+## Telling CI that a ref moved (webhooks)
+
+```toml
+[events]
+dir = "/var/lib/graftwood/events"      # where each webhook keeps its position
+
+[[events.webhook]]
+name       = "ci-main"                 # keep it stable: it names the webhook's state
+repo       = "monorepo"
+url        = "https://ci.example.com/hooks/graftwood"
+refs       = ["main", "release/*"]     # all refs if empty
+secret_env = "CI_HOOK_SECRET"          # the variable holding the signing secret
+paths      = false                     # true lists the changed paths in the payload
+start      = "now"                     # "beginning" for a webhook that has never run
+```
+
+Each ref update that matches is sent as a POST with a JSON body (`event`, `repo`, `ref`, `seq`, `old`, `new` and the new tip's `changeset` summary) and the headers `X-Graftwood-Event`, `X-Graftwood-Delivery` (the same on every retry) and `X-Graftwood-Signature: sha256=...`, an HMAC-SHA256 of the body under the secret. Answer 2xx to accept it. Anything else, or no answer, is retried with a growing pause, and later updates wait, so the order holds. After `give_up_after_secs` (a day by default) an update that still fails is appended to `<name>.dead` in the events directory and delivery goes on. The position is `<name>.state`; deleting it makes the webhook start again as if new. Deliveries are at least once: use `X-Graftwood-Delivery` to ignore repeats. Run webhooks on one server instance, or every instance delivers every update. Webhooks bypass the permission policy; give `paths = true` only to receivers allowed to see the paths. See ADR 0050 and `docs/ci.md`.

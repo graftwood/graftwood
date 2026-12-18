@@ -46,6 +46,7 @@ pub struct Config {
     pub health: Health,
     pub derived: Derived,
     pub auth: Auth,
+    pub events: Events,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -175,6 +176,42 @@ impl Default for Derived {
     }
 }
 
+/// Telling other systems that refs moved (ADR 0050).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Events {
+    /// Where each webhook keeps its position and its dead-letter file.
+    pub dir: Option<PathBuf>,
+    pub webhook: Vec<WebhookConfig>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookConfig {
+    /// Names the webhook's state, so keep it stable. `a-z`, `0-9`, `-`, `_`.
+    pub name: String,
+    pub url: String,
+    pub repo: String,
+    /// Refs to report: `main`, `release/*`. All of them if empty.
+    #[serde(default)]
+    pub refs: Vec<String>,
+    /// The name of the environment variable holding the signing secret. The
+    /// secret itself is never in the file.
+    pub secret_env: Option<String>,
+    /// List the changed paths in the payload.
+    #[serde(default)]
+    pub paths: bool,
+    /// `now` (the default) or `beginning`, for a webhook that has never run.
+    #[serde(default = "now")]
+    pub start: String,
+    /// Seconds to keep retrying one update before setting it aside.
+    pub give_up_after_secs: Option<u64>,
+}
+
+fn now() -> String {
+    "now".into()
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Health {
@@ -190,6 +227,8 @@ pub struct Secrets {
     pub s3_access_key: Option<String>,
     pub s3_secret_key: Option<String>,
     pub s3_session_token: Option<String>,
+    /// The environment, for secrets whose names the configuration chooses.
+    env: HashMap<String, String>,
 }
 
 impl fmt::Debug for Secrets {
@@ -206,7 +245,16 @@ impl Secrets {
             s3_access_key: get("GRAFTWOOD_S3_ACCESS_KEY"),
             s3_secret_key: get("GRAFTWOOD_S3_SECRET_KEY"),
             s3_session_token: get("GRAFTWOOD_S3_SESSION_TOKEN"),
+            env: env.clone(),
         }
+    }
+
+    /// The value of a secret the configuration names.
+    pub fn named(&self, variable: &str) -> Option<&str> {
+        self.env
+            .get(variable)
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
     }
 }
 
@@ -280,6 +328,59 @@ impl Config {
 
     /// Check the whole configuration before anything is opened, so a mistake
     /// is one clear message at startup and not a failure later.
+    fn validate_events(&self, secrets: &Secrets) -> Result<(), ConfigError> {
+        if self.events.webhook.is_empty() {
+            return Ok(());
+        }
+        if self.events.dir.is_none() {
+            return err(
+                "[[events.webhook]] needs events.dir, where each webhook keeps its position",
+            );
+        }
+        let mut names = std::collections::HashSet::new();
+        for (n, w) in self.events.webhook.iter().enumerate() {
+            let at =
+                |why: String| ConfigError(format!("events.webhook {} ({}): {why}", n + 1, w.name));
+            let ok_name = !w.name.is_empty()
+                && w.name.len() <= 64
+                && w.name.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
+                });
+            if !ok_name {
+                return Err(at("name must be 1 to 64 of a-z, 0-9, - and _".into()));
+            }
+            if !names.insert(w.name.clone()) {
+                return Err(at("this name is used twice".into()));
+            }
+            if !(w.url.starts_with("http://") || w.url.starts_with("https://")) {
+                return Err(at("url must start with http:// or https://".into()));
+            }
+            if w.url.starts_with("http://") && w.secret_env.is_none() {
+                return Err(at(
+                    "a plain http url needs a secret_env, or anyone on the path could forge events"
+                        .into(),
+                ));
+            }
+            graftwood_core::RepoId::new(&w.repo).map_err(|e| at(format!("repo: {e}")))?;
+            for r in &w.refs {
+                graftwood_core::RepoPath::new(r.strip_suffix("/*").unwrap_or(r))
+                    .map_err(|e| at(format!("ref {r:?}: {e}")))?;
+            }
+            if !matches!(w.start.as_str(), "now" | "beginning") {
+                return Err(at("start must be \"now\" or \"beginning\"".into()));
+            }
+            if let Some(var) = &w.secret_env
+                && secrets.named(var).is_none()
+            {
+                return Err(at(format!("the environment variable {var} is not set")));
+            }
+            if w.give_up_after_secs == Some(0) {
+                return Err(at("give_up_after_secs must be positive".into()));
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate(&self, secrets: &Secrets) -> Result<(), ConfigError> {
         if self.listen.tcp.is_none() && self.listen.unix.is_none() {
             return err("nothing to listen on: set listen.tcp or listen.unix");
@@ -332,6 +433,7 @@ impl Config {
         if let Some(path) = &self.auth.tokens {
             graftwood_net::TokenAuth::open(path).map_err(|e| ConfigError(e.to_string()))?;
         }
+        self.validate_events(secrets)?;
         if let Some(path) = &self.auth.policy {
             graftwood_access::PolicyFile::open(path).map_err(|e| ConfigError(e.to_string()))?;
             if secrets.token.is_none() && self.auth.tokens.is_none() {
@@ -437,6 +539,7 @@ mod tests {
             s3_access_key: None,
             s3_secret_key: None,
             s3_session_token: None,
+            env: HashMap::new(),
         }
     }
 

@@ -670,15 +670,18 @@ dependencies = [
  "graftwood-proto",
  "graftwood-store",
  "proptest",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-rustls",
  "toml",
  "tracing",
  "tracing-subscriber",
+ "ureq",
 ]
 
 [[package]]

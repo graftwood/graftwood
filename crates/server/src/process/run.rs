@@ -423,6 +423,7 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
         // Tell the health endpoint first, so orchestrators stop sending work.
         let _ = stop_tx.send(true);
     };
+    let hooks = start_webhooks(&config, &secrets, &server)?;
     let summary = match &config.auth.policy {
         Some(path) => {
             let policy =
@@ -433,6 +434,9 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
         }
         None => serve(listeners, server, config.net_config(), auth, shutdown).await,
     };
+    for hook in hooks {
+        hook.stop();
+    }
     if let Some(task) = health_task {
         let _ = task.await;
     }
@@ -443,6 +447,44 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
         "stopped"
     );
     Ok(())
+}
+
+fn start_webhooks(
+    config: &Config,
+    secrets: &Secrets,
+    server: &Arc<Store>,
+) -> Result<Vec<crate::webhook::Running>, String> {
+    let mut running = Vec::new();
+    let Some(dir) = &config.events.dir else {
+        return Ok(running);
+    };
+    for w in &config.events.webhook {
+        let mut timing = crate::webhook::Timing::default();
+        if let Some(secs) = w.give_up_after_secs {
+            timing.give_up_after = Duration::from_secs(secs);
+        }
+        let hook = crate::webhook::Webhook {
+            name: w.name.clone(),
+            url: w.url.clone(),
+            repo: RepoId::new(&w.repo).map_err(|e| e.to_string())?,
+            refs: w.refs.clone(),
+            secret: w
+                .secret_env
+                .as_deref()
+                .and_then(|var| secrets.named(var))
+                .map(|s| s.as_bytes().to_vec()),
+            paths: w.paths,
+            from_beginning: w.start == "beginning",
+        };
+        let sender = Arc::new(crate::webhook::HttpSender::new(timing.request_timeout));
+        let hook_name = hook.name.clone();
+        running.push(
+            crate::webhook::start(Arc::clone(server), hook, dir, sender, timing)
+                .map_err(|e| format!("cannot start the webhook {hook_name}: {e}"))?,
+        );
+        tracing::info!(webhook = %w.name, repo = %w.repo, url = %w.url, "webhook running");
+    }
+    Ok(running)
 }
 
 async fn wait_for_signal() {
