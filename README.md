@@ -2,7 +2,7 @@
 
 graftwood is an experimental, centralized version control system written in Rust. It is an independent implementation of the design Anthropic describes for its internal system, Scion, in [Redesigning source control](https://www.anthropic.com/research/redesigning-source-control). It is not affiliated with Anthropic. Scion's source is not public, so graftwood is built from that write-up alone.
 
-**Status: early.** The data model, storage layer, server, regional cache and per-node daemon work and are tested, as do authentication, per-directory permissions, CI interfaces (webhooks, gates, queries without a checkout), operations (metrics, quotas, garbage collection, integrity checking, backup and restore) and example deployments. `gw` can check out (fully or sparsely), edit, commit, land, update with conflict handling, and answer history and blame questions, and ships an agent skill. Git import and export, signed packages and container images are not built yet. See [`ROADMAP.md`](ROADMAP.md) for what is done and what is next.
+**Status: early.** The data model, storage layer, server, regional cache and per-node daemon work and are tested, as do authentication, per-directory permissions, CI interfaces (webhooks, gates, queries without a checkout), operations (metrics, quotas, garbage collection, integrity checking, backup and restore) and example deployments. `gw` can check out (fully or sparsely), edit, commit, land, update with conflict handling, and answer history and blame questions, and ships an agent skill. Git import and export, signed `deb`/`rpm`/macOS `pkg` packages, apt/dnf repositories and the `graftwood-server` container image are built as well. See [`ROADMAP.md`](ROADMAP.md) for what is done and what is next, and [`docs/install.md`](docs/install.md) to install a release.
 
 ## The idea
 
@@ -79,9 +79,18 @@ cargo fmt --check
 
 CI also runs `cargo-deny` using [`deny.toml`](deny.toml).
 
+## Installing
+
+Releases are signed `deb`, `rpm` and macOS `pkg` packages, with apt and dnf
+repositories on GitHub Pages and a container image for the server. See
+[`docs/install.md`](docs/install.md) for the commands, verification and
+upgrade/removal rules, and [`docs/release-runbook.md`](docs/release-runbook.md)
+for the release process.
+
 ## Documentation
 
 - [`ROADMAP.md`](ROADMAP.md): phases, numbered tasks and progress
+- [`docs/install.md`](docs/install.md), [`docs/release-runbook.md`](docs/release-runbook.md): installing and releasing
 - [`docs/adr/`](docs/adr/): architecture decision records (hash function, RPC framework, storage, repository model, encoding, platforms, CLI name)
 - [`CLAUDE.md`](CLAUDE.md): working notes for AI coding assistants, including the Scion feature summary
 

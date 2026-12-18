@@ -4,7 +4,16 @@ graftwood is experimental, pre-release software. It is not ready to hold real so
 
 ## Supported versions
 
-There are no releases. Only the `main` branch is supported, and fixes land there.
+| Version | Supported |
+|---|---|
+| latest stable (`0.x.y`) | Security fixes |
+| previous minor (`0.(x-1).*`) | Security fixes for 90 days after the next minor ships |
+| pre-releases (`-rc.N`) | Not supported; for testing only |
+
+Fixes ship as signed patch releases (`v0.1.1`, ...) announced in the release
+notes and `CHANGELOG.md`; the `main` branch is not a supported distribution.
+Release artifacts are signed per ADR 0081; the GPG fingerprint is published in
+each release and in `docs/install.md`.
 
 ## Reporting a vulnerability
 
