@@ -560,6 +560,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "graftwood-automation"
+version = "0.1.0"
+dependencies = [
+ "graftwood-client",
+ "graftwood-core",
+ "graftwood-proto",
+ "graftwood-server",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "graftwood-cache"
 version = "0.1.0"
 dependencies = [
