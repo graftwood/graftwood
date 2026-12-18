@@ -1,0 +1,44 @@
+name: fuzz
+
+# Runs the in-tree mutation fuzzer for longer than the tests do (task 8.8,
+# ADR 0060). Short runs happen on every build as part of `cargo test`; this
+# one is for depth, on a new seed each time. A failure uploads the failing
+# inputs: put them in crates/fuzz/corpus/<target>/ to keep them as tests.
+
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to fuzz, shared between the targets
+        default: "900"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: fuzz decoders, paths and handlers
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p graftwood-fuzz --locked
+      - name: Fuzz
+        run: |
+          ./target/release/graftwood-fuzz \
+            --seconds "${{ inputs.seconds || '900' }}" \
+            --seed "${{ github.run_id }}" \
+            --save fuzz-findings
+      - name: Keep what failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: fuzz-findings
