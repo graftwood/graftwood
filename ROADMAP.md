@@ -191,7 +191,7 @@ Depends: Phase 3 (server write path and tree materialization), Phase 4 (history 
 Git SHAs and graftwood IDs are different hashes (ADR 0001), so everything here goes through an explicit mapping. ADR 0001 calls the import side "Phase 9"; it means this phase.
 
 Decisions (each gets an ADR before the code that depends on it):
-- [ ] 10.1 Mapping model: how a git commit becomes a changeset (first-parent diff, merge parents kept in order), what is deliberately lost (committer identity, signatures, encoding headers, notes, non-first-parent diffs), and whether graftwood-native history is ever expected to round-trip to the same git SHAs
+- [x] 10.1 Mapping model: how a git commit becomes a changeset (first-parent diff, merge parents kept in order), what is deliberately lost (committer identity, signatures, encoding headers, notes, non-first-parent diffs), and whether graftwood-native history is ever expected to round-trip to the same git SHAs (ADR 0067)
 - [ ] 10.2 SHA mapping store: git object ID to changeset ID and back, kept in the metadata store, per repository (ADR 0004), covering both SHA-1 and SHA-256 git repositories and making re-import idempotent
 - [ ] 10.3 Unrepresentable content policy: non-UTF-8 paths, paths or names over the limits, files over `MAX_BLOB_SIZE`, submodules (gitlinks), case-colliding paths, and git LFS pointers. For each, choose reject, skip with a report, or convert
 - [ ] 10.4 Git reader: shell out to `git` plumbing (`cat-file --batch`, `fast-export`) or use a Rust git library. Decide on speed, packfile support, correctness and dependency weight
