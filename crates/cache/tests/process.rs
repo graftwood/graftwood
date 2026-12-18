@@ -343,3 +343,16 @@ fn a_draining_cache_says_not_ready_while_it_keeps_serving() {
     let (status, err) = cache.terminate();
     assert!(status.success(), "{err}");
 }
+
+#[test]
+fn a_cache_enforces_the_same_quotas_as_the_server() {
+    use graftwood_client::ErrorCode;
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::start_with(&dir, "127.0.0.1:1", "[quota]\nmax_connections = 1\n");
+    cache.wait_healthy().unwrap();
+    let _first = cache.client();
+    let second = Client::connect_tcp(("127.0.0.1", cache.port), &Options::default())
+        .err()
+        .expect("over the cap");
+    assert_eq!(second.code(), Some(ErrorCode::RateLimited), "{second}");
+}

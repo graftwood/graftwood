@@ -151,6 +151,8 @@ impl From<ClientError> for CliError {
                     .next("set GW_TOKEN, or `token_file` in the configuration"),
                 ErrorCode::Forbidden => Self::new(ErrorKind::Unauthorized, message)
                     .next("ask for access to this path, or work in a path you may change"),
+                ErrorCode::RateLimited => Self::new(ErrorKind::Unavailable, message)
+                    .next("you are over a rate limit: wait a moment, then try again"),
                 ErrorCode::Unavailable => {
                     Self::new(ErrorKind::Unavailable, message).next("try again shortly")
                 }

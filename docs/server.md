@@ -208,6 +208,29 @@ timeout_secs = 10
 
 Before a covered ref is moved or deleted (directly, or by landing on it) the server POSTs `{"event": "ref.gate", "repo", "ref", "old", "new"}` with the `X-Graftwood-Signature` header. Answer 2xx to allow it, or 403 (409, 422) with a reason in the body to refuse: the caller gets `Forbidden` and the reason. Any other answer, or none, holds the move (`Unavailable`, safe to retry). A move that has already happened is not asked about again. `limits.max_land_attempts` (default 64) is how many lost races one landing absorbs before reporting contention. See ADR 0051.
 
+## Rate limits and quotas
+
+Off by default. Set any of these to limit each caller (identity), the same way on the server, cache and daemon (ADR 0054):
+
+```toml
+[quota]
+requests_per_sec = 200          # sustained, per identity; Ping is never counted
+request_burst = 400             # default: twice the rate
+upload_bytes_per_sec = 52428800 # blob bytes uploaded per second, per identity
+upload_burst_bytes = 104857600
+max_connections = 32            # open at once, per identity
+
+[[quota.override]]              # replace some numbers for one identity
+who = "service:cache"           # kind:name, as in the token file
+unlimited = true
+
+[[quota.override]]
+who = "job:nightly"
+requests_per_sec = 20
+```
+
+An over-limit caller gets `RateLimited` with how long to wait; clients treat it as retryable and `gw` exits 4. Give each job its own token to give it its own allowance, and make the identities your tiers use upstream `unlimited` or generous, since one cache speaks for many clients. Limits apply per process: behind a load balancer each server allows the configured rate. `graftwood_rate_limited_total` counts refusals.
+
 ## Metrics and tracing
 
 `GET /metrics` on `health.listen` serves the Prometheus text format, the same series from the server, the cache and the daemon (ADR 0053): `graftwood_wire_requests_total`, `graftwood_wire_request_errors_total`, `graftwood_wire_errors_total` (by error code), the latency histogram `graftwood_wire_request_seconds`, connection counts, `graftwood_auth_failures_total` and `graftwood_slow_requests_total`, each with a `tier` label and operations by name. The cache and daemon add their hit-rate series (`docs/tiers.md`).

@@ -84,7 +84,7 @@ pub(super) async fn run<H>(
             }
         }
     };
-    let (version, who) = match handshake(&mut stream, &peer, &ctx).await {
+    let (version, who, _lease) = match handshake(&mut stream, &peer, &ctx).await {
         Ok(Some(accepted)) => accepted,
         Ok(None) => return,
         Err(err) => {
@@ -105,7 +105,7 @@ async fn handshake<H>(
     stream: &mut Box<dyn Stream>,
     peer: &str,
     ctx: &Context<H>,
-) -> Result<Option<(u16, Identity)>, FrameError>
+) -> Result<Option<(u16, Identity, Option<super::limiter::Lease>)>, FrameError>
 where
     H: Handler,
 {
@@ -118,6 +118,7 @@ where
     let refuse =
         |code: ErrorCode, message: String| ServerHello::Rejected(WireError::new(code, message));
     let mut who = None;
+    let mut lease = None;
     let reply = match ClientHello::decode(&frame) {
         Err(_) => refuse(
             ErrorCode::BadRequest,
@@ -134,26 +135,37 @@ where
                     ctx.config.metrics.auth_failed();
                     refuse(ErrorCode::Unauthorized, err.to_string())
                 }
-                Ok(identity) => {
-                    tracing::info!(%peer, client = %hello.client, version, who = %identity, "client accepted");
-                    if DEPRECATED_VERSIONS.contains(&version) {
-                        tracing::warn!(
-                            %peer, client = %hello.client, version, who = %identity,
-                            "this client speaks protocol version {version}, which is deprecated and will be removed: upgrade it"
-                        );
+                Ok(identity) => match ctx.config.limiter.open(&identity) {
+                    None => {
+                        ctx.config.metrics.rate_limited();
+                        tracing::warn!(%peer, who = %identity, "too many connections for this identity");
+                        refuse(
+                            ErrorCode::RateLimited,
+                            "this identity has too many connections open: close one or retry shortly".into(),
+                        )
                     }
-                    who = Some(identity);
-                    ServerHello::Accepted {
-                        version,
-                        server: ctx.config.server_name.clone(),
-                        max_frame: ctx.config.max_frame as u64,
+                    Some(l) => {
+                        lease = Some(l);
+                        tracing::info!(%peer, client = %hello.client, version, who = %identity, "client accepted");
+                        if DEPRECATED_VERSIONS.contains(&version) {
+                            tracing::warn!(
+                                %peer, client = %hello.client, version, who = %identity,
+                                "this client speaks protocol version {version}, which is deprecated and will be removed: upgrade it"
+                            );
+                        }
+                        who = Some(identity);
+                        ServerHello::Accepted {
+                            version,
+                            server: ctx.config.server_name.clone(),
+                            max_frame: ctx.config.max_frame as u64,
+                        }
                     }
-                }
+                },
             },
         },
     };
     let accepted = match (&reply, who) {
-        (ServerHello::Accepted { version, .. }, Some(who)) => Some((*version, who)),
+        (ServerHello::Accepted { version, .. }, Some(who)) => Some((*version, who, lease)),
         _ => None,
     };
     write_frame(stream, &reply.encode()).await?;
@@ -207,7 +219,24 @@ where
                 // handler on its own thread, carries these fields.
                 let span = tracing::info_span!("request", %peer, who = %who, op, id);
                 let started = std::time::Instant::now();
-                let reply = if request.min_version() > version {
+                let upload = match &request {
+                    Request::UploadBlob { frame, .. } => frame.len() as u64,
+                    _ => 0,
+                };
+                let limited = if opcode == 0 {
+                    Ok(())
+                } else {
+                    cfg.limiter.admit(who, upload)
+                };
+                let reply = if let Err(wait) = limited {
+                    cfg.metrics.rate_limited();
+                    let ms = wait.as_millis().max(1);
+                    tracing::debug!(parent: &span, wait_ms = ms as u64, "rate limited");
+                    Err(WireError::new(
+                        ErrorCode::RateLimited,
+                        format!("rate limit exceeded: retry in {ms} ms"),
+                    ))
+                } else if request.min_version() > version {
                     // An operation the agreed version does not have.
                     let error = WireError::new(
                         ErrorCode::BadRequest,

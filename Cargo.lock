@@ -659,6 +659,7 @@ dependencies = [
  "graftwood-proto",
  "rustls",
  "rustls-pki-types",
+ "serde",
  "tempfile",
  "tokio",
  "tokio-rustls",

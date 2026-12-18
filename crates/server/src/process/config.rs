@@ -42,6 +42,8 @@ pub struct Config {
     pub tls: Option<Tls>,
     pub storage: Storage,
     pub limits: LimitsConfig,
+    /// Rate limits and quotas per caller (ADR 0054). None by default.
+    pub quota: graftwood_net::limiter::Quotas,
     pub log: Log,
     pub health: Health,
     pub derived: Derived,
@@ -542,6 +544,7 @@ impl Config {
         if l.max_blob_bytes == 0 {
             return err("limits.max_blob_bytes must be at least 1");
         }
+        self.quota.check().map_err(ConfigError)?;
         Ok(())
     }
 
@@ -554,6 +557,7 @@ impl Config {
             stall_timeout: Duration::from_secs(l.stall_timeout_secs),
             shutdown_grace: Duration::from_secs(l.shutdown_grace_secs),
             slow_request: Duration::from_millis(l.slow_request_ms),
+            limiter: std::sync::Arc::new(graftwood_net::limiter::Limiter::new(self.quota.clone())),
             ..NetConfig::default()
         }
     }

@@ -1197,3 +1197,87 @@ fn metrics_count_requests_by_operation_and_the_log_names_each_request() {
     assert!(log.contains("\"op\":\"list_refs\""), "{log}");
     assert!(log.contains("\"who\":\"anonymous:anonymous\""), "{log}");
 }
+
+#[test]
+fn a_caller_over_its_rate_is_told_to_slow_down_and_ping_is_never_counted() {
+    use graftwood_client::ErrorCode;
+    use graftwood_server::net::health::get;
+    let mut site = Site::new();
+    site.extra = "[quota]\nrequests_per_sec = 1\nrequest_burst = 3\n".into();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+
+    let mut ok = 0;
+    let mut limited = 0;
+    for _ in 0..12 {
+        match c.list_refs(&repo()) {
+            Ok(_) => ok += 1,
+            Err(e) => {
+                assert_eq!(e.code(), Some(ErrorCode::RateLimited), "{e}");
+                assert!(e.is_transient(), "a client may retry after a pause");
+                assert!(e.to_string().contains("retry in"), "{e}");
+                limited += 1;
+            }
+        }
+    }
+    // The burst is let through, then the rate holds (a second may refill one).
+    assert!((3..=5).contains(&ok), "ok {ok}, limited {limited}");
+    assert!(limited >= 7, "ok {ok}, limited {limited}");
+    for _ in 0..20 {
+        c.ping().unwrap();
+    }
+
+    // After waiting, the caller is served again.
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(c.list_refs(&repo()).is_ok());
+
+    let addr = format!("127.0.0.1:{}", site.health).parse().unwrap();
+    let text = get(addr, "/metrics", Duration::from_secs(2)).unwrap();
+    assert!(
+        text.contains("graftwood_wire_errors_total{tier=\"server\",code=\"rate_limited\"} "),
+        "{text}"
+    );
+    assert!(
+        !text.contains("graftwood_rate_limited_total{tier=\"server\"} 0\n"),
+        "{text}"
+    );
+    drop(c);
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+}
+
+#[test]
+fn an_identity_over_its_connection_cap_is_refused_at_the_handshake() {
+    use graftwood_client::ErrorCode;
+    let mut site = Site::new();
+    site.extra = "[quota]\nmax_connections = 2\n".into();
+    let server = site.start(&[]);
+    let addr = ("127.0.0.1", site.tcp);
+    let a = Client::connect_tcp(addr, &Options::default()).unwrap();
+    let _b = Client::connect_tcp(addr, &Options::default()).unwrap();
+    let third = Client::connect_tcp(addr, &Options::default())
+        .err()
+        .expect("refused");
+    assert_eq!(third.code(), Some(ErrorCode::RateLimited), "{third}");
+    // Closing one makes room.
+    drop(a);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(Client::connect_tcp(addr, &Options::default()).is_ok());
+    drop(server);
+}
+
+#[test]
+fn a_bad_quota_is_a_configuration_error() {
+    let mut site = Site::new();
+    site.extra = "[quota]\nrequests_per_sec = -2\n".into();
+    let config = site.write_config();
+    let (code, err) = run_failing(&site, &["--config", config.to_str().unwrap()], &[]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("requests_per_sec"), "{err}");
+
+    site.extra = "[quota]\n[[quota.override]]\nwho = \"nobody\"\nunlimited = true\n".into();
+    let config = site.write_config();
+    let (code, err) = run_failing(&site, &["--config", config.to_str().unwrap()], &[]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("kind:name"), "{err}");
+}
