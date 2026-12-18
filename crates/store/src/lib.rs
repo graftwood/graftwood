@@ -12,6 +12,7 @@
 //! | [`RefStore`] | refs, with compare-and-swap and an update log |
 //! | [`DerivedStore`] | derived data, keyed by kind, version and changeset |
 //! | [`TreeStore`] | tree objects, keyed by tree ID |
+//! | [`PlacementStore`] | the paths each tree and blob has been put at, for access control |
 //!
 //! [`MetaStore`] is everything except blob content, which SQLite and the
 //! in-memory store provide together.
@@ -30,6 +31,7 @@ pub mod error;
 pub mod filesystem;
 pub mod log;
 pub mod memory;
+pub mod placements;
 pub mod refs;
 pub mod s3;
 pub mod shared;
@@ -42,6 +44,7 @@ pub use error::StoreError;
 pub use filesystem::FsBlobStore;
 pub use log::{AncestryIndex, Appended, ChangesetLog, LogEntry};
 pub use memory::MemoryStore;
+pub use placements::{ObjectKind, Placement, PlacementStore};
 pub use refs::{CasOutcome, RefStore, RefUpdate};
 pub use s3::{S3BlobStore, S3Config};
 pub use shared::MetaStore;

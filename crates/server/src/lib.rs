@@ -24,6 +24,7 @@ pub mod limits;
 pub mod merge;
 pub mod merge_op;
 pub mod path_history;
+pub mod placement;
 pub mod process;
 pub mod rebase;
 pub mod refs;

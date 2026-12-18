@@ -18,6 +18,7 @@
 mod ancestry;
 mod changesets;
 mod derived;
+mod placements;
 mod refs;
 mod trees;
 
@@ -42,6 +43,7 @@ const MIGRATIONS: &[Migration] = &[
     migrate_to_v3,
     migrate_to_v4,
     migrate_to_v5,
+    migrate_to_v6,
 ];
 
 /// The newest schema version this code understands.
@@ -112,6 +114,19 @@ fn migrate_to_v4(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 }
 
 /// Add tree objects.
+/// Add placements: where each tree and blob has been put, for access control.
+fn migrate_to_v6(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE placements (
+             repo TEXT    NOT NULL,
+             kind INTEGER NOT NULL,
+             id   BLOB    NOT NULL,
+             path TEXT    NOT NULL,
+             PRIMARY KEY (repo, kind, id, path)
+         ) WITHOUT ROWID;",
+    )
+}
+
 fn migrate_to_v5(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(
         "CREATE TABLE trees (
