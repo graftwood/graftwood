@@ -411,6 +411,174 @@ fn file_blob_at<S: graftwood_client::fetch::ObjectSource>(
     Ok(None)
 }
 
+/// Both revisions of a comparison, without any working copy.
+fn resolve_pair(
+    ctx: &Ctx,
+    a: &str,
+    b: &str,
+) -> Result<(
+    graftwood_client::config::ClientConfig,
+    RepoId,
+    Client,
+    ChangesetId,
+    ChangesetId,
+)> {
+    let wc = ctx.working_copy().ok();
+    let config = ctx.config(wc.as_ref())?;
+    let repo = config.require_repo()?.clone();
+    let mut client = ctx.connect(&config)?;
+    let first = resolve_rev(&mut client, &repo, wc.as_ref(), a)?;
+    let second = resolve_rev(&mut client, &repo, wc.as_ref(), b)?;
+    Ok((config, repo, client, first, second))
+}
+
+pub fn compare_cmd(ctx: &Ctx, base: &str, head: &str, patch: bool) -> Result<Report> {
+    let (config, repo, mut client, base_id, head_id) = resolve_pair(ctx, base, head)?;
+    let diff = client.diff_against_merge_base(&repo, &base_id, &head_id)?;
+    let mut remote_and_cache = None;
+    if patch && !diff.entries.is_empty() {
+        let cache = ctx.cache(&config)?;
+        remote_and_cache = Some((ctx.reader(&config)?, cache));
+    }
+    let mut human = format!(
+        "{} against {}{}\n",
+        short(&head_id),
+        match &diff.base {
+            Some(b) => format!("merge base {}", short(b)),
+            None => "nothing (the histories are unrelated)".to_owned(),
+        },
+        if diff.entries.is_empty() {
+            ": no changes"
+        } else {
+            ""
+        }
+    );
+    let mut files = Vec::new();
+    let mut text = String::new();
+    for entry in &diff.entries {
+        let (letter, status, old, new) = match entry {
+            graftwood_proto::DiffEntry::Added { new, .. } => ('A', "added", None, Some(new)),
+            graftwood_proto::DiffEntry::Removed { old, .. } => ('D', "deleted", Some(old), None),
+            graftwood_proto::DiffEntry::Modified { old, new, .. } => {
+                ('M', "modified", Some(old), Some(new))
+            }
+        };
+        let path = entry.path().as_str();
+        human.push_str(&format!("{letter} {path}\n"));
+        let mut item = json!({
+            "path": path,
+            "status": status,
+            "old_blob": old.map(|f| f.blob.to_hex()),
+            "new_blob": new.map(|f| f.blob.to_hex()),
+        });
+        if let Some((reader, cache)) = remote_and_cache.as_mut() {
+            let mut remote = Remote::new(reader, cache, repo.clone());
+            let mut content = |f: Option<&graftwood_proto::FileEntry>| -> Result<Vec<u8>> {
+                match f {
+                    Some(f) => Ok(remote.blob(&f.blob)?.into_content()),
+                    None => Ok(Vec::new()),
+                }
+            };
+            let (before, after) = (content(old)?, content(new)?);
+            let (old_name, new_name) = match status {
+                "added" => ("/dev/null".to_owned(), format!("b/{path}")),
+                "deleted" => (format!("a/{path}"), "/dev/null".to_owned()),
+                _ => (format!("a/{path}"), format!("b/{path}")),
+            };
+            if let Some(d) = udiff::unified(&old_name, &new_name, &before, &after) {
+                text.push_str(&d);
+                item["diff"] = json!(d);
+            }
+        }
+        files.push(item);
+    }
+    human.push_str(&text);
+    Ok(Report::new(
+        "compare",
+        human,
+        json!({
+            "base": base_id.to_hex(),
+            "head": head_id.to_hex(),
+            "merge_base": diff.base.map(|b| b.to_hex()),
+            "files": files,
+        }),
+    ))
+}
+
+pub fn merge_base_cmd(ctx: &Ctx, a: &str, b: &str) -> Result<Report> {
+    let (_, repo, mut client, first, second) = resolve_pair(ctx, a, b)?;
+    let bases = client.merge_bases(&repo, &first, &second)?;
+    let human = if bases.is_empty() {
+        "no common ancestor\n".to_owned()
+    } else {
+        bases.iter().map(|b| format!("{}\n", b.to_hex())).collect()
+    };
+    Ok(Report::new(
+        "merge-base",
+        human,
+        json!({
+            "a": first.to_hex(),
+            "b": second.to_hex(),
+            "bases": bases.iter().map(ChangesetId::to_hex).collect::<Vec<_>>(),
+        }),
+    ))
+}
+
+pub fn is_ancestor_cmd(ctx: &Ctx, ancestor: &str, descendant: &str) -> Result<Report> {
+    let (_, repo, mut client, a, d) = resolve_pair(ctx, ancestor, descendant)?;
+    let yes = client.is_ancestor(&repo, &a, &d)?;
+    Ok(Report::new(
+        "is-ancestor",
+        format!("{}\n", if yes { "yes" } else { "no" }),
+        json!({ "ancestor": a.to_hex(), "descendant": d.to_hex(), "is_ancestor": yes }),
+    ))
+}
+
+pub fn search_cmd(
+    ctx: &Ctx,
+    pattern: &str,
+    rev: &str,
+    ignore_case: bool,
+    limit: usize,
+) -> Result<Report> {
+    let wc = ctx.working_copy().ok();
+    let config = ctx.config(wc.as_ref())?;
+    let repo = config.require_repo()?.clone();
+    let mut client = ctx.connect(&config)?;
+    let at = resolve_rev(&mut client, &repo, wc.as_ref(), rev)?;
+    let limit = limit.max(1);
+    let mut found = Vec::new();
+    let mut cursor = None;
+    let mut more = false;
+    loop {
+        let want = (limit - found.len()) as u64;
+        let page = client.search_paths(&repo, &at, pattern, ignore_case, cursor, want)?;
+        found.extend(page.files);
+        match page.next {
+            Some(next) if found.len() < limit => cursor = Some(next),
+            Some(_) => {
+                more = true;
+                break;
+            }
+            None => break,
+        }
+    }
+    let human: String = found
+        .iter()
+        .map(|(p, _)| format!("{}\n", p.as_str()))
+        .collect();
+    Ok(Report::new(
+        "search",
+        human,
+        json!({
+            "at": at.to_hex(),
+            "pattern": pattern,
+            "files": found.iter().map(|(p, f)| json!({"path": p.as_str(), "blob": f.blob.to_hex()})).collect::<Vec<_>>(),
+            "more": more,
+        }),
+    ))
+}
+
 pub fn blame_cmd(ctx: &Ctx, path: &str, rev: &str) -> Result<Report> {
     let wc = ctx.working_copy().ok();
     let config = ctx.config(wc.as_ref())?;

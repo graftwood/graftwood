@@ -55,6 +55,10 @@ pub fn commands() -> Value {
         "revert": {
             "result": "string", "changeset": "string?", "undoes": "string?", "paths": "array?",
         },
+        "compare": { "base": "string", "head": "string", "merge_base": "string|null", "files": "array" },
+        "merge-base": { "a": "string", "b": "string", "bases": "array" },
+        "is-ancestor": { "ancestor": "string", "descendant": "string", "is_ancestor": "bool" },
+        "search": { "at": "string", "pattern": "string", "files": "array", "more": "bool" },
         "refs": { "refs": "array" },
         "mount": { "revision": "string?", "address": "string?", "port": "int?", "mount": "object?", "stopped": "bool?" },
         "skill": { "action": "string", "version": "string", "path": "string?", "result": "string?", "files": "array?" },

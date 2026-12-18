@@ -408,6 +408,23 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
         "blame",
     );
     check(&env.gw_in(&a, &["--json", "refs"], &[]), "refs");
+    let tip = v1.to_hex();
+    check(
+        &env.gw_in(&a, &["--json", "compare", "main", &tip, "--patch"], &[]),
+        "compare",
+    );
+    check(
+        &env.gw_in(&a, &["--json", "merge-base", "main", &tip], &[]),
+        "merge-base",
+    );
+    check(
+        &env.gw_in(&a, &["--json", "is-ancestor", &tip, "main"], &[]),
+        "is-ancestor",
+    );
+    check(
+        &env.gw_in(&a, &["--json", "search", "**/*.txt"], &[]),
+        "search",
+    );
     check(
         &env.gw_in(&a, &["--json", "skill", "print"], &[]),
         "skill print",
@@ -599,4 +616,175 @@ fn unreachable_daemon_and_cache_tiers_fall_back_to_the_server() {
     );
     assert_ne!(out.code, 0);
     assert!(out.err.contains("daemon"), "{}", out.err);
+}
+
+// ---- questions for CI, with no working copy (task 7.4) ----
+
+#[test]
+fn ci_can_ask_what_a_change_did_without_any_checkout() {
+    let env = Env::new();
+    let mut c = env.client();
+    let v1 = publish(
+        &mut c,
+        None,
+        &[
+            ("a.txt", "one\ntwo\n"),
+            ("b.txt", "b\n"),
+            ("d/c.txt", "c\n"),
+        ],
+        &[],
+    );
+    // A change that is not landed: the one CI is asked about.
+    let changes = vec![
+        upsert(&mut c, "a.txt", "one\nTWO\n"),
+        upsert(&mut c, "new.txt", "new\n"),
+        graftwood_core::Change::Delete {
+            path: graftwood_core::RepoPath::new("d/c.txt").unwrap(),
+        },
+    ];
+    let change = c
+        .create_changeset(
+            &repo(),
+            graftwood_proto::NewChangeset {
+                parents: vec![v1],
+                changes,
+                author: "Dev <dev@example.com>".into(),
+                message: "the change".into(),
+                timestamp_secs: 1_700_000_100,
+            },
+        )
+        .unwrap()
+        .id;
+    // Meanwhile main moves on, with something unrelated.
+    let main = publish(&mut c, Some(v1), &[("b.txt", "b changed\n")], &[]);
+
+    // A directory with nothing in it: no checkout, no `.gw`, no config.
+    let empty = env.dir("ci");
+    std::fs::create_dir_all(&empty).unwrap();
+    let change_id = change.to_hex();
+
+    let compare = env.gw_in(&empty, &["--json", "compare", "main", &change_id], &[]);
+    assert_eq!(compare.code, 0, "{}{}", compare.out, compare.err);
+    let v = compare.json();
+    assert_eq!(
+        v["merge_base"],
+        v1.to_hex(),
+        "against where it left main, not main now"
+    );
+    let seen: Vec<(String, String)> = v["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["path"].as_str().unwrap().to_owned(),
+                f["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("a.txt", "modified"),
+            ("d/c.txt", "deleted"),
+            ("new.txt", "added")
+        ]
+        .map(|(p, s)| (p.to_owned(), s.to_owned())),
+        "b.txt changed on main, not in the change"
+    );
+    assert!(
+        v["files"][0].get("diff").is_none(),
+        "no patch unless asked for"
+    );
+
+    let patch = env.gw_in(&empty, &["compare", "main", &change_id, "--patch"], &[]);
+    assert!(
+        patch.out.contains("-two\n+TWO")
+            && patch.out.contains("--- /dev/null")
+            && patch.out.contains("+++ /dev/null"),
+        "{}",
+        patch.out
+    );
+    assert!(!patch.out.contains("b changed"));
+
+    let base = env
+        .gw_in(&empty, &["--json", "merge-base", "main", &change_id], &[])
+        .json();
+    assert_eq!(base["bases"], serde_json::json!([v1.to_hex()]));
+    let yes = env
+        .gw_in(
+            &empty,
+            &["--json", "is-ancestor", &v1.to_hex(), &change_id],
+            &[],
+        )
+        .json();
+    let no = env
+        .gw_in(
+            &empty,
+            &["--json", "is-ancestor", &main.to_hex(), &change_id],
+            &[],
+        )
+        .json();
+    assert_eq!(
+        (yes["is_ancestor"].as_bool(), no["is_ancestor"].as_bool()),
+        (Some(true), Some(false))
+    );
+
+    // History and blame of the change itself, by its ID.
+    let log = env
+        .gw_in(
+            &empty,
+            &["--json", "log", "--rev", &change_id, "-n", "5"],
+            &[],
+        )
+        .json();
+    assert_eq!(log["entries"][0]["message"], "the change");
+    assert_eq!(log["entries"].as_array().unwrap().len(), 2);
+    let blame = env
+        .gw_in(
+            &empty,
+            &["--json", "blame", "a.txt", "--rev", &change_id],
+            &[],
+        )
+        .json();
+    assert_eq!(blame["lines"][1]["author"], "Dev <dev@example.com>");
+    assert_eq!(blame["lines"][0]["author"], "seed");
+
+    let search = env
+        .gw_in(
+            &empty,
+            &["--json", "search", "*.txt", "--rev", &change_id],
+            &[],
+        )
+        .json();
+    let names: Vec<&str> = search["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["a.txt", "b.txt", "new.txt"]);
+
+    // Nothing was written next to the commands.
+    assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
+
+    // A change that does nothing says so, and a stranger's history is "unrelated".
+    let same = env
+        .gw_in(&empty, &["--json", "compare", "main", "main"], &[])
+        .json();
+    assert_eq!(same["files"].as_array().unwrap().len(), 0);
+    let missing = env.gw_in(&empty, &["--json", "compare", "main", "nope"], &[]);
+    assert_eq!(missing.code, 6, "{}", missing.out);
+}
+
+fn upsert(
+    client: &mut graftwood_client::Client,
+    path: &str,
+    content: &str,
+) -> graftwood_core::Change {
+    graftwood_core::Change::Upsert {
+        path: graftwood_core::RepoPath::new(path).unwrap(),
+        blob: client.upload_blob(&repo(), content.as_bytes()).unwrap(),
+        mode: graftwood_core::FileMode::Regular,
+    }
 }
