@@ -24,6 +24,8 @@ pub enum GitError {
     },
     /// A blob is larger than the server accepts.
     BlobTooLarge { oid: GitOid, size: u64, limit: u64 },
+    /// A parent commit has not been imported, so the child cannot be created.
+    MissingParent(GitOid),
 }
 
 impl fmt::Display for GitError {
@@ -39,6 +41,9 @@ impl fmt::Display for GitError {
                 f,
                 "blob {oid} is {size} bytes, larger than the {limit}-byte limit"
             ),
+            Self::MissingParent(oid) => {
+                write!(f, "parent commit {oid} has not been imported")
+            }
         }
     }
 }

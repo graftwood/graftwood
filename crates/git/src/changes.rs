@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-use graftwood_core::{FileMode, RepoPath};
+use graftwood_core::{ChangesetId, FileMode, RepoPath};
 
 use crate::GitError;
 use crate::reader::{Commit, GitRepository};
@@ -206,6 +206,21 @@ fn file_mode(mode: u32) -> Result<FileMode, String> {
         0o160000 => Err("a submodule (gitlink) has no representation".to_string()),
         other => Err(format!("git file mode {other:o} has no representation")),
     }
+}
+
+/// Map every parent of a commit to its changeset, in git's order (ADR 0067).
+///
+/// The first is the diff base; the rest are merge parents. A parent that has
+/// not been imported is an error: the log must be written parents-first.
+pub fn mapped_parents(
+    commit: &Commit,
+    map: impl Fn(&graftwood_store::GitOid) -> Option<ChangesetId>,
+) -> Result<Vec<ChangesetId>, GitError> {
+    commit
+        .parents
+        .iter()
+        .map(|oid| map(oid).ok_or(GitError::MissingParent(*oid)))
+        .collect()
 }
 
 /// The changeset metadata a commit maps to (ADR 0067, 0069).
@@ -420,6 +435,71 @@ mod tests {
 
         let translated = prepare_commit(dir.path(), &merge, false);
         assert_eq!(paths(&translated), vec![("c.txt", true)]);
+    }
+
+    #[test]
+    fn an_octopus_merge_keeps_every_parent_in_order() {
+        use std::collections::HashMap;
+
+        let dir = init();
+        write(dir.path(), "a.txt", "one\n");
+        let root = commit(dir.path(), "root");
+        write(dir.path(), "b.txt", "two\n");
+        let _main = commit(dir.path(), "main");
+
+        git(
+            dir.path(),
+            &["checkout", "-q", "-b", "side1", &root.oid.to_hex()],
+        );
+        write(dir.path(), "c.txt", "three\n");
+        let side1 = commit(dir.path(), "side1");
+        git(
+            dir.path(),
+            &["checkout", "-q", "-b", "side2", &root.oid.to_hex()],
+        );
+        write(dir.path(), "d.txt", "four\n");
+        let side2 = commit(dir.path(), "side2");
+        git(dir.path(), &["checkout", "-q", "main"]);
+        git(
+            dir.path(),
+            &["merge", "-q", "--no-ff", "side1", "side2", "-m", "octopus"],
+        );
+        let merge = head(dir.path());
+
+        assert_eq!(merge.parents.len(), 3);
+        assert_eq!(merge.parents[1], side1.oid);
+        assert_eq!(merge.parents[2], side2.oid);
+
+        let translated = prepare_commit(dir.path(), &merge, false);
+        let mut names: Vec<_> = translated
+            .changes
+            .iter()
+            .map(|change| match change {
+                PreparedChange::Upsert { path, .. } => path.as_str(),
+                PreparedChange::Delete { .. } => panic!("octopus merge has a delete"),
+            })
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, vec!["c.txt", "d.txt"]);
+
+        let map: HashMap<_, _> = merge
+            .parents
+            .iter()
+            .enumerate()
+            .map(|(index, oid)| (*oid, ChangesetId::from_bytes([index as u8; 32])))
+            .collect();
+        let parents = mapped_parents(&merge, |oid| map.get(oid).copied()).unwrap();
+        assert_eq!(
+            parents,
+            vec![
+                ChangesetId::from_bytes([0; 32]),
+                ChangesetId::from_bytes([1; 32]),
+                ChangesetId::from_bytes([2; 32]),
+            ]
+        );
+
+        let err = mapped_parents(&merge, |_| None).unwrap_err();
+        assert!(matches!(err, GitError::MissingParent(_)), "{err}");
     }
 
     #[test]

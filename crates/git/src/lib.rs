@@ -13,7 +13,7 @@ mod reader;
 pub use blobs::{BlobReader, FetchedBlob};
 pub use changes::{
     ChangesetText, MAX_AUTHOR_BYTES, MAX_MESSAGE_BYTES, Omitted, PreparedChange, RawChange,
-    Translated, changeset_text, translate_changes,
+    Translated, changeset_text, mapped_parents, translate_changes,
 };
 pub use error::GitError;
 pub use reader::{Commit, Commits, GitRepository};
