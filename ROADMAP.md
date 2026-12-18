@@ -230,7 +230,7 @@ Depends: Phase 0 (CI). The pipeline, package layout and signing can be built and
 Decisions (each gets an ADR before the work that depends on it):
 - [x] 11.1 Release policy: semantic versioning (the 0.x meaning), tag format (`vX.Y.Z`), pre-release and stable channels, where the changelog comes from, and the supported platforms, CPU architectures (Linux x86_64 and aarch64, macOS arm64 and x86_64) and minimum OS and glibc versions (ADR 0078)
 - [x] 11.2 Package layout: which packages exist (for example a client package with `gw`, plus one each for server, cache and daemon), install paths, configuration and data directories, a dedicated service user, service units, and what upgrade and removal must never delete (data directories) (ADR 0079)
-- [ ] 11.3 Tooling: how `deb` and `rpm` are built (`cargo-deb` and `cargo-generate-rpm`, `nfpm` or `fpm`), `pkgbuild` and `productbuild` for macOS, static or dynamic linking, and the build baseline (an old-glibc container or musl) given that `zstd` builds a C library
+- [x] 11.3 Tooling: how `deb` and `rpm` are built (`cargo-deb` and `cargo-generate-rpm`, `nfpm` or `fpm`), `pkgbuild` and `productbuild` for macOS, static or dynamic linking, and the build baseline (an old-glibc container or musl) given that `zstd` builds a C library (ADR 0080)
 - [ ] 11.4 Signing and trust: GPG keys for Linux packages and repository metadata, Apple Developer ID certificates for binaries and installers, notarization, where secrets live (protected GitHub environment or OIDC), and key rotation and revocation
 
 Build:
