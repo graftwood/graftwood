@@ -6,13 +6,25 @@ if ! getent group graftwood >/dev/null 2>&1 && command -v groupadd >/dev/null 2>
     groupadd --system graftwood || true
 fi
 if ! getent passwd graftwood >/dev/null 2>&1 && command -v useradd >/dev/null 2>&1; then
+    shell=/usr/sbin/nologin
+    [ -x "$shell" ] || shell=/sbin/nologin
+    [ -x "$shell" ] || shell=/bin/false
     useradd --system --gid graftwood --home-dir /var/lib/graftwood \
-        --shell /usr/sbin/nologin --no-create-home graftwood || true
+        --shell "$shell" --no-create-home graftwood || true
 fi
-install -d -m 0750 -o graftwood -g graftwood /var/lib/graftwood
-install -d -m 0750 -o root -g graftwood /etc/graftwood
+mkdir -p /var/lib/graftwood
+chown graftwood:graftwood /var/lib/graftwood
+chmod 0750 /var/lib/graftwood
+mkdir -p /etc/graftwood
+chown root:graftwood /etc/graftwood
+chmod 0750 /etc/graftwood
+mkdir -p /run/graftwood
+chown graftwood:graftwood /run/graftwood
+chmod 0750 /run/graftwood
 if [ ! -e /etc/graftwood/tokens ]; then
-    install -m 0640 -o root -g graftwood /dev/null /etc/graftwood/tokens
+    (umask 027; : > /etc/graftwood/tokens)
+    chown root:graftwood /etc/graftwood/tokens
+    chmod 0640 /etc/graftwood/tokens
 fi
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
