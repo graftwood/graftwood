@@ -9,6 +9,7 @@ mod blobs;
 mod changes;
 mod error;
 mod reader;
+mod refs;
 
 pub use blobs::{BlobReader, FetchedBlob};
 pub use changes::{
@@ -17,3 +18,4 @@ pub use changes::{
 };
 pub use error::GitError;
 pub use reader::{Commit, Commits, GitRepository};
+pub use refs::{GitRef, GitRefKind, graftwood_ref};
