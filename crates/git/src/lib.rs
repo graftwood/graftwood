@@ -1,0 +1,12 @@
+//! Reading git repositories for import (ADR 0070).
+//!
+//! The reader runs the real `git` binary with plumbing commands rather than
+//! linking a git library. It streams commits in topological order and reads
+//! one commit object at a time, so a large history does not have to fit in
+//! memory.
+
+mod error;
+mod reader;
+
+pub use error::GitError;
+pub use reader::{Commit, Commits, GitRepository};

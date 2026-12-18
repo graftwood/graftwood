@@ -680,6 +680,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "graftwood-git"
+version = "0.1.0"
+dependencies = [
+ "graftwood-core",
+ "graftwood-store",
+ "tempfile",
+]
+
+[[package]]
 name = "graftwood-net"
 version = "0.1.0"
 dependencies = [

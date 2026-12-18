@@ -1,0 +1,41 @@
+//! What can go wrong while reading a git repository.
+
+use std::error::Error;
+use std::fmt;
+use std::io;
+
+/// A failure reading a git repository.
+#[derive(Debug)]
+pub enum GitError {
+    /// The filesystem or a child process failed.
+    Io(io::Error),
+    /// `git` itself failed: the path is not a repository, or the command did.
+    Git(String),
+    /// `git` printed something this reader did not understand.
+    Protocol(String),
+}
+
+impl fmt::Display for GitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(err) => write!(f, "reading the git repository: {err}"),
+            Self::Git(message) => write!(f, "git: {message}"),
+            Self::Protocol(message) => write!(f, "unexpected git output: {message}"),
+        }
+    }
+}
+
+impl Error for GitError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for GitError {
+    fn from(err: io::Error) -> Self {
+        Self::Io(err)
+    }
+}

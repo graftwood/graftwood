@@ -197,7 +197,7 @@ Decisions (each gets an ADR before the code that depends on it):
 - [x] 10.4 Git reader: shell out to `git` plumbing (`cat-file --batch`, `fast-export`) or use a Rust git library. Decide on speed, packfile support, correctness and dependency weight (ADR 0070)
 
 Import (git to graftwood):
-- [ ] 10.5 Read commits in topological order from a local repository or a fetched remote, bounded in memory
+- [x] 10.5 Read commits in topological order from a local repository or a fetched remote, bounded in memory
 - [ ] 10.6 Translate each commit to a changeset: diff against the first parent into `Change`s, map file modes (regular, executable, symlink), and map author, message and timestamp (decide where the timezone and committer go)
 - [ ] 10.7 Import blobs with deduplication, enforcing the size limit and verifying IDs (task 1.7)
 - [ ] 10.8 Merge commits: map every parent, in order, and decide what the changeset records for the merge
