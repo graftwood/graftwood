@@ -1,0 +1,23 @@
+# graftwood-daemon macOS default. Secrets: /usr/local/etc/graftwood/daemon.env.
+[listen]
+unix = "/usr/local/var/run/graftwood/daemon.sock"
+
+[upstream]
+address = "unix:/usr/local/var/run/graftwood/cache.sock"
+
+[auth]
+tokens = "/usr/local/etc/graftwood/tokens"
+
+[store]
+memory_mb = 512
+dir = "/usr/local/var/lib/graftwood/daemon"
+disk_mb = 51200
+
+[health]
+listen = "127.0.0.1:7891"
+
+[limits]
+shutdown_grace_secs = 10
+
+[log]
+format = "text"

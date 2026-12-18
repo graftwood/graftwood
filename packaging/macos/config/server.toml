@@ -1,0 +1,24 @@
+# graftwood-server macOS default. Secrets come from /usr/local/etc/graftwood/server.env.
+[listen]
+unix = "/usr/local/var/run/graftwood/server.sock"
+
+[storage]
+database = "/usr/local/var/lib/graftwood/server/meta.db"
+
+[storage.blobs]
+kind = "fs"
+path = "/usr/local/var/lib/graftwood/server/blobs"
+
+[auth]
+tokens = "/usr/local/etc/graftwood/tokens"
+
+[health]
+listen = "127.0.0.1:7879"
+
+[limits]
+shutdown_grace_secs = 30
+shutdown_delay_secs = 5
+
+[log]
+level = "info"
+format = "text"
