@@ -1,0 +1,118 @@
+name: release
+
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: build linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    container: almalinux:9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    steps:
+      - name: Install build tools
+        run: dnf install -y git nodejs gcc gcc-c++ make curl ca-certificates findutils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Check the glibc baseline
+        run: |
+          getconf GNU_LIBC_VERSION
+          case "$(getconf GNU_LIBC_VERSION)" in
+            *2.34*) ;;
+            *) echo "unexpected glibc: the baseline is 2.34"; exit 1 ;;
+          esac
+      - name: Build
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          scripts/release/build.sh -p graftwood-cli -p graftwood-server -p graftwood-cache -p graftwood-daemon
+      - name: Stage
+        run: |
+          mkdir -p "dist/${{ matrix.arch }}"
+          for bin in gw graftwood-server graftwood-cache graftwood-daemon; do
+            test -x "target/release/$bin"
+            "./target/release/$bin" --version
+            install -m755 "target/release/$bin" "dist/${{ matrix.arch }}/$bin"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: graftwood-linux-${{ matrix.arch }}
+          path: dist/${{ matrix.arch }}
+          retention-days: 14
+
+  macos:
+    name: build macos ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+        run: |
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          scripts/release/build.sh -p graftwood-cli -p graftwood-server -p graftwood-cache -p graftwood-daemon
+      - name: Stage
+        run: |
+          mkdir -p "dist/${{ matrix.arch }}"
+          for bin in gw graftwood-server graftwood-cache graftwood-daemon; do
+            test -x "target/release/$bin"
+            "./target/release/$bin" --version
+            install -m755 "target/release/$bin" "dist/${{ matrix.arch }}/$bin"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: graftwood-macos-${{ matrix.arch }}
+          path: dist/${{ matrix.arch }}
+          retention-days: 14
+
+  macos-universal:
+    name: build macos universal
+    needs: macos
+    runs-on: macos-14
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-macos-arm64
+          path: dist/arm64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-macos-x86_64
+          path: dist/x86_64
+      - name: Lip into universal binaries
+        run: |
+          mkdir -p dist/universal
+          for bin in gw graftwood-server graftwood-cache graftwood-daemon; do
+            lipo -create "dist/arm64/$bin" "dist/x86_64/$bin" -output "dist/universal/$bin"
+            lipo -info "dist/universal/$bin"
+            test -x "dist/universal/$bin"
+            "./dist/universal/$bin" --version
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: graftwood-macos-universal
+          path: dist/universal
+          retention-days: 14

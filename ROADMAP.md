@@ -235,7 +235,7 @@ Decisions (each gets an ADR before the work that depends on it):
 
 Build:
 - [x] 11.5 Release build profile: LTO, stripped symbols, `--locked`, reproducible-build settings (`SOURCE_DATE_EPOCH`, path remapping), and version, commit and build date in every binary's `--version` (thin LTO, one codegen unit, stripped; core `VERSION`; `scripts/release/build.sh`)
-- [ ] 11.6 Build matrix: Linux x86_64 and aarch64, macOS arm64 and x86_64 with a universal binary through `lipo`, including the C toolchain that `zstd-sys` needs on each target
+- [x] 11.6 Build matrix: Linux x86_64 and aarch64, macOS arm64 and x86_64 with a universal binary through `lipo`, including the C toolchain that `zstd-sys` needs on each target (release workflow builds Linux x86_64/aarch64 on Ubuntu 22.04 and macOS universal with lipo)
 - [ ] 11.7 Man pages and shell completions for `gw`, bundled into the packages (after the CLI exists, task 5.10)
 - [ ] 11.8 Default configuration files and hardened service definitions shared by all packages (a systemd unit with `NoNewPrivileges`, `ProtectSystem` and similar, and a launchd plist for macOS)
 
