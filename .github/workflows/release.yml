@@ -1,5 +1,11 @@
 name: release
 
+# A new push to a pull request cancels the run it replaces. A version tag or a manual run has
+# its own group and is never cancelled, so a release cannot be cut short.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 on:
   push:
     tags: ["v*"]
