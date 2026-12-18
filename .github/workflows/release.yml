@@ -19,6 +19,8 @@ env:
 jobs:
   linux:
     name: build linux ${{ matrix.arch }}
+    # In a stack of pull requests, build only for the lowest unmerged one and the top one.
+    if: ${{ github.event.pull_request.stack == null || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref || github.event.pull_request.stack.position == github.event.pull_request.stack.size }}
     runs-on: ${{ matrix.runner }}
     container: almalinux:9
     env:
@@ -68,6 +70,8 @@ jobs:
 
   macos:
     name: build macos ${{ matrix.arch }}
+    # In a stack of pull requests, build only for the lowest unmerged one and the top one.
+    if: ${{ github.event.pull_request.stack == null || github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref || github.event.pull_request.stack.position == github.event.pull_request.stack.size }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
