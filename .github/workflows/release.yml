@@ -112,6 +112,8 @@ jobs:
           path: dist/x86_64
       - name: Lip into universal binaries
         run: |
+          # download-artifact does not keep the executable bit, and lipo copies the mode of its first input.
+          chmod +x dist/arm64/* dist/x86_64/*
           mkdir -p dist/universal
           for bin in gw graftwood-server graftwood-cache graftwood-daemon; do
             lipo -create "dist/arm64/$bin" "dist/x86_64/$bin" -output "dist/universal/$bin"
