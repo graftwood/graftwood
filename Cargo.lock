@@ -592,10 +592,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "clap",
+ "graftwood-access",
  "graftwood-client",
  "graftwood-core",
  "graftwood-proto",
  "graftwood-server",
+ "graftwood-tier",
  "nfs3_client",
  "nfs3_types",
  "nfsserve",
