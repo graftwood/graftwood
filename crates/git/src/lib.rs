@@ -5,8 +5,13 @@
 //! one commit object at a time, so a large history does not have to fit in
 //! memory.
 
+mod changes;
 mod error;
 mod reader;
 
+pub use changes::{
+    ChangesetText, MAX_AUTHOR_BYTES, MAX_MESSAGE_BYTES, Omitted, PreparedChange, RawChange,
+    Translated, changeset_text, translate_changes,
+};
 pub use error::GitError;
 pub use reader::{Commit, Commits, GitRepository};
