@@ -21,7 +21,7 @@ jobs:
             runner: ubuntu-22.04-arm
     steps:
       - name: Install build tools
-        run: dnf install -y git nodejs gcc gcc-c++ make curl ca-certificates findutils
+        run: dnf install -y git nodejs gcc gcc-c++ make ca-certificates findutils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
@@ -36,8 +36,8 @@ jobs:
           esac
       - name: Build
         run: |
-          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-          scripts/release/build.sh -p graftwood-cli -p graftwood-server -p graftwood-cache -p graftwood-daemon
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
+            scripts/release/build.sh -p graftwood-cli -p graftwood-server -p graftwood-cache -p graftwood-daemon
       - name: Stage
         run: |
           mkdir -p "dist/${{ matrix.arch }}"
@@ -73,8 +73,8 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: |
-          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-          scripts/release/build.sh -p graftwood-cli -p graftwood-server -p graftwood-cache -p graftwood-daemon
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) \
+            scripts/release/build.sh -p graftwood-cli -p graftwood-server -p graftwood-cache -p graftwood-daemon
       - name: Stage
         run: |
           mkdir -p "dist/${{ matrix.arch }}"
