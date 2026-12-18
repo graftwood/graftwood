@@ -66,6 +66,9 @@ pub fn commands() -> Value {
             "lfs": "array", "refs": "array", "unmoved": "array", "rewritten": "array",
             "ignored": "array", "up_to_date": "bool",
         },
+        "export": {
+            "repo": "string", "commits": "int", "refs": "array",
+        },
         "verify-import": {
             "repo": "string", "commits": "int", "trees": "int", "diffs": "int",
             "contents": "int", "blames": "int", "problems": "array",

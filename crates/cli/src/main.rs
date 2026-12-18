@@ -2,6 +2,7 @@
 
 mod commands;
 mod ctx;
+mod export;
 mod nfs;
 mod report;
 mod schema;
@@ -165,6 +166,17 @@ enum Command {
     },
     /// List the refs.
     Refs,
+    /// Write the history to a git repository.
+    Export {
+        /// The git repository to write into.
+        path: PathBuf,
+        /// Only this ref (default: main and release/*).
+        #[arg(long)]
+        r#ref: Option<String>,
+        /// Create the git repository if it does not exist.
+        #[arg(long)]
+        init: bool,
+    },
     /// Check that an imported repository still matches git.
     VerifyImport {
         /// The git repository to compare against.
@@ -352,6 +364,7 @@ fn run(cli: Cli) -> Result<Report, CliError> {
             skip_unrepresentable,
             max_blob_bytes,
         ),
+        Command::Export { path, r#ref, init } => export::export_cmd(&ctx, &path, r#ref, init),
         Command::VerifyImport {
             path,
             all_refs,

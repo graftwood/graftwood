@@ -287,6 +287,118 @@ mod tests {
     }
 
     #[test]
+    fn merges_and_empty_commits_are_written() {
+        let dir = init();
+        let marks_path = dir.path().join("marks");
+        let mut stream = FastImport::open(dir.path(), &marks_path).unwrap();
+        stream
+            .commit(
+                1,
+                "main",
+                None,
+                &[],
+                "A <a@example.com>",
+                "root\n",
+                1,
+                &[ExportChange::Modify {
+                    path: "a",
+                    mode: FileMode::Regular,
+                    content: b"a\n",
+                }],
+            )
+            .unwrap();
+        stream
+            .commit(
+                2,
+                "side",
+                Some(":1"),
+                &[],
+                "A <a@example.com>",
+                "side\n",
+                2,
+                &[ExportChange::Modify {
+                    path: "s",
+                    mode: FileMode::Regular,
+                    content: b"s\n",
+                }],
+            )
+            .unwrap();
+        stream
+            .commit(
+                3,
+                "main",
+                Some(":1"),
+                &[":2".to_string()],
+                "A <a@example.com>",
+                "merge\n",
+                3,
+                &[ExportChange::Modify {
+                    path: "s",
+                    mode: FileMode::Regular,
+                    content: b"s\n",
+                }],
+            )
+            .unwrap();
+        stream
+            .commit(
+                4,
+                "main",
+                Some(":3"),
+                &[],
+                "A <a@example.com>",
+                "empty\n",
+                4,
+                &[],
+            )
+            .unwrap();
+        stream.reset("main", 4).unwrap();
+        stream.finish().unwrap();
+
+        assert_eq!(
+            git(dir.path(), &["rev-list", "--count", "refs/heads/main"]),
+            "4",
+            "the empty commit is kept"
+        );
+        assert_eq!(git(dir.path(), &["show", "HEAD:s"]), "s");
+        let merge = git(dir.path(), &["rev-parse", "HEAD^"]);
+        assert_eq!(
+            git(dir.path(), &["rev-parse", &format!("{merge}^2")]).len(),
+            40,
+            "the merge has its second parent"
+        );
+    }
+
+    #[test]
+    fn the_same_commit_exported_twice_has_the_same_object_id() {
+        let mut ids = Vec::new();
+        for _ in 0..2 {
+            let dir = init();
+            let marks_path = dir.path().join("marks");
+            let mut stream = FastImport::open(dir.path(), &marks_path).unwrap();
+            stream
+                .commit(
+                    1,
+                    "main",
+                    None,
+                    &[],
+                    "A <a@example.com>",
+                    "root\n",
+                    1_700_000_000,
+                    &[ExportChange::Modify {
+                        path: "a",
+                        mode: FileMode::Regular,
+                        content: b"a\n",
+                    }],
+                )
+                .unwrap();
+            stream.reset("main", 1).unwrap();
+            let marks = stream.finish().unwrap();
+            ids.push(marks[0].1);
+        }
+        assert_eq!(ids[0], ids[1], "author, committer and time are fixed");
+    }
+
+    #[test]
     fn commits_trees_parents_and_modes() {
         let dir = init();
         let marks = dir.path().join("marks");
