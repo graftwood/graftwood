@@ -199,6 +199,11 @@ fn prepare_path(bytes: &[u8]) -> Result<RepoPath, (String, String)> {
     RepoPath::new(text).map_err(|err| (text.to_string(), err.to_string()))
 }
 
+/// Map a git mode to the model's three, for verification and tests.
+pub fn git_file_mode(mode: u32) -> Result<FileMode, String> {
+    file_mode(mode)
+}
+
 /// Map the modes git stores to the model's three (ADR 0007, 0067).
 fn file_mode(mode: u32) -> Result<FileMode, String> {
     match mode {

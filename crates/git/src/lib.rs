@@ -11,13 +11,15 @@ mod error;
 mod plan;
 mod reader;
 mod refs;
+mod verify;
 
 pub use blobs::{BlobReader, FetchedBlob};
 pub use changes::{
     ChangesetText, MAX_AUTHOR_BYTES, MAX_MESSAGE_BYTES, Omitted, PreparedChange, RawChange,
-    Translated, changeset_text, mapped_parents, translate_changes,
+    Translated, changeset_text, git_file_mode, mapped_parents, translate_changes,
 };
 pub use error::GitError;
 pub use plan::{ImportPlan, RefTip, Rewritten, plan_import};
 pub use reader::{Commit, Commits, GitRepository};
 pub use refs::{GitRef, GitRefKind, graftwood_ref};
+pub use verify::RawTreeEntry;
