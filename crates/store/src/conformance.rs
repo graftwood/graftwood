@@ -1060,3 +1060,89 @@ fn concurrent_tree_writes<S: TreeStore + 'static>(store: Arc<S>) {
         );
     }
 }
+
+/// Placements: idempotent, kept apart by repository and object kind, and
+/// complete under concurrent writers.
+pub fn placement_store<S: crate::PlacementStore + 'static>(make: impl Fn() -> S) {
+    placements_are_a_set(&make());
+    placements_are_isolated(&make());
+    concurrent_placements_lose_nothing(Arc::new(make()));
+}
+
+fn place(kind: crate::ObjectKind, id: u8, path: &str) -> crate::Placement {
+    crate::Placement {
+        kind,
+        id: [id; 32],
+        path: path.to_owned(),
+    }
+}
+
+fn sorted(mut v: Vec<String>) -> Vec<String> {
+    v.sort();
+    v
+}
+
+fn placements_are_a_set<S: crate::PlacementStore>(store: &S) {
+    use crate::ObjectKind::{Blob, Tree};
+    let r = repo("places");
+    assert!(store.placements(&r, Blob, &[1; 32]).unwrap().is_empty());
+    store.add_placements(&r, &[]).unwrap();
+    store
+        .add_placements(
+            &r,
+            &[
+                place(Blob, 1, "a/x"),
+                place(Blob, 1, "b/x"),
+                place(Blob, 1, "a/x"),
+                place(Tree, 1, ""),
+                place(Tree, 2, "a"),
+            ],
+        )
+        .unwrap();
+    // Again: nothing changes.
+    store
+        .add_placements(&r, &[place(Blob, 1, "b/x"), place(Tree, 1, "")])
+        .unwrap();
+    assert_eq!(
+        sorted(store.placements(&r, Blob, &[1; 32]).unwrap()),
+        vec!["a/x", "b/x"]
+    );
+    assert_eq!(store.placements(&r, Tree, &[1; 32]).unwrap(), vec![""]);
+    assert_eq!(store.placements(&r, Tree, &[2; 32]).unwrap(), vec!["a"]);
+    assert!(store.placements(&r, Blob, &[2; 32]).unwrap().is_empty());
+}
+
+fn placements_are_isolated<S: crate::PlacementStore>(store: &S) {
+    use crate::ObjectKind::Blob;
+    let (a, b) = (repo("place-a"), repo("place-b"));
+    store
+        .add_placements(&a, &[place(Blob, 9, "only/a")])
+        .unwrap();
+    assert_eq!(
+        store.placements(&a, Blob, &[9; 32]).unwrap(),
+        vec!["only/a"]
+    );
+    assert!(store.placements(&b, Blob, &[9; 32]).unwrap().is_empty());
+}
+
+fn concurrent_placements_lose_nothing<S: crate::PlacementStore + 'static>(store: Arc<S>) {
+    use crate::ObjectKind::Blob;
+    let r = repo("place-race");
+    let threads: Vec<_> = (0..8)
+        .map(|t| {
+            let (store, r) = (Arc::clone(&store), r.clone());
+            std::thread::spawn(move || {
+                for i in 0..25 {
+                    // Everyone adds a path of their own to the same object.
+                    store
+                        .add_placements(&r, &[place(Blob, 5, &format!("t{t}/f{i}"))])
+                        .unwrap();
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    assert_eq!(store.placements(&r, Blob, &[5; 32]).unwrap().len(), 8 * 25);
+}

@@ -117,6 +117,7 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             None => None,
         };
         let root = self.apply_changes(repo, base, changeset.changes())?;
+        self.record_placements(repo, &root, changeset.changes())?;
 
         let appended = self.meta().append(repo, changeset)?;
         self.cache_root(repo, &id, &root)?;

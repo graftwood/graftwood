@@ -8,12 +8,19 @@ use crate::{
     AncestryIndex, Appended, BlobStore, CasOutcome, ChangesetLog, DerivedStore, LogEntry, RefStore,
     RefUpdate, StoreError, TreeStore,
 };
+use crate::{ObjectKind, Placement, PlacementStore};
 
 /// Everything except blob content: the changeset log, ancestry index, refs,
-/// derived data and trees. SQLite and the in-memory store provide all of it.
-pub trait MetaStore: ChangesetLog + AncestryIndex + RefStore + DerivedStore + TreeStore {}
+/// derived data, trees and placements. SQLite and the in-memory store provide all of it.
+pub trait MetaStore:
+    ChangesetLog + AncestryIndex + RefStore + DerivedStore + TreeStore + PlacementStore
+{
+}
 
-impl<T> MetaStore for T where T: ChangesetLog + AncestryIndex + RefStore + DerivedStore + TreeStore {}
+impl<T> MetaStore for T where
+    T: ChangesetLog + AncestryIndex + RefStore + DerivedStore + TreeStore + PlacementStore
+{
+}
 
 // A store behind an `Arc` is a store, so one instance can serve several roles
 // (for example `MemoryStore` as both blob and metadata store) or be shared
@@ -141,5 +148,20 @@ impl<T: TreeStore + ?Sized> TreeStore for Arc<T> {
 
     fn contains_tree(&self, repo: &RepoId, id: &TreeId) -> Result<bool, StoreError> {
         (**self).contains_tree(repo, id)
+    }
+}
+
+impl<T: PlacementStore + ?Sized> PlacementStore for Arc<T> {
+    fn add_placements(&self, repo: &RepoId, placements: &[Placement]) -> Result<(), StoreError> {
+        (**self).add_placements(repo, placements)
+    }
+
+    fn placements(
+        &self,
+        repo: &RepoId,
+        kind: ObjectKind,
+        id: &[u8; 32],
+    ) -> Result<Vec<String>, StoreError> {
+        (**self).placements(repo, kind, id)
     }
 }

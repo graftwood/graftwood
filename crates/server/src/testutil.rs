@@ -249,6 +249,25 @@ impl DerivedStore for Faulty {
     }
 }
 
+impl graftwood_store::PlacementStore for Faulty {
+    fn add_placements(
+        &self,
+        repo: &RepoId,
+        placements: &[graftwood_store::Placement],
+    ) -> Result<(), StoreError> {
+        self.inner.add_placements(repo, placements)
+    }
+
+    fn placements(
+        &self,
+        repo: &RepoId,
+        kind: graftwood_store::ObjectKind,
+        id: &[u8; 32],
+    ) -> Result<Vec<String>, StoreError> {
+        self.inner.placements(repo, kind, id)
+    }
+}
+
 impl TreeStore for Faulty {
     fn put_tree(&self, repo: &RepoId, tree: &Tree) -> Result<TreeId, StoreError> {
         if take(&self.fail_put_tree) {

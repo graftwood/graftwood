@@ -37,6 +37,7 @@ struct RepoData {
     ref_log: Vec<RefUpdate>,
     derived: HashMap<(String, u32, ChangesetId), Vec<u8>>,
     trees: HashMap<TreeId, Vec<u8>>,
+    placements: HashMap<(crate::ObjectKind, [u8; 32]), std::collections::BTreeSet<String>>,
 }
 
 /// A store that keeps everything in memory.
@@ -288,6 +289,40 @@ impl DerivedStore for MemoryStore {
     }
 }
 
+impl crate::PlacementStore for MemoryStore {
+    fn add_placements(
+        &self,
+        repo: &RepoId,
+        placements: &[crate::Placement],
+    ) -> Result<(), StoreError> {
+        self.with_repo(repo, |data| {
+            for p in placements {
+                data.placements
+                    .entry((p.kind, p.id))
+                    .or_default()
+                    .insert(p.path.clone());
+            }
+        });
+        Ok(())
+    }
+
+    fn placements(
+        &self,
+        repo: &RepoId,
+        kind: crate::ObjectKind,
+        id: &[u8; 32],
+    ) -> Result<Vec<String>, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| {
+                data.placements
+                    .get(&(kind, *id))
+                    .map(|set| set.iter().cloned().collect())
+            })
+            .flatten()
+            .unwrap_or_default())
+    }
+}
+
 impl TreeStore for MemoryStore {
     fn put_tree(&self, repo: &RepoId, tree: &Tree) -> Result<TreeId, StoreError> {
         let id = tree.id();
@@ -342,6 +377,11 @@ mod tests {
     #[test]
     fn derived_store_conforms() {
         conformance::derived_store(MemoryStore::new);
+    }
+
+    #[test]
+    fn placement_store_conforms() {
+        conformance::placement_store(MemoryStore::new);
     }
 
     #[test]
