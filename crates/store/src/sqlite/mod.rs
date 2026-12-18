@@ -183,6 +183,48 @@ impl SqliteStore {
         Self::init(Connection::open_in_memory()?)
     }
 
+    /// Write a consistent copy of the database at `src` to the new file
+    /// `dest`, without changing `src` or stopping whoever is using it, and
+    /// return the copy's schema version. The copy is compacted and not in WAL
+    /// mode, so it is one self-contained file.
+    pub fn snapshot(src: impl AsRef<Path>, dest: impl AsRef<Path>) -> Result<u32, StoreError> {
+        let conn = Connection::open_with_flags(
+            src.as_ref(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        let dest = dest
+            .as_ref()
+            .to_str()
+            .ok_or_else(|| StoreError::backend_msg("the snapshot path is not valid UTF-8"))?;
+        conn.execute("VACUUM INTO ?1", [dest])?;
+        let version = user_version(&conn)?;
+        drop(conn);
+        // The copy must open, be whole, and be a schema this code understands.
+        let copy = Connection::open_with_flags(dest, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let verdict: String = copy.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        if verdict != "ok" {
+            return Err(StoreError::backend_msg(format!(
+                "the snapshot failed SQLite's own integrity check: {verdict}"
+            )));
+        }
+        Ok(version)
+    }
+
+    /// Every repository that has a changeset or a ref.
+    pub fn repos(&self) -> Result<Vec<graftwood_core::RepoId>, StoreError> {
+        self.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT repo FROM changesets UNION SELECT repo FROM refs ORDER BY repo")?;
+            let names = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for name in names {
+                out.push(graftwood_core::RepoId::new(&name?).map_err(StoreError::backend)?);
+            }
+            Ok(out)
+        })
+    }
+
     fn init(mut conn: Connection) -> Result<Self, StoreError> {
         conn.busy_timeout(BUSY_TIMEOUT)?;
         // Returns a row (the mode now in effect), so read it and ignore it.

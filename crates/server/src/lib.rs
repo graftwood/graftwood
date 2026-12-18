@@ -8,6 +8,7 @@
 
 pub mod access;
 pub mod backfill;
+pub mod backup;
 pub mod blame;
 pub mod blobs;
 pub mod changesets;

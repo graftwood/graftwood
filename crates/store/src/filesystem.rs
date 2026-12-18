@@ -35,6 +35,46 @@ pub const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// What a [`FsBlobStore::sync_to`] did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SyncStats {
+    pub copied: u64,
+    pub skipped: u64,
+    pub bytes_copied: u64,
+}
+
+fn copy_new(from: &Path, to: &Path, depth: u32, stats: &mut SyncStats) -> Result<(), StoreError> {
+    fs::create_dir_all(to).map_err(StoreError::backend)?;
+    for entry in fs::read_dir(from).map_err(StoreError::backend)? {
+        let entry = entry.map_err(StoreError::backend)?;
+        let name = entry.file_name();
+        let (src, dst) = (entry.path(), to.join(&name));
+        let kind = entry.file_type().map_err(StoreError::backend)?;
+        if kind.is_dir() {
+            // `<root>/<repo>/tmp` holds writes in progress. (A repository may
+            // itself be called `tmp`, which is one level up.)
+            if !(depth == 1 && name == "tmp") {
+                copy_new(&src, &dst, depth + 1, stats)?;
+            }
+        } else if kind.is_file() {
+            let size = entry.metadata().map_err(StoreError::backend)?.len();
+            if fs::metadata(&dst).is_ok_and(|m| m.len() == size) {
+                stats.skipped += 1;
+                continue;
+            }
+            let tmp = to.join(format!(".{}.copying", name.to_string_lossy()));
+            fs::copy(&src, &tmp).map_err(StoreError::backend)?;
+            File::open(&tmp)
+                .and_then(|f| f.sync_all())
+                .map_err(StoreError::backend)?;
+            fs::rename(&tmp, &dst).map_err(StoreError::backend)?;
+            stats.copied += 1;
+            stats.bytes_copied += size;
+        }
+    }
+    Ok(())
+}
+
 /// Blob storage rooted at a directory.
 #[derive(Clone, Debug)]
 pub struct FsBlobStore {
@@ -54,6 +94,17 @@ impl FsBlobStore {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Copy every blob file under this store's root to the same place under
+    /// `dest`, skipping files `dest` already has with the same size. Blobs
+    /// are immutable and named by their hash, so the same name and size is the
+    /// same blob, and a repeat copy only moves what is new. Temporary files
+    /// are not copied. Each file is written whole or not at all.
+    pub fn sync_to(&self, dest: &Path) -> Result<SyncStats, StoreError> {
+        let mut stats = SyncStats::default();
+        copy_new(&self.root, dest, 0, &mut stats)?;
+        Ok(stats)
     }
 
     fn repo_dir(&self, repo: &RepoId) -> PathBuf {

@@ -168,7 +168,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [x] 8.3 Rate limiting and quotas
 - [x] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)
 - [x] 8.5 Integrity checker (an fsck equivalent: verify hashes and reachability)
-- [ ] 8.6 Backup, restore and disaster-recovery runbook
+- [x] 8.6 Backup, restore and disaster-recovery runbook
 - [ ] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
 - [ ] 8.8 Fuzzing of encoders, path handling and RPC handlers
 - [ ] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
