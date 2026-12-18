@@ -169,8 +169,10 @@ jobs:
       - name: Build packages
         run: |
           chmod +x dist/amd64/* dist/arm64/*
+          # The package under test must be newer than the previous one (0.0.9),
+          # or the upgrade step is really a downgrade and apt refuses it.
           for arch in amd64 arm64; do
-            PACKAGERS="deb rpm" TAG=v0.0.0-dev ARCH="$arch" DIST=dist \
+            PACKAGERS="deb rpm" TAG=v0.1.0-dev ARCH="$arch" DIST=dist \
               GW_DOCS_BIN=dist/amd64/gw OUT=release packaging/build-packages.sh
             PACKAGERS="deb rpm" TAG=v0.0.9 ARCH="$arch" DIST=dist \
               GW_DOCS_BIN=dist/amd64/gw OUT=previous packaging/build-packages.sh
