@@ -403,6 +403,17 @@ impl Client {
         }
     }
 
+    /// Whether the caller may read every path in the repository. Export asks
+    /// before it writes anything, because a partial reader's history and
+    /// diffs are filtered (ADR 0075). Needs protocol version 5.
+    pub fn can_read_all(&mut self, repo: &RepoId) -> Result<bool> {
+        self.require_version("the read-all check", 5)?;
+        match self.call(Request::CanReadAll { repo: repo.clone() })? {
+            Response::Bool(answer) => Ok(answer),
+            other => unexpected("a bool", other),
+        }
+    }
+
     /// Changesets on the first-parent line from `start` that touched `path`
     /// (a file, or a directory for anything beneath it), newest first. Needs
     /// protocol version 2.

@@ -164,6 +164,8 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
                 Response::GitCommitsRecorded(recorded)
             }
 
+            // The policy wrapper answers this; without one, every path is readable.
+            Request::CanReadAll { .. } => Response::Bool(true),
             Request::GetRef { repo, name } => Response::Ref(self.get_ref(&repo, &name)?),
             Request::ListRefs { repo } => Response::Refs(self.list_refs(&repo)?),
             Request::MoveRef {

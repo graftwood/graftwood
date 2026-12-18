@@ -314,9 +314,10 @@ pub fn requests() -> Vec<Request> {
             changesets: vec![cid(1), cid(2)],
         },
         Request::RecordGitCommits {
-            repo: r,
+            repo: r.clone(),
             entries: vec![(oid(1), cid(1)), (oid256(2), cid(2))],
         },
+        Request::CanReadAll { repo: r },
     ]
 }
 

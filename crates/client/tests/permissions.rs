@@ -564,6 +564,14 @@ fn upsert(client: &mut Client, p: &str, content: &str) -> Change {
 }
 
 #[test]
+fn only_a_full_reader_may_export() {
+    let w = World::new();
+    assert!(w.as_("root").can_read_all(&repo()).unwrap());
+    assert!(!w.as_("mallory").can_read_all(&repo()).unwrap());
+    assert!(!w.as_("dave").can_read_all(&repo()).unwrap());
+}
+
+#[test]
 fn writing_needs_write_on_every_path_changed() {
     let w = World::new();
     let [.., c3] = w.revisions;

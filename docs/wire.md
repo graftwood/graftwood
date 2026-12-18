@@ -40,7 +40,7 @@ accepted:    version (varint, the highest both sides speak), server (str), max_f
 rejected:    an error, as in a reply (see below)
 ```
 
-Versions `1`, `2`, `3` and `4` exist. Version 2 adds operations 25 to 28, version 3 adds operation 29 (`UploadBlobs`), and version 4 adds operations 30 to 32 for the git import mapping; none changes anything else, so an older client works against a newer server, and a newer client works against an older server except for the operations the older version lacks (the client library refuses to send them, and falls back to uploading blobs one at a time). A server answers an operation the connection's version lacks with `BadRequest` and keeps the connection open. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
+Versions `1` to `5` exist. Version 2 adds operations 25 to 28, version 3 adds operation 29 (`UploadBlobs`), version 4 adds operations 30 to 32 for the git import mapping, and version 5 adds operation 33 (`CanReadAll`, the full-read check export asks first); none changes anything else, so an older client works against a newer server, and a newer client works against an older server except for the operations the older version lacks (the client library refuses to send them, and falls back to uploading blobs one at a time). A server answers an operation the connection's version lacks with `BadRequest` and keeps the connection open. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
 
 ## Requests
 
@@ -87,6 +87,7 @@ Repositories are `str` names (ADR 0004). `Option<X>` is a `u8` of 0 (absent) or 
 | 30 | ChangesetsForGit (v4) | repo, list of git object ids (`bytes`: 20 or 32 bytes) |
 | 31 | GitForChangesets (v4) | repo, list of changeset ids |
 | 32 | RecordGitCommits (v4) | repo, list of (git object id, changeset id) |
+| 33 | CanReadAll (v5) | repo |
 
 A **change** in `CreateChangeset` is a path (`str`), a tag (`u8`), and for tags 0 to 2 a blob id. Tags 0, 1 and 2 are an upsert of a regular file, an executable file or a symlink, and tag 3 is a delete (no blob id). This matches the changeset encoding in `docs/encoding.md`.
 
@@ -99,7 +100,7 @@ ok:          kind (u8), then the answer
 error:       code (u8), message (str), id (Option<32 raw bytes>)
 ```
 
-An answer's **kind** equals the operation number of the request, with two exceptions: `MoveRef` and `DeleteRef` both answer with kind 10 (a ref move), and `IsAncestor` and `IsLanded` both answer with kind 22 (a bool). The answers:
+An answer's **kind** usually equals the operation number of the request. The exceptions are `MoveRef` and `DeleteRef`, which answer with kind 10 (a ref move); `IsAncestor`, `IsLanded` and `CanReadAll`, which answer with kind 22 (a bool); and `UploadBlob`/`UploadBlobs`, which answer with kind 5 (an uploaded blob). The answers:
 
 | Kind | Answer |
 |---|---|

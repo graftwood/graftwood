@@ -33,6 +33,13 @@ pub fn export_cmd(
     let config = ctx.config(None)?;
     let repo = config.require_repo()?.clone();
     let mut client = ctx.connect(&config)?;
+    if !client.can_read_all(&repo)? {
+        return Err(CliError::new(
+            ErrorKind::Unauthorized,
+            format!("export needs read access to every path in {repo}"),
+        )
+        .next("use a token whose policy grants read on the whole repository"));
+    }
     let dir = if path.is_absolute() {
         path.to_path_buf()
     } else {

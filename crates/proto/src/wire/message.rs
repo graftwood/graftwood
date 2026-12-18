@@ -75,6 +75,11 @@ pub enum Request {
         repo: RepoId,
         entries: Vec<(GitOid, ChangesetId)>,
     },
+    /// May the caller read every path of the repository? Export asks first,
+    /// because the server filters a partial reader's answers (ADR 0075).
+    CanReadAll {
+        repo: RepoId,
+    },
 
     // -- Refs --
     GetRef {
@@ -203,7 +208,8 @@ impl Request {
     /// The first protocol version that has this operation.
     pub fn min_version(&self) -> u16 {
         match self.opcode() {
-            30.. => 4,
+            33.. => 5,
+            30..=32 => 4,
             29 => 3,
             25..=28 => 2,
             _ => 1,
