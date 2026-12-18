@@ -1,0 +1,9 @@
+.git
+.github
+target
+benchmarks
+docs
+deploy
+eval
+*.md
+!README.md
