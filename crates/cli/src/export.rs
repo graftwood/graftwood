@@ -90,8 +90,51 @@ pub fn export_cmd(
     for (name, tip) in &selected {
         let history = read_all(&mut client, &repo, tip)?;
         let order = order(*tip, &history)?;
+
+        // Continue from the branch's current tip when it came from this
+        // history. A branch nobody exported yet is written from the root.
+        let base_sha = git_branch(&dir, name.as_str())?;
+        let base = match &base_sha {
+            Some(sha) => {
+                let oid = graftwood_core::GitOid::from_hex(sha)
+                    .map_err(|err| CliError::new(ErrorKind::Failed, err.to_string()))?;
+                let found = client.changesets_for_git(&repo, &[oid])?;
+                match found[0] {
+                    Some(changeset) => {
+                        if !client.is_ancestor(&repo, &changeset, tip)? {
+                            return Err(CliError::new(
+                                ErrorKind::Failed,
+                                format!(
+                                    "{name} in the target repository is not part of this history"
+                                ),
+                            )
+                            .next("export to a new branch, or move the git branch aside first"));
+                        }
+                        Some(changeset)
+                    }
+                    None => {
+                        return Err(CliError::new(
+                            ErrorKind::Failed,
+                            format!(
+                                "{name} in the target repository did not come from this history"
+                            ),
+                        )
+                        .next("export to a new branch, or clear that git branch first"));
+                    }
+                }
+            }
+            None => None,
+        };
+        let mut done = HashSet::new();
+        if let Some(base) = base {
+            collect_ancestors(base, &history, &mut done);
+        }
+
         let mut last = None;
         for id in order {
+            if done.contains(&id) {
+                continue;
+            }
             if let Some(mark) = marks_of.get(&id) {
                 last = Some(*mark);
                 continue;
@@ -115,14 +158,27 @@ pub fn export_cmd(
                 .collect();
             let mut parents = Vec::new();
             for parent in changeset.parents() {
-                let Some(mark) = marks_of.get(parent) else {
-                    return Err(CliError::new(
-                        ErrorKind::Failed,
-                        format!("{} has a parent that was not exported", name),
-                    )
-                    .next("export the refs that contain it first"));
-                };
-                parents.push(format!(":{mark}"));
+                if let Some(mark) = marks_of.get(parent) {
+                    parents.push(format!(":{mark}"));
+                } else if let Some(base_sha) = &base_sha
+                    && base == Some(*parent)
+                {
+                    parents.push(base_sha.clone());
+                } else {
+                    let found = client.git_for_changesets(&repo, &[*parent])?;
+                    let sha = found[0]
+                        .iter()
+                        .map(|oid| oid.to_hex())
+                        .find(|sha| git_has_commit(&dir, sha))
+                        .ok_or_else(|| {
+                            CliError::new(
+                                ErrorKind::Failed,
+                                format!("{name} has a parent that is not in the target repository"),
+                            )
+                            .next("export the refs that contain it first, or export from the root")
+                        })?;
+                    parents.push(sha);
+                }
             }
             let from = parents.first().map(String::as_str);
             let merges = if parents.len() > 1 {
@@ -190,6 +246,48 @@ pub fn export_cmd(
             "refs": refs_json,
         }),
     ))
+}
+
+fn git_branch(dir: &std::path::Path, name: &str) -> Result<Option<String>> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{name}"),
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let sha = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Ok(if sha.is_empty() { None } else { Some(sha) })
+}
+
+fn git_has_commit(dir: &std::path::Path, sha: &str) -> bool {
+    std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["cat-file", "-e", &format!("{sha}^{{commit}}")])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn collect_ancestors(
+    id: ChangesetId,
+    history: &HashMap<ChangesetId, Changeset>,
+    out: &mut HashSet<ChangesetId>,
+) {
+    if !out.insert(id) {
+        return;
+    }
+    if let Some(changeset) = history.get(&id) {
+        for parent in changeset.parents() {
+            collect_ancestors(*parent, history, out);
+        }
+    }
 }
 
 /// Every changeset reachable from `tip`.
