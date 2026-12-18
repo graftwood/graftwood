@@ -1,10 +1,14 @@
 name: release
 
 on:
+  push:
+    tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
+  NFPM_VERSION: 2.49.2
 
 jobs:
   linux:
@@ -120,3 +124,218 @@ jobs:
           name: graftwood-macos-universal
           path: dist/universal
           retention-days: 14
+
+  package-linux:
+    name: package linux (unsigned)
+    needs: linux
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-linux-amd64
+          path: dist/amd64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-linux-arm64
+          path: dist/arm64
+      - name: Install nfpm
+        run: |
+          curl -fsSL -o nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o checksums.txt "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/checksums.txt"
+          grep "nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" checksums.txt | sha256sum -c -
+          tar -xzf nfpm.tar.gz nfpm
+          sudo install -m755 nfpm /usr/local/bin/nfpm
+      - name: Build packages
+        run: |
+          chmod +x dist/amd64/* dist/arm64/*
+          for arch in amd64 arm64; do
+            PACKAGERS="deb rpm" TAG=v0.0.0-dev ARCH="$arch" DIST=dist \
+              GW_DOCS_BIN=dist/amd64/gw OUT=release packaging/build-packages.sh
+          done
+      - name: Lint packages
+        run: |
+          mkdir -p lint
+          cp packaging/rpmlintrc lint/rpmlintrc
+          sudo apt-get update -qq && sudo apt-get install -y -qq lintian
+          lintian --tag-display-limit 0 release/*.deb
+          docker run --rm -v "$PWD/release:/pkgs:ro" -v "$PWD/lint:/lint:ro" fedora:40 \
+            sh -c 'dnf install -y -q rpmlint >/dev/null 2>&1 && rpmlint -r /lint/rpmlintrc /pkgs/*.rpm'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: packages-linux-unsigned
+          path: release
+          retention-days: 14
+
+  package-macos:
+    name: package macos (unsigned)
+    needs: macos-universal
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-macos-universal
+          path: dist/universal
+      - name: Build unsigned installer
+        run: |
+          chmod +x dist/universal/*
+          TAG=v0.0.0-dev DIST=dist OUT=release packaging/macos/build-pkg.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: packages-macos-unsigned
+          path: release
+          retention-days: 14
+
+  release-linux:
+    name: sign and package linux
+    needs: linux
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-linux-amd64
+          path: dist/amd64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-linux-arm64
+          path: dist/arm64
+      - name: Install nfpm
+        run: |
+          curl -fsSL -o nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL -o checksums.txt "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/checksums.txt"
+          grep "nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" checksums.txt | sha256sum -c -
+          tar -xzf nfpm.tar.gz nfpm
+          sudo install -m755 nfpm /usr/local/bin/nfpm
+      - name: Import the GPG key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          test -n "$GPG_PRIVATE_KEY"
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          {
+            echo "GNUPGHOME=$GNUPGHOME"
+            echo "GPG_KEY_FILE=$RUNNER_TEMP/gpg.key"
+          } >> "$GITHUB_ENV"
+          printf '%s' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/gpg.key"
+          chmod 600 "$RUNNER_TEMP/gpg.key"
+          gpg --batch --import "$RUNNER_TEMP/gpg.key"
+          fpr=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10; exit}')
+          {
+            echo "GPG_KEY_ID=${fpr: -16}"
+            echo "GPG_FPR=$fpr"
+          } >> "$GITHUB_ENV"
+      - name: Build signed packages
+        env:
+          NFPM_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          chmod +x dist/amd64/* dist/arm64/*
+          for arch in amd64 arm64; do
+            PACKAGERS="deb rpm" TAG="$GITHUB_REF_NAME" ARCH="$arch" DIST=dist \
+              GW_DOCS_BIN=dist/amd64/gw OUT=release packaging/build-packages.sh
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-linux
+          path: release
+          retention-days: 14
+
+  release-macos:
+    name: sign and notarize macos
+    needs: macos-universal
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-14
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: graftwood-macos-universal
+          path: dist/universal
+      - name: Import the Apple certificates and notary key
+        env:
+          APPLE_CERTIFICATES_P12_BASE64: ${{ secrets.APPLE_CERTIFICATES_P12_BASE64 }}
+          APPLE_CERTIFICATES_PASSWORD: ${{ secrets.APPLE_CERTIFICATES_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+        run: |
+          test -n "$APPLE_CERTIFICATES_P12_BASE64"
+          echo "$APPLE_CERTIFICATES_P12_BASE64" | base64 -d > "$RUNNER_TEMP/certs.p12"
+          security create-keychain -p "" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "" build.keychain
+          security import "$RUNNER_TEMP/certs.p12" -k build.keychain \
+            -P "$APPLE_CERTIFICATES_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productsign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" build.keychain >/dev/null
+          echo "$APPLE_API_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+          echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+      - name: Build, sign, notarize and staple
+        env:
+          APPLE_APPLICATION_IDENTITY: ${{ secrets.APPLE_APPLICATION_IDENTITY }}
+          APPLE_INSTALLER_IDENTITY: ${{ secrets.APPLE_INSTALLER_IDENTITY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          chmod +x dist/universal/*
+          TAG="$GITHUB_REF_NAME" DIST=dist OUT=unsigned packaging/macos/build-pkg.sh
+          packaging/macos/sign.sh "unsigned/Graftwood-${GITHUB_REF_NAME#v}.pkg" release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-macos
+          path: release
+          retention-days: 14
+
+  publish-release:
+    name: create the draft release
+    needs: [release-linux, release-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-22.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-linux
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-macos
+          path: release
+      - name: Import the GPG key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+        run: |
+          test -n "$GPG_PRIVATE_KEY"
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          {
+            echo "GNUPGHOME=$GNUPGHOME"
+            echo "GPG_KEY_FILE=$RUNNER_TEMP/gpg.key"
+          } >> "$GITHUB_ENV"
+          printf '%s' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/gpg.key"
+          chmod 600 "$RUNNER_TEMP/gpg.key"
+          gpg --batch --import "$RUNNER_TEMP/gpg.key"
+          fpr=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10; exit}')
+          {
+            echo "GPG_KEY_ID=${fpr: -16}"
+            echo "GPG_FPR=$fpr"
+          } >> "$GITHUB_ENV"
+      - name: Sign SHA256SUMS and publish the key
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: ARTIFACTS=release GPG_KEY_ID="$GPG_FPR" scripts/release/sign-artifacts.sh
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          scripts/release/changelog-section.sh "$GITHUB_REF_NAME" > release-notes.md
+          gh release create "$GITHUB_REF_NAME" --draft \
+            --title "graftwood $GITHUB_REF_NAME" --notes-file release-notes.md
+          gh release upload "$GITHUB_REF_NAME" release/*

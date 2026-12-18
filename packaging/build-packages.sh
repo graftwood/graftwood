@@ -27,7 +27,8 @@ esac
 docs=$(mktemp -d)
 rendered=$(mktemp -d)
 trap 'rm -rf "$docs" "$rendered"' EXIT
-"$DIST/$ARCH/gw" docs "$docs" >/dev/null
+gw_bin=${GW_DOCS_BIN:-$DIST/$ARCH/gw}
+"$gw_bin" docs "$docs" >/dev/null
 gzip -9n -c "$docs/gw.1" > "$docs/gw.1.gz"
 rm -f "$docs/gw.1"
 for role in server cache daemon; do
