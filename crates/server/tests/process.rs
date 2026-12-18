@@ -1339,3 +1339,54 @@ fn the_gc_command_reports_with_a_dry_run_then_removes_unlanded_work() {
     let (code, _, err) = gc(&["--unlanded-days", "soon"]);
     assert_eq!(code, Some(2), "{err}");
 }
+
+#[test]
+fn the_fsck_command_is_clean_on_a_good_repository_and_fails_on_a_damaged_one() {
+    let mut site = Site::new();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let first = commit(&mut c, b"one\n", vec![]);
+    let second = commit(&mut c, b"two\n", vec![first]);
+    c.land(&repo(), &second, &"main".parse().unwrap()).unwrap();
+    drop(c);
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    let config = site.path("config.toml");
+    let fsck = |args: &[&str]| {
+        let out = site
+            .command()
+            .arg("--config")
+            .arg(&config)
+            .args(["fsck", "project"])
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    let (code, out) = fsck(&["--blobs", "--recompute"]);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(
+        out.contains("checked 2 changesets") && out.contains("clean"),
+        "{out}"
+    );
+
+    // Remove a blob from the store behind the server's back.
+    let blobs = graftwood_store::FsBlobStore::open(site.path("data/blobs")).unwrap();
+    use graftwood_store::BlobStore;
+    let id = graftwood_core::BlobId::of(b"one\n");
+    assert!(blobs.delete_blob(&repo(), &id).unwrap());
+    let (code, out) = fsck(&[]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(
+        out.contains("PROBLEM blob") && out.contains("is missing"),
+        "{out}"
+    );
+    assert!(out.contains("1 problems"), "{out}");
+
+    let (code, _) = fsck(&["--sideways"]);
+    assert_eq!(code, Some(2));
+}

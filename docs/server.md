@@ -208,6 +208,14 @@ timeout_secs = 10
 
 Before a covered ref is moved or deleted (directly, or by landing on it) the server POSTs `{"event": "ref.gate", "repo", "ref", "old", "new"}` with the `X-Graftwood-Signature` header. Answer 2xx to allow it, or 403 (409, 422) with a reason in the body to refuse: the caller gets `Forbidden` and the reason. Any other answer, or none, holds the move (`Unavailable`, safe to retry). A move that has already happened is not asked about again. `limits.max_land_attempts` (default 64) is how many lost races one landing absorbs before reporting contention. See ADR 0051.
 
+## Integrity check
+
+```
+graftwood-server --config server.toml fsck REPO [--blobs] [--recompute]
+```
+
+Checks one repository without changing it (ADR 0056): every changeset, tree and blob hashes to its ID, parents and the ancestry index agree, every ref and every value a ref has had names a changeset that exists, and every tree and blob in use is present. Every problem is printed, then a summary; the exit code is 0 when clean and 1 otherwise. `--blobs` reads every blob and checks its content (slow, reads the whole store); `--recompute` rebuilds each root tree from the changes and compares it with the cached one. Safe on a running server. Run it after a restore (`docs/operations.md`) and on a schedule. It does not repair: restore from backup, or `derive recompute` for derived data.
+
 ## Garbage collection
 
 ```

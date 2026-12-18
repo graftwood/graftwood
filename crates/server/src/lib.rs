@@ -17,6 +17,7 @@ pub mod derive;
 pub mod diff;
 pub mod dispatch;
 pub mod error;
+pub mod fsck;
 pub mod gate;
 pub mod gc;
 pub mod graph;
