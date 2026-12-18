@@ -504,6 +504,14 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
     );
     assert_eq!(imported.json()["commits"], 1, "{}", imported.out);
     check(&imported, "import");
+    let again = env.gw_in(
+        env.work.path(),
+        &["--json", "import", src.to_str().unwrap()],
+        &[("GW_REPO", "imported")],
+    );
+    assert_eq!(again.code, 0, "{} {}", again.out, again.err);
+    assert_eq!(again.json()["up_to_date"], true, "{}", again.out);
+    check(&again, "import");
 
     // Every command in the schema was seen producing conforming output.
     for name in commands.keys() {

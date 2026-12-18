@@ -1050,6 +1050,7 @@ pub fn import_cmd(
     let config = ctx.config(None)?;
     let repo = config.require_repo()?.clone();
     let mut client = ctx.connect(&config)?;
+    let mut uploaders: Option<Vec<Client>> = None;
 
     let (dir, mirror) = match (path, remote) {
         (Some(_), Some(_)) => {
@@ -1264,27 +1265,16 @@ pub fn import_cmd(
                 }
             }
             if !uploads.is_empty() {
-                let contents: Vec<&[u8]> = uploads.iter().map(|(_, c)| c.as_slice()).collect();
-                let ids = client.upload_blobs(&repo, &contents).map_err(|err| {
-                    if has_server_code(&err, ErrorCode::TooLarge) {
-                        CliError::new(
-                            ErrorKind::Failed,
-                            format!("the server refused a blob as too large: {err}"),
-                        )
-                        .next("pass --max-blob-bytes with the server's limits.max_blob_bytes")
-                    } else {
-                        err.into()
-                    }
-                })?;
-                for ((expected, _), got) in uploads.iter().zip(ids) {
-                    if *expected != got {
-                        return Err(CliError::new(
-                            ErrorKind::Failed,
-                            format!("the server stored {got} where {expected} was expected"),
-                        ));
-                    }
-                }
                 uploaded += uploads.len() as u64;
+                if uploaders.is_none() {
+                    uploaders = Some(
+                        (0..3)
+                            .map(|_| ctx.connect(&config))
+                            .collect::<Result<_>>()?,
+                    );
+                }
+                let extra = uploaders.as_mut().expect("just created");
+                upload_in_parallel(&mut client, extra, &repo, &uploads)?;
             }
 
             let mut changes = Vec::with_capacity(translated.changes.len());
@@ -1485,4 +1475,71 @@ fn has_server_code(err: &ClientError, code: ErrorCode) -> bool {
 
 fn is_lfs_pointer(content: &[u8]) -> bool {
     content.len() < 1024 && content.starts_with(b"version https://git-lfs.github.com/spec/v1\n")
+}
+
+fn upload_error(err: ClientError) -> CliError {
+    if has_server_code(&err, ErrorCode::TooLarge) {
+        CliError::new(
+            ErrorKind::Failed,
+            format!("the server refused a blob as too large: {err}"),
+        )
+        .next("pass --max-blob-bytes with the server's limits.max_blob_bytes")
+    } else {
+        err.into()
+    }
+}
+
+/// Upload one commit's blobs over several connections. Blobs are
+/// content-addressed and independent, so the split cannot change the result.
+fn upload_in_parallel(
+    main: &mut Client,
+    extra: &mut [Client],
+    repo: &RepoId,
+    uploads: &[(BlobId, Vec<u8>)],
+) -> Result<()> {
+    if uploads.len() < 8 || extra.is_empty() {
+        let contents: Vec<&[u8]> = uploads.iter().map(|(_, c)| c.as_slice()).collect();
+        let ids = main.upload_blobs(repo, &contents).map_err(upload_error)?;
+        for ((expected, _), got) in uploads.iter().zip(ids) {
+            if *expected != got {
+                return Err(CliError::new(
+                    ErrorKind::Failed,
+                    format!("the server stored {got} where {expected} was expected"),
+                ));
+            }
+        }
+        return Ok(());
+    }
+
+    let mut clients: Vec<&mut Client> = std::iter::once(main).chain(extra.iter_mut()).collect();
+    let chunk_size = uploads.len().div_ceil(clients.len());
+    let results: Vec<Result<()>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = clients
+            .drain(..)
+            .zip(uploads.chunks(chunk_size))
+            .map(|(client, chunk)| {
+                scope.spawn(move || -> Result<()> {
+                    let contents: Vec<&[u8]> = chunk.iter().map(|(_, c)| c.as_slice()).collect();
+                    let ids = client.upload_blobs(repo, &contents).map_err(upload_error)?;
+                    for ((expected, _), got) in chunk.iter().zip(ids) {
+                        if *expected != got {
+                            return Err(CliError::new(
+                                ErrorKind::Failed,
+                                format!("the server stored {got} where {expected} was expected"),
+                            ));
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("upload thread panicked"))
+            .collect()
+    });
+    for result in results {
+        result?;
+    }
+    Ok(())
 }
