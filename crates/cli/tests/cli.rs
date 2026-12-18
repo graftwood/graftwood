@@ -523,6 +523,30 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
         verified.out, verified.err
     );
     check(&verified, "verify-import");
+    let dest = env.dir("export-dest");
+    let exported = env.gw_in(
+        env.work.path(),
+        &["--json", "export", dest.to_str().unwrap(), "--init"],
+        &[("GW_REPO", "imported")],
+    );
+    assert_eq!(
+        exported.code, 0,
+        "export failed: {} {}",
+        exported.out, exported.err
+    );
+    check(&exported, "export");
+    let show = Command::new("git")
+        .arg("-C")
+        .arg(&dest)
+        .args(["show", "HEAD:a.txt"])
+        .output()
+        .unwrap();
+    assert!(
+        show.status.success(),
+        "{}",
+        String::from_utf8_lossy(&show.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&show.stdout).trim(), "one");
 
     // Every command in the schema was seen producing conforming output.
     for name in commands.keys() {
