@@ -48,7 +48,7 @@ fn the_whole_write_and_read_path_over_tcp_and_a_unix_socket() {
     let r = repo();
 
     let mut c = server.tcp(&options).unwrap();
-    assert_eq!(c.version, 2);
+    assert_eq!(c.version, 3);
     c.ping().unwrap();
 
     let blob = c.upload_blob(&r, b"first file").unwrap();
@@ -354,7 +354,7 @@ fn a_mismatched_key_is_rejected_when_loading() {
 fn the_version_two_queries_work_end_to_end() {
     let server = TestServer::start(Arc::new(AllowAll));
     let mut c = server.tcp(&Options::default()).unwrap();
-    assert_eq!(c.version, 2);
+    assert_eq!(c.version, 3);
     let r = repo();
     let text = "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n";
 
@@ -579,5 +579,79 @@ fn a_configuration_connects_over_tcp_unix_and_tls() {
             .unwrap()
             .to_string()
             .contains("no server")
+    );
+}
+
+#[test]
+fn many_blobs_upload_together_and_an_older_server_gets_them_one_by_one() {
+    let server = TestServer::start(Arc::new(AllowAll));
+    let r = repo();
+    let contents: Vec<Vec<u8>> = (0..2500)
+        .map(|i| format!("blob number {i} of a batch").into_bytes())
+        .chain([Vec::new(), vec![7u8; 3 << 20]])
+        .collect();
+    let refs: Vec<&[u8]> = contents.iter().map(Vec::as_slice).collect();
+
+    // Version 3: batches, and every blob arrives.
+    let mut c = server.tcp(&Options::default()).unwrap();
+    assert_eq!(c.version, 3);
+    let ids = c.upload_blobs(&r, &refs).unwrap();
+    assert_eq!(ids.len(), contents.len());
+    for (id, content) in ids.iter().zip(&contents) {
+        assert_eq!(
+            *id,
+            graftwood_core::Blob::new(content.clone()).unwrap().id()
+        );
+    }
+    let missing = c.missing_blobs(&r, &ids).unwrap();
+    assert!(missing.is_empty(), "{} blobs did not arrive", missing.len());
+    assert_eq!(c.get_blob(&r, &ids[1234]).unwrap().unwrap(), contents[1234]);
+    // Nothing is a valid call too.
+    assert!(c.upload_blobs(&r, &[]).unwrap().is_empty());
+
+    // Pinned to version 2, the same call works by sending them singly.
+    let mut old = server
+        .tcp(&Options {
+            max_version: Some(2),
+            ..Options::default()
+        })
+        .unwrap();
+    assert_eq!(old.version, 2);
+    let more: Vec<Vec<u8>> = (0..30)
+        .map(|i| format!("another {i}").into_bytes())
+        .collect();
+    let more_refs: Vec<&[u8]> = more.iter().map(Vec::as_slice).collect();
+    let ids = old.upload_blobs(&r, &more_refs).unwrap();
+    assert!(old.missing_blobs(&r, &ids).unwrap().is_empty());
+}
+
+#[test]
+fn a_batch_with_one_bad_frame_stores_none_of_it() {
+    use graftwood_proto::wire::{ErrorCode, Request};
+    let server = TestServer::start(Arc::new(AllowAll));
+    let r = repo();
+    let mut c = server.tcp(&Options::default()).unwrap();
+    let good = graftwood_core::Blob::new(b"good".to_vec()).unwrap();
+    let liar = graftwood_core::Blob::new(b"something else".to_vec()).unwrap();
+    let request = Request::UploadBlobs {
+        repo: r.clone(),
+        blobs: vec![
+            (good.id(), graftwood_core::frame::encode(b"good").unwrap()),
+            // A frame that is not the blob it claims to be.
+            (
+                liar.id(),
+                graftwood_core::frame::encode(b"not that").unwrap(),
+            ),
+        ],
+    };
+    let err = c.call(request).unwrap_err();
+    let ClientError::Server(e) = err else {
+        panic!("{err}")
+    };
+    assert_ne!(e.code, ErrorCode::Internal, "{}", e.message);
+    assert_eq!(
+        c.missing_blobs(&r, &[good.id()]).unwrap(),
+        vec![good.id()],
+        "the good one was not stored either"
     );
 }

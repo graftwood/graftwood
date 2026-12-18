@@ -35,6 +35,17 @@ pub trait BlobStore: Send + Sync {
 
     fn contains(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError>;
 
+    /// Store many frames, each of which the caller guarantees opens to the blob
+    /// it is listed with, and make them all durable before returning. Backends
+    /// that pay a fixed price to make writes durable should share it across the
+    /// batch; the default stores them one at a time.
+    fn put_frames(&self, repo: &RepoId, frames: &[(BlobId, Vec<u8>)]) -> Result<(), StoreError> {
+        for (id, frame) in frames {
+            self.put_frame(repo, id, frame)?;
+        }
+        Ok(())
+    }
+
     /// Frame and store a blob, returning its ID. A blob that is already
     /// stored is renewed (see [`touch`](Self::touch)), not written again.
     fn put(&self, repo: &RepoId, blob: &Blob) -> Result<BlobId, StoreError> {

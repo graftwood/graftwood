@@ -592,6 +592,26 @@ fn writing_needs_write_on_every_path_changed() {
     assert!(is_forbidden(&up.map(|_| ())), "dave has no write anywhere");
     let mut eve = w.as_("eve");
     assert!(is_forbidden(&eve.upload_blob(&repo(), b"x").map(|_| ())));
+
+    // Uploading many is held to the same rule, as a whole.
+    assert!(is_forbidden(
+        &dave.upload_blobs(&repo(), &[b"x", b"y"]).map(|_| ())
+    ));
+    assert!(is_forbidden(
+        &eve.upload_blobs(&repo(), &[b"x", b"y"]).map(|_| ())
+    ));
+    let ids = alice
+        .upload_blobs(&repo(), &[b"batch one", b"batch two"])
+        .unwrap();
+    assert_eq!(ids.len(), 2);
+    // What alice uploaded can be named by alice and not by someone who may not
+    // read it (the same placement as a single upload).
+    let change = Change::Upsert {
+        path: path("services/payments/batched.rs"),
+        blob: ids[0],
+        mode: FileMode::Regular,
+    };
+    assert!(create(&mut alice, c3, vec![change]).is_ok());
 }
 
 #[test]

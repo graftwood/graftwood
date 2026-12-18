@@ -96,6 +96,7 @@ pub fn blob_store<S: BlobStore + 'static>(make: impl Fn() -> S) {
     blobs_are_isolated_by_repo(&make());
     verified_frames_reject_wrong_content(&make());
     many_blobs(&make());
+    blob_batches(&make);
     concurrent_blob_writes(Arc::new(make()));
 }
 
@@ -1149,6 +1150,37 @@ fn concurrent_placements_lose_nothing<S: crate::PlacementStore + 'static>(store:
 
 // ---------------------------------------------------------------------------
 // Garbage collection support
+
+/// `put_frames` stores every blob, idempotently, mixed with ones already there.
+pub fn blob_batches<S: BlobStore + 'static>(make: impl Fn() -> S) {
+    let store = make();
+    let r = repo("batches");
+    let frames: Vec<(BlobId, Vec<u8>)> = (0..40)
+        .map(|i| {
+            let b = blob(format!("batched blob {i}").into_bytes());
+            (b.id(), frame::encode(b.content()).unwrap())
+        })
+        .collect();
+    store.put_frames(&r, &[]).unwrap();
+    // Some already stored, then all.
+    store.put_frames(&r, &frames[..10]).unwrap();
+    store.put_frames(&r, &frames).unwrap();
+    store.put_frames(&r, &frames).unwrap();
+    for (id, frame) in &frames {
+        assert!(store.contains(&r, id).unwrap());
+        assert_eq!(
+            store.get_frame(&r, id).unwrap().as_deref(),
+            Some(frame.as_slice())
+        );
+        assert!(store.get(&r, id).unwrap().is_some());
+    }
+    // Repositories stay separate.
+    assert!(
+        !store
+            .contains(&repo("batches-other"), &frames[0].0)
+            .unwrap()
+    );
+}
 
 /// Blob stores that can sweep: listing in ID order with times, renewal on
 /// store, and deletion.

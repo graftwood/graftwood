@@ -50,6 +50,13 @@ fn one_of_each() -> Vec<Request> {
             id: graftwood_core::Blob::new(b"x".to_vec()).unwrap().id(),
             frame: graftwood_core::frame::encode(b"x").unwrap(),
         },
+        Request::UploadBlobs {
+            repo: r.clone(),
+            blobs: vec![(
+                graftwood_core::Blob::new(b"y".to_vec()).unwrap().id(),
+                graftwood_core::frame::encode(b"y").unwrap(),
+            )],
+        },
         Request::MissingBlobs {
             repo: r.clone(),
             ids: vec![BlobId::from_bytes([4; 32])],
@@ -190,7 +197,7 @@ fn every_operation_of_every_supported_version_works_and_the_others_are_refused_c
     let server = TestServer::start(Arc::new(AllowAll));
     let all = one_of_each();
     let opcodes: std::collections::BTreeSet<u8> = all.iter().map(Request::opcode).collect();
-    assert_eq!(opcodes.len(), 29, "one of each operation");
+    assert_eq!(opcodes.len(), 30, "one of each operation");
 
     for &version in SUPPORTED_VERSIONS {
         let mut client = server

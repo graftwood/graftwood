@@ -120,6 +120,10 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
                 self.upload_blob_frame(&repo, &id, &frame)?;
                 Response::Uploaded
             }
+            Request::UploadBlobs { repo, blobs } => {
+                self.upload_blob_frames(&repo, &blobs)?;
+                Response::Uploaded
+            }
             Request::MissingBlobs { repo, ids } => {
                 Response::Missing(self.missing_blobs(&repo, &ids)?)
             }

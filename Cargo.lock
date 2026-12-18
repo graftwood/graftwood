@@ -751,6 +751,7 @@ version = "0.1.0"
 dependencies = [
  "graftwood-core",
  "rusqlite",
+ "rustix",
  "rusty-s3",
  "tempfile",
  "ureq",

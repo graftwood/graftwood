@@ -221,6 +221,9 @@ where
                 let started = std::time::Instant::now();
                 let upload = match &request {
                     Request::UploadBlob { frame, .. } => frame.len() as u64,
+                    Request::UploadBlobs { blobs, .. } => {
+                        blobs.iter().map(|(_, frame)| frame.len() as u64).sum()
+                    }
                     _ => 0,
                 };
                 let limited = if opcode == 0 {

@@ -17,7 +17,7 @@ use super::message::{ClientHello, Reply, Request, Response, ServerHello};
 use crate::types::*;
 
 /// Protocol versions this crate speaks.
-pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2];
+pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2, 3];
 
 /// Supported versions that are to be removed (ADR 0052). A server logs a
 /// warning when a client negotiates one, so operators can find old clients
@@ -839,6 +839,7 @@ impl Request {
             Self::Blame { .. } => 26,
             Self::CopiesIn { .. } => 27,
             Self::SearchPaths { .. } => 28,
+            Self::UploadBlobs { .. } => 29,
         }
     }
 
@@ -869,6 +870,13 @@ impl Request {
                 put_repo(&mut w, repo);
                 put_bid(&mut w, id);
                 w.bytes(frame);
+            }
+            Self::UploadBlobs { repo, blobs } => {
+                put_repo(&mut w, repo);
+                put_seq(&mut w, blobs, |w, (id, frame)| {
+                    put_bid(w, id);
+                    w.bytes(frame);
+                });
             }
             Self::MissingBlobs { repo, ids } => {
                 put_repo(&mut w, repo);
@@ -1058,6 +1066,11 @@ impl Request {
                 repo: get_repo(&mut r)?,
                 id: get_bid(&mut r)?,
                 frame: r.bytes()?.to_vec(),
+            },
+            29 => Self::UploadBlobs {
+                repo: get_repo(&mut r)?,
+                // An ID and an (at least one byte long) length-prefixed frame.
+                blobs: get_seq(&mut r, 34, |r| Ok((get_bid(r)?, r.bytes()?.to_vec())))?,
             },
             6 => Self::MissingBlobs {
                 repo: get_repo(&mut r)?,

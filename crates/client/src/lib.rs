@@ -474,6 +474,50 @@ impl Client {
         }
     }
 
+    /// Upload many blobs and return their IDs, in order. With a server that
+    /// speaks protocol version 3 they travel in batches that the server makes
+    /// durable together, which is far faster than one at a time, since each
+    /// durable write costs a flush of the disk; with an older server they are
+    /// sent one by one.
+    pub fn upload_blobs(&mut self, repo: &RepoId, contents: &[&[u8]]) -> Result<Vec<BlobId>> {
+        /// A batch is sent when it reaches either bound.
+        const BATCH_BYTES: usize = 4 << 20;
+        const BATCH_BLOBS: usize = 1000;
+        if self.version < 3 {
+            return contents.iter().map(|c| self.upload_blob(repo, c)).collect();
+        }
+        let mut ids = Vec::with_capacity(contents.len());
+        let mut batch: Vec<(BlobId, Vec<u8>)> = Vec::new();
+        let mut bytes = 0usize;
+        for content in contents {
+            let blob = Blob::new(content.to_vec())
+                .map_err(|err| ClientError::Protocol(format!("cannot upload this blob: {err}")))?;
+            let frame = graftwood_core::frame::encode(blob.content())
+                .map_err(|err| ClientError::Protocol(format!("cannot frame this blob: {err}")))?;
+            ids.push(blob.id());
+            bytes += frame.len();
+            batch.push((blob.id(), frame));
+            if bytes >= BATCH_BYTES || batch.len() >= BATCH_BLOBS {
+                self.send_batch(repo, std::mem::take(&mut batch))?;
+                bytes = 0;
+            }
+        }
+        if !batch.is_empty() {
+            self.send_batch(repo, batch)?;
+        }
+        Ok(ids)
+    }
+
+    fn send_batch(&mut self, repo: &RepoId, blobs: Vec<(BlobId, Vec<u8>)>) -> Result<()> {
+        match self.call(Request::UploadBlobs {
+            repo: repo.clone(),
+            blobs,
+        })? {
+            Response::Uploaded => Ok(()),
+            other => unexpected("an upload acknowledgement", other),
+        }
+    }
+
     /// Fetch a blob's content. It is checked against `id` before it is
     /// returned.
     pub fn get_blob(&mut self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>> {

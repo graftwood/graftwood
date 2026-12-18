@@ -255,6 +255,39 @@ impl Fleet {
         made.id
     }
 
+    /// Put these files into `main` and return the changeset.
+    pub fn populate_files(&self, files: &[(String, Vec<u8>)]) -> ChangesetId {
+        let mut changes = Vec::with_capacity(files.len());
+        for (path, content) in files {
+            let blob = self
+                .server_handle
+                .upload_blob(&repo(), content.clone())
+                .unwrap();
+            changes.push(Change::Upsert {
+                path: RepoPath::new(path).unwrap(),
+                blob,
+                mode: FileMode::Regular,
+            });
+        }
+        let made = self
+            .server_handle
+            .create_changeset(
+                &repo(),
+                NewChangeset {
+                    parents: vec![],
+                    changes,
+                    author: "bench".into(),
+                    message: "files".into(),
+                    timestamp_secs: 1_700_000_000,
+                },
+            )
+            .unwrap();
+        self.server_handle
+            .land(&repo(), &made.id, &main_ref())
+            .unwrap();
+        made.id
+    }
+
     /// How many object requests each tier answered itself and had to ask above
     /// for, as `(answered_here, asked_above)`.
     fn counters(text: &str) -> (u64, u64) {
