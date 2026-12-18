@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>graftwood @VERSION@</title>
+  <options customize="allow" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <choices-outline>
+    <line choice="client"/>
+    <line choice="server"/>
+    <line choice="cache"/>
+    <line choice="daemon"/>
+    <line choice="common"/>
+  </choices-outline>
+  <choice id="client" title="graftwood client (gw)" enabled="true" visible="true">
+    <pkg-ref id="dev.graftwood.client"/>
+  </choice>
+  <choice id="server" title="graftwood server" enabled="true" visible="true">
+    <pkg-ref id="dev.graftwood.server"/>
+  </choice>
+  <choice id="cache" title="graftwood cache" enabled="true" visible="true">
+    <pkg-ref id="dev.graftwood.cache"/>
+  </choice>
+  <choice id="daemon" title="graftwood daemon" enabled="true" visible="true">
+    <pkg-ref id="dev.graftwood.daemon"/>
+  </choice>
+  <choice id="common" title="uninstall script" enabled="true" visible="true">
+    <pkg-ref id="dev.graftwood.common"/>
+  </choice>
+  <pkg-ref id="dev.graftwood.client" version="@VERSION@" onConclusion="none">graftwood-client-@VERSION@.pkg</pkg-ref>
+  <pkg-ref id="dev.graftwood.server" version="@VERSION@" onConclusion="none">graftwood-server-@VERSION@.pkg</pkg-ref>
+  <pkg-ref id="dev.graftwood.cache" version="@VERSION@" onConclusion="none">graftwood-cache-@VERSION@.pkg</pkg-ref>
+  <pkg-ref id="dev.graftwood.daemon" version="@VERSION@" onConclusion="none">graftwood-daemon-@VERSION@.pkg</pkg-ref>
+  <pkg-ref id="dev.graftwood.common" version="@VERSION@" onConclusion="none">graftwood-common-@VERSION@.pkg</pkg-ref>
+</installer-gui-script>

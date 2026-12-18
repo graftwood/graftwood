@@ -1,0 +1,33 @@
+#!/bin/sh
+# Create the _graftwood user, directories and an empty token file if missing;
+# keep an existing server.toml on upgrade. Load the launchd job.
+set -e
+if ! dscl . -read /Groups/_graftwood >/dev/null 2>&1; then
+    dscl . -create /Groups/_graftwood
+    dscl . -create /Groups/_graftwood PrimaryGroupID 299
+fi
+if ! dscl . -read /Users/_graftwood >/dev/null 2>&1; then
+    dscl . -create /Users/_graftwood
+    dscl . -create /Users/_graftwood UserShell /usr/bin/false
+    dscl . -create /Users/_graftwood RealName "graftwood"
+    dscl . -create /Users/_graftwood UniqueID 299
+    dscl . -create /Users/_graftwood PrimaryGroupID 299
+    dscl . -create /Users/_graftwood NFSHomeDirectory /usr/local/var/lib/graftwood
+fi
+mkdir -p /usr/local/var/lib/graftwood /usr/local/var/lib/graftwood/server /usr/local/var/log/graftwood /usr/local/etc/graftwood
+chown _graftwood:_graftwood /usr/local/var/lib/graftwood /usr/local/var/lib/graftwood/server /usr/local/var/log/graftwood
+chmod 0750 /usr/local/var/lib/graftwood /usr/local/var/lib/graftwood/server /usr/local/var/log/graftwood
+chown root:_graftwood /usr/local/etc/graftwood
+chmod 0750 /usr/local/etc/graftwood
+if [ ! -e /usr/local/etc/graftwood/server.toml ]; then
+    cp /usr/local/etc/graftwood/server.toml.default /usr/local/etc/graftwood/server.toml
+fi
+chown root:_graftwood /usr/local/etc/graftwood/server.toml
+chmod 0640 /usr/local/etc/graftwood/server.toml
+if [ ! -e /usr/local/etc/graftwood/tokens ]; then
+    (umask 027; : > /usr/local/etc/graftwood/tokens)
+fi
+chown root:_graftwood /usr/local/etc/graftwood/tokens
+chmod 0640 /usr/local/etc/graftwood/tokens
+launchctl bootstrap system /Library/LaunchDaemons/dev.graftwood.server.plist >/dev/null 2>&1 || true
+exit 0

@@ -1,0 +1,22 @@
+# graftwood-cache macOS default. Secrets: /usr/local/etc/graftwood/cache.env.
+[listen]
+unix = "/usr/local/var/run/graftwood/cache.sock"
+
+[upstream]
+address = "unix:/usr/local/var/run/graftwood/server.sock"
+
+[auth]
+tokens = "/usr/local/etc/graftwood/tokens"
+
+[store]
+memory_mb = 2048
+
+[health]
+listen = "127.0.0.1:7890"
+
+[limits]
+shutdown_grace_secs = 30
+shutdown_delay_secs = 5
+
+[log]
+format = "text"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stop the old job before replacing files. Configuration and data are kept.
+set -e
+launchctl bootout system/dev.graftwood.server >/dev/null 2>&1 || true
+exit 0
