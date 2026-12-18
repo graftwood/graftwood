@@ -13,6 +13,8 @@ path = "src/main.rs"
 [dependencies]
 async-trait = "0.1.92"
 clap = { version = "4.6.10", features = ["derive", "env"] }
+clap_complete = "4"
+clap_mangen = "0.2"
 graftwood-client.workspace = true
 graftwood-core.workspace = true
 graftwood-git.workspace = true

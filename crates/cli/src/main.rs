@@ -217,6 +217,9 @@ enum Command {
     },
     /// Print what `--json` output and exit codes look like, as JSON.
     Schema,
+    /// Write the man page and shell completions into DIR (used when packaging).
+    #[command(hide = true)]
+    Docs { dir: PathBuf },
     /// The agent skill: install it for agent tools, or print it.
     Skill {
         #[command(subcommand)]
@@ -381,6 +384,17 @@ fn run(cli: Cli) -> Result<Report, CliError> {
             content,
             blame,
         ),
+        Command::Docs { dir } => {
+            write_docs(&dir)?;
+            Ok(Report::new(
+                "docs",
+                format!(
+                    "wrote gw.1, gw.bash, _gw and gw.fish to {}\n",
+                    dir.display()
+                ),
+                serde_json::json!({"dir": dir.display().to_string()}),
+            ))
+        }
         Command::Schema => Ok(Report::new(
             "schema",
             serde_json::to_string_pretty(&schema::describe()).expect("JSON values print") + "\n",
@@ -388,6 +402,27 @@ fn run(cli: Cli) -> Result<Report, CliError> {
         )),
         Command::Sparse { action, dirs } => commands::sparse_cmd(&ctx, &action, dirs),
     }
+}
+
+/// Write the man page and shell completions for `gw` (task 11.7).
+fn write_docs(dir: &std::path::Path) -> Result<(), CliError> {
+    use clap::CommandFactory;
+    use clap_complete::Shell;
+
+    std::fs::create_dir_all(dir)?;
+    let mut command = Cli::command();
+    let mut page = Vec::new();
+    clap_mangen::Man::new(command.clone()).render(&mut page)?;
+    std::fs::write(dir.join("gw.1"), page)?;
+    for (shell, name) in [
+        (Shell::Bash, "gw.bash"),
+        (Shell::Zsh, "_gw"),
+        (Shell::Fish, "gw.fish"),
+    ] {
+        let mut file = std::fs::File::create(dir.join(name))?;
+        clap_complete::generate(shell, &mut command, "gw", &mut file);
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
