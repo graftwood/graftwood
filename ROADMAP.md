@@ -169,7 +169,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [x] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)
 - [x] 8.5 Integrity checker (an fsck equivalent: verify hashes and reachability)
 - [x] 8.6 Backup, restore and disaster-recovery runbook
-- [ ] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
+- [x] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
 - [ ] 8.8 Fuzzing of encoders, path handling and RPC handlers
 - [ ] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
 - [ ] 8.10 Example deployment manifests (the server container image is Phase 11, tasks 11.25 to 11.31, and operating-system packages are 11.9 to 11.12)

@@ -45,6 +45,8 @@ pub mod webhook;
 #[cfg(test)]
 mod net_tests;
 #[cfg(test)]
+mod simulation;
+#[cfg(test)]
 pub(crate) mod testutil;
 
 use std::sync::Arc;
