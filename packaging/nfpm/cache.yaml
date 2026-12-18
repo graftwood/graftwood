@@ -1,0 +1,66 @@
+name: graftwood-cache
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: admin
+priority: optional
+maintainer: graftwood maintainers <maintainers@graftwood.dev>
+description: |
+  graftwood regional cache: an in-memory tree and blob cache in front of
+  the server.
+vendor: graftwood
+homepage: https://github.com/graftwood/graftwood-fresh
+license: Apache-2.0
+contents:
+  - src: ${DIST}/${ARCH}/graftwood-cache
+    dst: /usr/bin/graftwood-cache
+    file_info:
+      mode: 0755
+  - src: packaging/config/cache.toml
+    dst: /etc/graftwood/cache.toml
+    type: config
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/graftwood-cache.service
+    dst: /lib/systemd/system/graftwood-cache.service
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-cache.1.gz
+    dst: /usr/share/man/man1/graftwood-cache.1.gz
+    file_info:
+      mode: 0644
+  - src: packaging/debian/copyright
+    dst: /usr/share/doc/graftwood-cache/copyright
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-cache.Debian.gz
+    dst: /usr/share/doc/graftwood-cache/changelog.Debian.gz
+    file_info:
+      mode: 0644
+  - src: packaging/debian/overrides/graftwood-cache
+    dst: /usr/share/lintian/overrides/graftwood-cache
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/graftwood-cache/LICENSE
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/graftwood-cache/LICENSE
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: packaging/scripts/cache-postinstall.sh
+  preremove: packaging/scripts/cache-preremove.sh
+  postremove: packaging/scripts/cache-postremove.sh
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.34)
+      - libgcc-s1 (>= 4.2)
+      - passwd
+  rpm:
+    depends:
+      - glibc >= 2.34
+      - shadow-utils

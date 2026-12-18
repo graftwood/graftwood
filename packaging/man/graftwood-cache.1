@@ -1,0 +1,22 @@
+.TH GRAFTWOOD-CACHE 1 "2026" "graftwood" "User Commands"
+.SH NAME
+graftwood-cache \- graftwood regional cache
+.SH SYNOPSIS
+.B graftwood-cache
+--config
+.I FILE
+[COMMAND]
+.SH DESCRIPTION
+Start the graftwood regional cache with the given TOML configuration. With no command it serves until it receives SIGTERM.
+.SH COMMANDS
+.TP
+.B check-config
+Validate the configuration and exit.
+.SH FILES
+.I /etc/graftwood/ROLE.toml
+is the configuration;
+.I /etc/graftwood/ROLE.env
+holds secrets and is never packaged.
+.SH SEE ALSO
+.BR gw (1),
+docs/server.md and docs/tiers.md in the graftwood source.

@@ -240,7 +240,7 @@ Build:
 - [x] 11.8 Default configuration files and hardened service definitions shared by all packages (a systemd unit with `NoNewPrivileges`, `ProtectSystem` and similar, and a launchd plist for macOS) (packaging/config, packaging/systemd, packaging/launchd; configs and plists validated in the deploy tests)
 
 Packages:
-- [ ] 11.9 `deb` packages: control metadata and dependencies, maintainer scripts (create the service user, never delete data), `conffiles`, systemd units, and a clean `lintian` run
+- [x] 11.9 `deb` packages: control metadata and dependencies, maintainer scripts (create the service user, never delete data), `conffiles`, systemd units, and a clean `lintian` run (nfpm configs, maintainer scripts, conffiles, Debian copyright/changelog and lintian overrides)
 - [ ] 11.10 `rpm` packages: metadata and dependencies, scriptlets, systemd macros, config handling, and a clean `rpmlint` run, built for current Fedora and Enterprise Linux
 - [ ] 11.11 macOS `pkg` installers: component packages and a `distribution.xml`, universal binaries, launchd plists, and an uninstall script, since `pkg` has no uninstaller
 - [ ] 11.12 Shell completions, man pages and licence files installed to the right place in every format

@@ -1,0 +1,66 @@
+name: graftwood-daemon
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: admin
+priority: optional
+maintainer: graftwood maintainers <maintainers@graftwood.dev>
+description: |
+  graftwood per-node daemon: the shared object store clients talk to over a
+  local socket.
+vendor: graftwood
+homepage: https://github.com/graftwood/graftwood-fresh
+license: Apache-2.0
+contents:
+  - src: ${DIST}/${ARCH}/graftwood-daemon
+    dst: /usr/bin/graftwood-daemon
+    file_info:
+      mode: 0755
+  - src: packaging/config/daemon.toml
+    dst: /etc/graftwood/daemon.toml
+    type: config
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/graftwood-daemon.service
+    dst: /lib/systemd/system/graftwood-daemon.service
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-daemon.1.gz
+    dst: /usr/share/man/man1/graftwood-daemon.1.gz
+    file_info:
+      mode: 0644
+  - src: packaging/debian/copyright
+    dst: /usr/share/doc/graftwood-daemon/copyright
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-daemon.Debian.gz
+    dst: /usr/share/doc/graftwood-daemon/changelog.Debian.gz
+    file_info:
+      mode: 0644
+  - src: packaging/debian/overrides/graftwood-daemon
+    dst: /usr/share/lintian/overrides/graftwood-daemon
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/graftwood-daemon/LICENSE
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/graftwood-daemon/LICENSE
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: packaging/scripts/daemon-postinstall.sh
+  preremove: packaging/scripts/daemon-preremove.sh
+  postremove: packaging/scripts/daemon-postremove.sh
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.34)
+      - libgcc-s1 (>= 4.2)
+      - passwd
+  rpm:
+    depends:
+      - glibc >= 2.34
+      - shadow-utils

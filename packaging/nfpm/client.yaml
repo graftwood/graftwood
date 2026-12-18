@@ -1,0 +1,65 @@
+name: graftwood-client
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: vcs
+priority: optional
+maintainer: graftwood maintainers <maintainers@graftwood.dev>
+description: |
+  graftwood client (gw): check out, edit, commit and land without ever
+  holding the whole repository.
+vendor: graftwood
+homepage: https://github.com/graftwood/graftwood-fresh
+license: Apache-2.0
+contents:
+  - src: ${DIST}/${ARCH}/gw
+    dst: /usr/bin/gw
+    file_info:
+      mode: 0755
+  - src: ${DOCS_DIR}/gw.1.gz
+    dst: /usr/share/man/man1/gw.1.gz
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/gw.bash
+    dst: /usr/share/bash-completion/completions/gw
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/_gw
+    dst: /usr/share/zsh/site-functions/_gw
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/gw.fish
+    dst: /usr/share/fish/vendor_completions.d/gw.fish
+    file_info:
+      mode: 0644
+  - src: skills/gw
+    dst: /usr/share/graftwood/skills/gw
+  - src: packaging/debian/copyright
+    dst: /usr/share/doc/graftwood-client/copyright
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-client.Debian.gz
+    dst: /usr/share/doc/graftwood-client/changelog.Debian.gz
+    file_info:
+      mode: 0644
+  - src: packaging/debian/overrides/graftwood-client
+    dst: /usr/share/lintian/overrides/graftwood-client
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/graftwood-client/LICENSE
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/graftwood-client/LICENSE
+    file_info:
+      mode: 0644
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.34)
+      - libgcc-s1 (>= 4.2)
+  rpm:
+    depends:
+      - glibc >= 2.34
