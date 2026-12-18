@@ -13,6 +13,13 @@ pub enum GitError {
     Git(String),
     /// `git` printed something this reader did not understand.
     Protocol(String),
+    /// A path or entry the changeset model cannot hold (ADR 0069).
+    Unrepresentable {
+        /// The path as git named it, lossily decoded for display.
+        path: String,
+        /// What about it the model cannot hold.
+        reason: String,
+    },
 }
 
 impl fmt::Display for GitError {
@@ -21,6 +28,9 @@ impl fmt::Display for GitError {
             Self::Io(err) => write!(f, "reading the git repository: {err}"),
             Self::Git(message) => write!(f, "git: {message}"),
             Self::Protocol(message) => write!(f, "unexpected git output: {message}"),
+            Self::Unrepresentable { path, reason } => {
+                write!(f, "cannot import {path:?}: {reason}")
+            }
         }
     }
 }

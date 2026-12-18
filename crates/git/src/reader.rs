@@ -37,6 +37,11 @@ impl GitRepository {
         &self.path
     }
 
+    /// Read one commit by object ID.
+    pub fn commit(&self, oid: &GitOid) -> Result<Commit, GitError> {
+        CatFile::open(&self.path)?.read_commit(oid)
+    }
+
     /// Commits reachable from `tips` that are not ancestors of `stop`, oldest
     /// first.
     ///
