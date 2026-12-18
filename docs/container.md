@@ -14,7 +14,15 @@ docker run --rm -p 7878:7878 -p 7879:7879 \
   ghcr.io/graftwood/graftwood-server:v0.1.0
 ```
 
-Or with the Compose file under `deploy/docker` (edit the image tag and token).
+Or with the Compose file under `deploy/docker` (sets the image tag with
+`GRAFTWOOD_VERSION`, the token with `GRAFTWOOD_TOKEN`, and keeps the data in
+the `server-data` volume):
+
+```sh
+export GRAFTWOOD_TOKEN=$(head -c 24 /dev/urandom | base64)
+docker compose -f deploy/docker/compose.yaml up -d
+```
+
 The default configuration listens plainly on port 7878 and health on 7879;
 put the server behind a TLS-terminating proxy or mount a TLS-enabled
 `server.toml` at `/etc/graftwood/server.toml`. Data lives in
@@ -61,3 +69,17 @@ cosign verify-attestation ghcr.io/graftwood/graftwood-server:v0.1.0 \
 
 An `edge` image is built from `main` and is not a release; verify its
 provenance the same way but do not treat it as a stable version.
+
+## Upgrading and rolling back
+
+1. Back up the server data first (`graftwood-server --config ... backup DIR`),
+   or snapshot the volume.
+2. Change `GRAFTWOOD_VERSION` (or the tag in `docker run`) and recreate the
+   container (`docker compose up -d`); the `/var/lib/graftwood` volume is kept
+   and its schema is upgraded in place on startup.
+3. A container built from a newer release refuses to open a database that an
+   older release did not produce: rolling back to an older image after an
+   upgrade needs a backup taken before the upgrade. Restore it with
+   `graftwood-server restore` (ADR 0057) before starting the older image.
+4. The cache and daemon are not images; upgrade them with the OS packages on
+   their hosts (ADR 0083).
