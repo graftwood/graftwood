@@ -64,23 +64,25 @@ pub mod targets {
     }
 }
 
+pub mod compare;
+
 pub fn repo() -> RepoId {
     RepoId::new("bench").unwrap()
 }
 
-fn main_ref() -> RefName {
+pub(crate) fn main_ref() -> RefName {
     RefName::new("main").unwrap()
 }
 
 /// A tier on its own thread, stopped when dropped.
-struct Node {
-    addr: SocketAddr,
+pub(crate) struct Node {
+    pub(crate) addr: SocketAddr,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Node {
-    fn start<H: Handler>(role: Role, handler: Arc<H>) -> Self {
+    pub(crate) fn start<H: Handler>(role: Role, handler: Arc<H>) -> Self {
         let (tx, rx) = oneshot::channel::<()>();
         let (ready, ready_rx) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
@@ -480,6 +482,17 @@ pub fn merge_rate(fleet: &Fleet, writers: usize, duration: Duration) -> MergeRep
 /// the way a CI job does it: a new client cache each time, so what is fast is
 /// the daemon and not the client's own disk. Returns how many files it wrote.
 pub fn one_checkout(daemon: SocketAddr, rev: &ChangesetId, work: &std::path::Path) -> usize {
+    one_checkout_sparse(daemon, rev, work, &[])
+}
+
+/// The same, limited to the directories in `sparse` (all files if empty).
+pub fn one_checkout_sparse(
+    daemon: SocketAddr,
+    rev: &ChangesetId,
+    work: &std::path::Path,
+    sparse: &[String],
+) -> usize {
+    let sparse = graftwood_client::workcopy::normalize_sparse(sparse).expect("valid directories");
     std::fs::create_dir_all(work).unwrap();
     let cache = Arc::new(DiskCache::open(work.join("cache"), 4 << 30).unwrap());
     let fetcher = SharedFetcher::new(
@@ -489,7 +502,7 @@ pub fn one_checkout(daemon: SocketAddr, rev: &ChangesetId, work: &std::path::Pat
         4,
         RetryPolicy::default(),
     );
-    let selector = SparseSelector::new(vec![]);
+    let selector = SparseSelector::new(sparse.clone());
     let t_fetch = Instant::now();
     let files = fetcher
         .fetch_changeset(rev, &selector, 4)
@@ -498,7 +511,7 @@ pub fn one_checkout(daemon: SocketAddr, rev: &ChangesetId, work: &std::path::Pat
     let t_write = Instant::now();
     let mut reader = Client::connect_tcp(daemon, &Options::default()).unwrap();
     let mut remote = Remote::new(&mut reader, &cache, repo());
-    materialize(&work.join("tree"), &repo(), None, &mut remote, rev, &[])
+    materialize(&work.join("tree"), &repo(), None, &mut remote, rev, &sparse)
         .expect("the checkout works");
     if std::env::var("GW_BENCH_PHASES").is_ok() {
         eprintln!(
