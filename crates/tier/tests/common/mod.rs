@@ -99,11 +99,19 @@ impl Drop for Node {
 }
 
 pub fn upstream(role: Role, addr: SocketAddr) -> Result<Arc<ClientUpstream>, ClientError> {
+    upstream_with(role, addr, None)
+}
+
+pub fn upstream_with(
+    role: Role,
+    addr: SocketAddr,
+    token: Option<String>,
+) -> Result<Arc<ClientUpstream>, ClientError> {
     ClientUpstream::connect(UpstreamConfig {
         role,
         addr: ServerAddr::Tcp(addr.to_string()),
         ca_pem: None,
-        token: None,
+        token,
         max_connections: 4,
         retry: RetryPolicy {
             attempts: 2,

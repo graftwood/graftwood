@@ -15,7 +15,7 @@ use tokio::sync::watch;
 use super::config::{Blobs, Config, Secrets};
 use crate::Server;
 use crate::derive::{KINDS, Maintenance};
-use crate::net::{AllowAll, Authenticator, Listener, StaticToken, serve, tls};
+use crate::net::{Authenticator, Listener, serve, tls};
 use graftwood_net::health;
 
 const USAGE: &str = "\
@@ -29,6 +29,11 @@ COMMANDS:
     health         Ask a running server's health endpoint whether it is well,
                    and exit 0 if it is. Uses health.listen from the config.
     check-config   Validate the configuration and exit
+    token new NAME --kind KIND [--days N] [--file FILE]
+                   Issue an access token and add its (hashed) line to the token
+                   file (auth.tokens, or --file). KIND is person, job, agent or
+                   service (a cache or daemon). The token is printed once and
+                   is not kept anywhere else. Revoke one by deleting its line.
     derive WHAT KIND REPO [--batch N]
                    Maintain derived data directly in the stores, with the
                    server stopped or running. WHAT is backfill (compute what
@@ -44,6 +49,12 @@ OPTIONS:
 Settings and secrets can come from the environment: see docs/server.md.";
 
 enum Command {
+    Token {
+        name: String,
+        kind: String,
+        days: Option<u64>,
+        file: Option<PathBuf>,
+    },
     Serve,
     Health,
     CheckConfig,
@@ -82,6 +93,37 @@ pub fn main() -> ExitCode {
             "serve" => command = Command::Serve,
             "health" => command = Command::Health,
             "check-config" => command = Command::CheckConfig,
+            "token" => {
+                let (Some(sub), Some(name)) = (args.next(), args.next()) else {
+                    return usage_error("token needs `new NAME --kind KIND`");
+                };
+                if sub != "new" {
+                    return usage_error(&format!("unknown token action {sub:?}"));
+                }
+                let (mut kind, mut days, mut file) = (None, None, None);
+                while let Some(flag) = args.next() {
+                    match (flag.as_str(), args.next()) {
+                        ("--kind", Some(v)) => kind = Some(v),
+                        ("--days", Some(v)) => match v.parse::<u64>() {
+                            Ok(n) if n > 0 => days = Some(n),
+                            _ => return usage_error("--days needs a positive number"),
+                        },
+                        ("--file", Some(v)) => file = Some(PathBuf::from(v)),
+                        (other, _) => {
+                            return usage_error(&format!("unexpected token argument {other:?}"));
+                        }
+                    }
+                }
+                let Some(kind) = kind else {
+                    return usage_error("token new needs --kind person, job, agent or service");
+                };
+                command = Command::Token {
+                    name,
+                    kind,
+                    days,
+                    file,
+                };
+            }
             "derive" => {
                 let (Some(what), Some(kind), Some(repo)) = (args.next(), args.next(), args.next())
                 else {
@@ -132,6 +174,45 @@ pub fn main() -> ExitCode {
     let secrets = Secrets::from_env(&env);
 
     match command {
+        Command::Token {
+            name,
+            kind,
+            days,
+            file,
+        } => {
+            let kind = match kind.as_str() {
+                "person" => crate::net::Kind::Person,
+                "job" => crate::net::Kind::Job,
+                "agent" => crate::net::Kind::Agent,
+                "service" => crate::net::Kind::Service,
+                other => {
+                    return usage_error(&format!(
+                        "unknown kind {other:?}: use person, job, agent or service"
+                    ));
+                }
+            };
+            let Some(path) = file.or_else(|| config.auth.tokens.clone()) else {
+                return usage_error(
+                    "no token file: set auth.tokens in the configuration or pass --file",
+                );
+            };
+            let expires = days.map(|d| crate::net::unix_now() + d * 86_400);
+            match crate::net::issue_to_file(&path, &name, kind, expires) {
+                Ok(token) => {
+                    println!("{token}");
+                    eprintln!(
+                        "added {} {name} to {}. This token is shown only now.",
+                        kind.as_str(),
+                        path.display()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("graftwood-server: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Command::CheckConfig => match config.validate(&secrets) {
             Ok(()) => {
                 println!("configuration is valid");
@@ -272,17 +353,14 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
         listeners.push(listener);
     }
 
-    let auth: Arc<dyn Authenticator> = match &secrets.token {
-        Some(token) => Arc::new(StaticToken::new(token.as_bytes())),
-        None => {
-            if config.listen.tcp.is_some() {
-                tracing::warn!(
-                    "no GRAFTWOOD_TOKEN is set: every client that can connect is let in"
-                );
-            }
-            Arc::new(AllowAll)
-        }
-    };
+    let auth: Arc<dyn Authenticator> =
+        crate::net::authenticator(secrets.token.as_deref(), config.auth.tokens.as_deref())
+            .map_err(|e| e.to_string())?;
+    if secrets.token.is_none() && config.auth.tokens.is_none() && config.listen.tcp.is_some() {
+        tracing::warn!(
+            "no GRAFTWOOD_TOKEN or auth.tokens is set: every client that can connect is let in"
+        );
+    }
 
     let (stop_tx, stop_rx) = watch::channel(false);
     let health_task = match &config.health.listen {
