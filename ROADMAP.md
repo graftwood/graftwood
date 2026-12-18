@@ -247,7 +247,7 @@ Packages:
 
 Signing:
 - [x] 11.13 Sign `deb` and `rpm` packages and the repository metadata with GPG, and publish the public key and its fingerprint (nfpm package signatures when GPG_KEY_FILE/GPG_KEY_ID are set; `scripts/release/sign-artifacts.sh` publishes the key, fingerprint and signed SHA256SUMS; tested with an ephemeral key)
-- [ ] 11.14 macOS: `codesign` the binaries with the hardened runtime, sign the installer with `productsign` (Developer ID Installer), notarize with `notarytool`, staple the ticket, and verify with `spctl` and `pkgutil --check-signature`
+- [x] 11.14 macOS: `codesign` the binaries with the hardened runtime, sign the installer with `productsign` (Developer ID Installer), notarize with `notarytool`, staple the ticket, and verify with `spctl` and `pkgutil --check-signature` (build-pkg codesigns payload binaries when `APPLE_APPLICATION_IDENTITY` is set; `packaging/macos/sign.sh` productsigns, notarizes with API key or keychain profile, staples and verifies; ad-hoc codesign verified locally)
 
 Pipeline:
 - [ ] 11.15 Release workflow in GitHub Actions: triggered by a version tag, runs the build matrix, packages and signs, then attaches everything and a signed `SHA256SUMS` to a draft GitHub release. Secrets live in a protected environment that needs approval
