@@ -246,7 +246,7 @@ Packages:
 - [x] 11.12 Shell completions, man pages and licence files installed to the right place in every format (deb, rpm and pkg; test checks every nfpm config and the macOS script)
 
 Signing:
-- [ ] 11.13 Sign `deb` and `rpm` packages and the repository metadata with GPG, and publish the public key and its fingerprint
+- [x] 11.13 Sign `deb` and `rpm` packages and the repository metadata with GPG, and publish the public key and its fingerprint (nfpm package signatures when GPG_KEY_FILE/GPG_KEY_ID are set; `scripts/release/sign-artifacts.sh` publishes the key, fingerprint and signed SHA256SUMS; tested with an ephemeral key)
 - [ ] 11.14 macOS: `codesign` the binaries with the hardened runtime, sign the installer with `productsign` (Developer ID Installer), notarize with `notarytool`, staple the ticket, and verify with `spctl` and `pkgutil --check-signature`
 
 Pipeline:
