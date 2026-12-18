@@ -8,15 +8,15 @@
 //! others. Changesets are kept as their canonical encoding and verified when
 //! read, exactly as a durable backend would.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
 use graftwood_core::integrity::{verify_changeset, verify_tree};
 use graftwood_core::{BlobId, Changeset, ChangesetId, RefName, RepoId, Tree, TreeId};
 
 use crate::{
-    AncestryIndex, Appended, BlobStore, CasOutcome, ChangesetLog, DerivedStore, LogEntry, RefStore,
-    RefUpdate, StoreError, TreeStore, validate_derived_kind,
+    AncestryIndex, Appended, BlobStore, CasOutcome, ChangesetLog, DerivedStore, GitCommitMap,
+    GitOid, LogEntry, RefStore, RefUpdate, StoreError, TreeStore, validate_derived_kind,
 };
 
 #[derive(Default)]
@@ -41,6 +41,8 @@ struct RepoData {
     derived: HashMap<(String, u32, ChangesetId), Vec<u8>>,
     trees: HashMap<TreeId, Vec<u8>>,
     placements: HashMap<(crate::ObjectKind, [u8; 32]), std::collections::BTreeSet<String>>,
+    git_commits: BTreeMap<GitOid, ChangesetId>,
+    git_commits_by_changeset: BTreeMap<ChangesetId, BTreeSet<GitOid>>,
 }
 
 /// A store that keeps everything in memory.
@@ -402,6 +404,91 @@ impl TreeStore for MemoryStore {
     }
 }
 
+impl GitCommitMap for MemoryStore {
+    fn record_git_commit(
+        &self,
+        repo: &RepoId,
+        git: GitOid,
+        changeset: ChangesetId,
+    ) -> Result<(), StoreError> {
+        self.with_repo(repo, |data| {
+            if let Some(existing) = data.git_commits.get(&git) {
+                if *existing != changeset {
+                    return Err(StoreError::GitMappingConflict {
+                        git,
+                        existing: *existing,
+                    });
+                }
+                return Ok(());
+            }
+            data.git_commits.insert(git, changeset);
+            data.git_commits_by_changeset
+                .entry(changeset)
+                .or_default()
+                .insert(git);
+            Ok(())
+        })
+    }
+
+    fn changeset_for_git_commit(
+        &self,
+        repo: &RepoId,
+        git: &GitOid,
+    ) -> Result<Option<ChangesetId>, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| data.git_commits.get(git).copied())
+            .flatten())
+    }
+
+    fn git_commit_for_changeset(
+        &self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+    ) -> Result<Option<GitOid>, StoreError> {
+        Ok(self
+            .git_commits_for_changeset(repo, changeset)?
+            .into_iter()
+            .next())
+    }
+
+    fn git_commits_for_changeset(
+        &self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+    ) -> Result<Vec<GitOid>, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| {
+                data.git_commits_by_changeset
+                    .get(changeset)
+                    .map(|oids| oids.iter().copied().collect())
+            })
+            .flatten()
+            .unwrap_or_default())
+    }
+
+    fn forget_changeset(&self, repo: &RepoId, changeset: &ChangesetId) -> Result<(), StoreError> {
+        self.with_repo(repo, |data| {
+            if let Some(oids) = data.git_commits_by_changeset.remove(changeset) {
+                for oid in oids {
+                    data.git_commits.remove(&oid);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn git_mappings(&self, repo: &RepoId) -> Result<Vec<(GitOid, ChangesetId)>, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| {
+                data.git_commits
+                    .iter()
+                    .map(|(oid, changeset)| (*oid, *changeset))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+}
+
 impl crate::Reclaim for MemoryStore {
     fn changeset_ages(
         &self,
@@ -527,6 +614,11 @@ mod tests {
     #[test]
     fn tree_store_conforms() {
         conformance::tree_store(MemoryStore::new);
+    }
+
+    #[test]
+    fn git_commit_map_conforms() {
+        conformance::git_commit_map(MemoryStore::new);
     }
 
     #[test]

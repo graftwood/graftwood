@@ -22,7 +22,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use graftwood_core::{BlobId, ChangesetId, RepoId, TreeEntry, TreeId};
-use graftwood_store::{AncestryIndex, BlobStore, ChangesetLog, MetaStore, RefStore, TreeStore};
+use graftwood_store::{
+    AncestryIndex, BlobStore, ChangesetLog, GitCommitMap, GitOid, MetaStore, RefStore, TreeStore,
+};
 
 use crate::{Server, ServerError};
 
@@ -77,6 +79,8 @@ pub enum Problem {
     MissingBlob { id: BlobId },
     /// A blob's content does not match its ID.
     BadBlob { id: BlobId, why: String },
+    /// A git commit mapping names a changeset that is not in the log.
+    DanglingGitMapping { git: GitOid, changeset: ChangesetId },
 }
 
 impl fmt::Display for Problem {
@@ -103,6 +107,10 @@ impl fmt::Display for Problem {
             Self::BadTree { id, why } => write!(f, "tree {id}: {why}"),
             Self::MissingBlob { id } => write!(f, "blob {id} is missing"),
             Self::BadBlob { id, why } => write!(f, "blob {id}: {why}"),
+            Self::DanglingGitMapping { git, changeset } => write!(
+                f,
+                "the mapping for git commit {git} names changeset {changeset}, which is not in the log"
+            ),
         }
     }
 }
@@ -158,6 +166,13 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             }
         }
         report.changesets = ids.len() as u64;
+
+        // Git commit mappings must point at changesets that exist.
+        for (git, changeset) in GitCommitMap::git_mappings(meta, repo)? {
+            if !present.contains(&changeset) {
+                report.add(limit, Problem::DanglingGitMapping { git, changeset });
+            }
+        }
 
         let mut fresh_roots: HashMap<ChangesetId, TreeId> = HashMap::new();
         let mut roots: Vec<(ChangesetId, TreeId)> = Vec::new();

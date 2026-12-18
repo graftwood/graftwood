@@ -6,6 +6,8 @@ use std::fmt;
 use graftwood_core::ChangesetId;
 use graftwood_core::integrity::IntegrityError;
 
+use crate::gitmap::GitOid;
+
 /// Why a store operation failed.
 ///
 /// Expected outcomes are not errors: a missing object is `Ok(None)` and a lost
@@ -21,6 +23,9 @@ pub enum StoreError {
     Integrity(IntegrityError),
     /// A derived-data kind name was not valid (see `validate_derived_kind`).
     InvalidDerivedKind(String),
+    /// A git commit was already mapped to a different changeset, so recording
+    /// this one would make the same commit mean two histories.
+    GitMappingConflict { git: GitOid, existing: ChangesetId },
     /// The backend itself failed: I/O, the database, or the network.
     Backend(Box<dyn Error + Send + Sync>),
 }
@@ -43,6 +48,10 @@ impl fmt::Display for StoreError {
             Self::MissingParent(id) => write!(f, "parent changeset {id} is not in the log"),
             Self::Integrity(err) => write!(f, "integrity check failed: {err}"),
             Self::InvalidDerivedKind(kind) => write!(f, "invalid derived-data kind {kind:?}"),
+            Self::GitMappingConflict { git, existing } => write!(
+                f,
+                "git commit {git} is already mapped to changeset {existing}"
+            ),
             Self::Backend(err) => write!(f, "storage backend error: {err}"),
         }
     }

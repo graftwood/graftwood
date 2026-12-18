@@ -18,6 +18,7 @@
 mod ancestry;
 mod changesets;
 mod derived;
+mod gitmap;
 mod placements;
 mod reclaim;
 mod refs;
@@ -46,6 +47,7 @@ const MIGRATIONS: &[Migration] = &[
     migrate_to_v5,
     migrate_to_v6,
     migrate_to_v7,
+    migrate_to_v8,
 ];
 
 /// The newest schema version this code understands.
@@ -143,6 +145,19 @@ fn migrate_to_v7(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              repo TEXT    NOT NULL PRIMARY KEY,
              last INTEGER NOT NULL
          ) WITHOUT ROWID;",
+    )
+}
+
+/// Add the git commit to changeset mapping (ADR 0068).
+fn migrate_to_v8(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE git_commits (
+             repo      TEXT NOT NULL,
+             oid       BLOB NOT NULL,
+             changeset BLOB NOT NULL,
+             PRIMARY KEY (repo, oid)
+         ) WITHOUT ROWID;
+         CREATE INDEX git_commits_by_changeset ON git_commits (repo, changeset);",
     )
 }
 
