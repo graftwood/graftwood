@@ -70,7 +70,7 @@ pub fn main(role: Role) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             "--version" | "-V" => {
-                println!("graftwood-{} {}", role.name(), env!("CARGO_PKG_VERSION"));
+                println!("graftwood-{} {}", role.name(), graftwood_core::VERSION);
                 return ExitCode::SUCCESS;
             }
             "--config" => match args.next() {

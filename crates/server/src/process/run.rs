@@ -134,7 +134,7 @@ pub fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             "--version" | "-V" => {
-                println!("graftwood-server {}", env!("CARGO_PKG_VERSION"));
+                println!("graftwood-server {}", graftwood_core::VERSION);
                 return ExitCode::SUCCESS;
             }
             "--config" => match args.next() {

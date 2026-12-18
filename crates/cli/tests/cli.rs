@@ -943,3 +943,13 @@ fn upsert(
         mode: graftwood_core::FileMode::Regular,
     }
 }
+
+#[test]
+fn version_reports_commit_and_build_date() {
+    let env = Env::new();
+    let run = env.gw(&["--version"]);
+    assert_eq!(run.code, 0, "{} {}", run.out, run.err);
+    assert!(run.out.contains(env!("CARGO_PKG_VERSION")), "{}", run.out);
+    assert!(run.out.contains("commit"), "{}", run.out);
+    assert!(run.out.contains("built"), "{}", run.out);
+}
