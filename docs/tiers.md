@@ -54,3 +54,7 @@ Secrets are only in the environment: `GRAFTWOOD_TOKEN` is the one shared token c
 - `/metrics` (Prometheus text) has `graftwood_hit_rate{tier=...}`, the number to watch (the target is above 0.99), with the counters behind it and store sizes, evictions and, for a daemon, warm start progress.
 - Put a baked snapshot at `warm.snapshot` before a node starts to have it warm from its first minute.
 - Clients find a daemon at `$XDG_RUNTIME_DIR/graftwood/daemon.sock` or `/run/graftwood/daemon.sock`, or by `daemon` / `GW_DAEMON`, and a cache by `cache_tier` / `GW_CACHE_TIER`; see `docs/cli.md`.
+
+## Permissions
+
+Give the cache and the daemon the same `auth.tokens` and `auth.policy` files as the server (see `docs/server.md`), and a `service` token each for talking upstream, with a policy rule that lets `kind:service` read. A tier then serves only callers who may read **all** of the repository they ask about, from what it holds; anyone with narrower access gets `Forbidden` from the tier and is served by the server instead (`gw` falls back by itself). Deploy the policy file to the server and every tier together: a tier enforces the copy it has. A tier with no policy serves any authenticated caller, so use that only where the token file is the whole access control (ADR 0049). `/metrics` reports `graftwood_denied_total`.

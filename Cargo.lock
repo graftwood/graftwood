@@ -710,6 +710,7 @@ dependencies = [
 name = "graftwood-tier"
 version = "0.1.0"
 dependencies = [
+ "graftwood-access",
  "graftwood-client",
  "graftwood-core",
  "graftwood-net",

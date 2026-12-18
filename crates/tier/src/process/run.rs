@@ -185,6 +185,21 @@ fn build_handler(
         timeout: Duration::from_secs(config.upstream.timeout_secs),
     })
     .map_err(|e| format!("the upstream {address} is not acceptable: {e}"))?;
+    let policy = match &config.auth.policy {
+        Some(path) => Some(Arc::new(
+            graftwood_access::PolicyFile::open(path).map_err(|e| e.to_string())?,
+        )),
+        None => None,
+    };
+    fn policed<R: crate::ObjectReader>(
+        handler: ReadHandler<R>,
+        policy: &Option<Arc<graftwood_access::PolicyFile>>,
+    ) -> ReadHandler<R> {
+        match policy {
+            Some(p) => handler.with_policy(Arc::clone(p)),
+            None => handler,
+        }
+    }
     match role {
         Role::Cache => {
             let store = MemoryStore::new(
@@ -193,7 +208,10 @@ fn build_handler(
                 Duration::from_secs(config.store.absent_ttl_secs),
             );
             Ok((
-                Arc::new(ReadHandler::new(CachingReader::new(upstream, store))),
+                Arc::new(policed(
+                    ReadHandler::new(CachingReader::new(upstream, store)),
+                    &policy,
+                )),
                 None,
             ))
         }
@@ -225,7 +243,7 @@ fn build_handler(
                     },
                 )
             });
-            Ok((Arc::new(ReadHandler::new(reader)), warmer))
+            Ok((Arc::new(policed(ReadHandler::new(reader), &policy)), warmer))
         }
         Role::Server => Err("a server is not a tier".into()),
     }
@@ -233,13 +251,21 @@ fn build_handler(
 
 /// A handler that can be shared as a trait object.
 pub trait DynHandler: Send + Sync + 'static {
-    fn handle(&self, request: graftwood_proto::wire::Request) -> graftwood_proto::wire::Reply;
+    fn handle_as(
+        &self,
+        who: &graftwood_net::Identity,
+        request: graftwood_proto::wire::Request,
+    ) -> graftwood_proto::wire::Reply;
     fn report(&self, out: &mut Prom);
 }
 
 impl<T: Handler + Metered> DynHandler for T {
-    fn handle(&self, request: graftwood_proto::wire::Request) -> graftwood_proto::wire::Reply {
-        Handler::handle(self, request)
+    fn handle_as(
+        &self,
+        who: &graftwood_net::Identity,
+        request: graftwood_proto::wire::Request,
+    ) -> graftwood_proto::wire::Reply {
+        Handler::handle_as(self, who, request)
     }
 
     fn report(&self, out: &mut Prom) {
@@ -251,7 +277,16 @@ struct Dyn(Arc<dyn DynHandler>);
 
 impl Handler for Dyn {
     fn handle(&self, request: graftwood_proto::wire::Request) -> graftwood_proto::wire::Reply {
-        self.0.handle(request)
+        self.0
+            .handle_as(&graftwood_net::Identity::anonymous(), request)
+    }
+
+    fn handle_as(
+        &self,
+        who: &graftwood_net::Identity,
+        request: graftwood_proto::wire::Request,
+    ) -> graftwood_proto::wire::Reply {
+        self.0.handle_as(who, request)
     }
 }
 

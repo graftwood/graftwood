@@ -59,6 +59,9 @@ pub struct Auth {
     /// `graftwood-server token`). Without it, `GRAFTWOOD_TOKEN` is the one
     /// shared secret.
     pub tokens: Option<PathBuf>,
+    /// The permission policy (ADR 0048), the same file the server uses. A
+    /// tier with one serves only callers who may read a whole repository.
+    pub policy: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -297,6 +300,15 @@ impl Config {
         if let Some(path) = &self.auth.tokens {
             graftwood_net::TokenAuth::open(path).map_err(|e| ConfigError(e.to_string()))?;
         }
+        if let Some(path) = &self.auth.policy {
+            graftwood_access::PolicyFile::open(path).map_err(|e| ConfigError(e.to_string()))?;
+            if secrets.token.is_none() && self.auth.tokens.is_none() {
+                return err(
+                    "auth.policy needs authentication (auth.tokens or GRAFTWOOD_TOKEN): \
+                     without it every caller is anonymous",
+                );
+            }
+        }
         if self.tls.is_some() && self.listen.tcp.is_none() {
             return err("[tls] is set but listen.tcp is not");
         }
@@ -439,6 +451,27 @@ mod tests {
             key: "/k".into(),
         });
         c.validate(Role::Cache, &secrets(true)).unwrap();
+    }
+
+    #[test]
+    fn a_policy_needs_authentication_and_a_readable_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = dir.path().join("policy.toml");
+        std::fs::write(&policy, "[[rule]]\nwho=[\"*\"]\nallow=[\"read\"]\n").unwrap();
+        let mut c = base();
+        c.auth.policy = Some(policy.clone());
+        assert!(
+            c.validate(Role::Cache, &secrets(false))
+                .unwrap_err()
+                .0
+                .contains("anonymous")
+        );
+        c.validate(Role::Cache, &secrets(true)).unwrap();
+        c.auth.policy = Some(dir.path().join("missing.toml"));
+        assert!(c.validate(Role::Cache, &secrets(true)).is_err());
+        std::fs::write(&policy, "garbage [").unwrap();
+        c.auth.policy = Some(policy);
+        assert!(c.validate(Role::Cache, &secrets(true)).is_err());
     }
 
     #[test]
