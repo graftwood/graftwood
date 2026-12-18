@@ -48,11 +48,11 @@ Reads go down the tiers and are answered by the nearest one that has the object.
 
 ![Graftwood vs git on synthetic repositories: median time to import, clone, commit and sparse-clone, for repositories of 1,000 and 10,000 files](benchmarks/comparison.svg)
 
-The same four jobs, run on both tools over the same generated repositories (files of 4 KiB) on one machine, median of five runs; [`benchmarks/README.md`](benchmarks/README.md) has the method, every run's timing and what the chart does not show. It is mixed, and the README says so on purpose:
+The same four jobs, run on both tools over the same generated repositories (files of 4 KiB) on one machine, median of five runs. [`benchmarks/README.md`](benchmarks/README.md) has the method, every run's timing and what the chart does not show. The picture is mixed, and this README says so on purpose:
 
-- **Cloning one directory of a large repository is where graftwood is ahead today**, because the client never asks for what it does not want.
-- **Importing, cloning everything and committing are slower than git's on this build**, and the durable import is far slower. The in-memory column shows why: without a disk sync per blob the import is many times faster than git's. Uploads are synced one blob at a time (roadmap D.7), and `gw commit` and a full checkout do more per-file work than they need (D.8). Both are tracked.
-- The server and client share one machine here, so network cost, which a daemon and cache exist to cut, is not in the picture.
+- **Ahead:** importing a repository (×1.4 at 1,000 files, ×4.9 at 10,000, with every write synced to disk), committing one file (×1.9 and ×1.3) and cloning one directory of a large repository (×15 and ×4.1), the last because the client never asks for what it does not want.
+- **Level, then behind, on a full clone:** equal at 1,000 files (×0.96) and slower at 10,000 (×0.72). Every blob is its own small request and its own file in the client's cache, where git streams one pack. A batched fetch would close it (roadmap D.9).
+- **Fair warnings:** the server and client share one machine here, so network cost, which a daemon and cache exist to cut, is not in the picture; the durable server syncs more than git does by default (the methodology page says how); and these are one laptop's numbers, as of the commit that produced them.
 
 ## Layout
 

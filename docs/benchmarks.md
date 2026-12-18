@@ -30,7 +30,7 @@ Apple M4 laptop, 10 cores, macOS, release build, repository of 5,000 files of ab
 | Landings, 16 writers | 3.1 a second (270,000 a day), p50 3.1 s, p95 13 s | 0.35 a second: 9× headroom |
 | Landings, 1 writer (2,000-file repository) | 22.6 a second, p50 44 ms | |
 | Landings, 4 writers (2,000-file repository) | 8.6 a second, p50 124 ms, p95 2.4 s | |
-| Checkout of 5,000 files | cold 1.9 s, warm p50 1.4 s, p95 1.5 s | |
+| Checkout of 5,000 files | cold 1.2 s, warm p50 0.72 s, p95 0.77 s (before ADR 0066: 1.9 s, 1.4 s, 1.5 s) | |
 | Checkouts at once, 8 jobs | 0.7 a second per daemon | 289 a second fleet-wide |
 | Daemon hit rate | 99.95% | above 99% |
 | Cache hit rate, 8 nodes | 87.5% (the ceiling for 8 nodes) | above 99% at 100 or more nodes |
@@ -42,5 +42,5 @@ Apple M4 laptop, 10 cores, macOS, release build, repository of 5,000 files of ab
 ## What the first run found
 
 - **Landing throughput falls as writers are added**: 22.6 a second with one writer, 8.6 with four, about 3 with sixteen, and the slowest landings take seconds. Every landing is several SQLite commits (blob, trees, changeset, derived data, placements, the ref), each flushed to disk, serialised behind one connection, and a lost race redoes the rebase and its commits. The target is still met many times over, but a monorepo bursting with agents would see long tails. Batching the writes of a creation into one transaction, and not redoing work on a lost race, is the likely cure (roadmap D.4).
-- **A checkout of a few thousand files is dominated by the client's own work**, about half in fetching over four connections and half in writing the files and the working-copy state (roadmap D.5). One daemon is fast enough; the cost is per job.
+- **A checkout of a few thousand files was dominated by the client's own work**, about a quarter in fetching and three quarters in writing files one at a time. Writing them in parallel (ADR 0066) cut a 10,000-file checkout from 2.3 s to about 1.1 s; what remains is mostly the 10,000 fetches (roadmap D.9). One daemon is fast enough; the cost is per job.
 - **The hit-rate targets hold in steady state and are structural for the cache**, as above.
