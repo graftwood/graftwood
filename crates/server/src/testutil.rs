@@ -1,7 +1,7 @@
 //! Helpers shared by the server's tests.
 
 use graftwood_core::{BlobId, Change, Changeset, ChangesetId, FileMode, RepoId, RepoPath};
-use graftwood_store::ChangesetLog;
+use graftwood_store::{ChangesetLog, GitCommitMap, GitOid};
 
 use crate::{FileEntry, InMemoryServer};
 
@@ -265,6 +265,49 @@ impl graftwood_store::PlacementStore for Faulty {
         id: &[u8; 32],
     ) -> Result<Vec<String>, StoreError> {
         self.inner.placements(repo, kind, id)
+    }
+}
+
+impl GitCommitMap for Faulty {
+    fn record_git_commit(
+        &self,
+        repo: &RepoId,
+        git: GitOid,
+        changeset: ChangesetId,
+    ) -> Result<(), StoreError> {
+        self.inner.record_git_commit(repo, git, changeset)
+    }
+
+    fn changeset_for_git_commit(
+        &self,
+        repo: &RepoId,
+        git: &GitOid,
+    ) -> Result<Option<ChangesetId>, StoreError> {
+        self.inner.changeset_for_git_commit(repo, git)
+    }
+
+    fn git_commit_for_changeset(
+        &self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+    ) -> Result<Option<GitOid>, StoreError> {
+        self.inner.git_commit_for_changeset(repo, changeset)
+    }
+
+    fn git_commits_for_changeset(
+        &self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+    ) -> Result<Vec<GitOid>, StoreError> {
+        self.inner.git_commits_for_changeset(repo, changeset)
+    }
+
+    fn forget_changeset(&self, repo: &RepoId, changeset: &ChangesetId) -> Result<(), StoreError> {
+        self.inner.forget_changeset(repo, changeset)
+    }
+
+    fn git_mappings(&self, repo: &RepoId) -> Result<Vec<(GitOid, ChangesetId)>, StoreError> {
+        self.inner.git_mappings(repo)
     }
 }
 

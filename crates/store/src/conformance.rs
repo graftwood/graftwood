@@ -26,8 +26,8 @@ use graftwood_core::{
 };
 
 use crate::{
-    AncestryIndex, BlobStore, CasOutcome, ChangesetLog, DerivedStore, LogEntry, RefStore,
-    StoreError, TreeStore,
+    AncestryIndex, BlobStore, CasOutcome, ChangesetLog, DerivedStore, GitCommitMap, GitOid,
+    LogEntry, RefStore, StoreError, TreeStore,
 };
 
 const THREADS: usize = 8;
@@ -1310,5 +1310,76 @@ pub fn reclaim<S: ChangesetLog + AncestryIndex + TreeStore + crate::Reclaim + 's
             .list_trees(&repo("other"), None, 10)
             .unwrap()
             .is_empty()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Git commit mapping
+
+/// Run every git commit mapping check against a fresh store from `make`.
+pub fn git_commit_map<S: GitCommitMap + 'static>(make: impl Fn() -> S) {
+    let store = make();
+    let r = repo("gitmap");
+    let other = repo("gitmap-other");
+    let sha1 = GitOid::from_bytes(&[0x11; 20]).unwrap();
+    let sha1_other = GitOid::from_bytes(&[0x22; 20]).unwrap();
+    let sha256 = GitOid::from_bytes(&[0x33; 32]).unwrap();
+    let first = ChangesetId::from_bytes([1; 32]);
+    let second = ChangesetId::from_bytes([2; 32]);
+
+    assert_eq!(store.changeset_for_git_commit(&r, &sha1).unwrap(), None);
+    assert_eq!(store.git_commit_for_changeset(&r, &first).unwrap(), None);
+
+    store.record_git_commit(&r, sha1, first).unwrap();
+    assert_eq!(
+        store.changeset_for_git_commit(&r, &sha1).unwrap(),
+        Some(first)
+    );
+    assert_eq!(
+        store.git_commit_for_changeset(&r, &first).unwrap(),
+        Some(sha1)
+    );
+
+    // Recording the same pair again is a no-op.
+    store.record_git_commit(&r, sha1, first).unwrap();
+
+    // A different changeset for an object ID that already has one is refused.
+    let err = store.record_git_commit(&r, sha1, second).unwrap_err();
+    match err {
+        StoreError::GitMappingConflict { git, existing } => {
+            assert_eq!(git, sha1);
+            assert_eq!(existing, first);
+        }
+        other => panic!("expected a git mapping conflict, got {other}"),
+    }
+    assert_eq!(
+        store.changeset_for_git_commit(&r, &sha1).unwrap(),
+        Some(first)
+    );
+
+    // SHA-256 repositories map the same way.
+    store.record_git_commit(&r, sha256, second).unwrap();
+    assert_eq!(
+        store.changeset_for_git_commit(&r, &sha256).unwrap(),
+        Some(second)
+    );
+    assert_eq!(
+        store.git_commit_for_changeset(&r, &second).unwrap(),
+        Some(sha256)
+    );
+
+    // Two git commits may share a changeset; the reverse lookup returns one.
+    store.record_git_commit(&r, sha1_other, first).unwrap();
+    let back = store
+        .git_commit_for_changeset(&r, &first)
+        .unwrap()
+        .expect("a commit");
+    assert_eq!(back, sha1.min(sha1_other));
+
+    // Repositories are isolated.
+    assert_eq!(store.changeset_for_git_commit(&other, &sha1).unwrap(), None);
+    assert_eq!(
+        store.git_commit_for_changeset(&other, &first).unwrap(),
+        None
     );
 }

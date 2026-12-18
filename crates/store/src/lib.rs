@@ -13,6 +13,7 @@
 //! | [`DerivedStore`] | derived data, keyed by kind, version and changeset |
 //! | [`TreeStore`] | tree objects, keyed by tree ID |
 //! | [`PlacementStore`] | the paths each tree and blob has been put at, for access control |
+//! | [`GitCommitMap`] | which git commit became which changeset, and back |
 //!
 //! [`MetaStore`] is everything except blob content, which SQLite and the
 //! in-memory store provide together.
@@ -29,6 +30,7 @@ pub mod conformance;
 pub mod derived;
 pub mod error;
 pub mod filesystem;
+pub mod gitmap;
 pub mod log;
 pub mod memory;
 pub mod placements;
@@ -43,6 +45,7 @@ pub use blob::{BlobEntry, BlobStore};
 pub use derived::{DerivedStore, MAX_DERIVED_KIND_LEN, validate_derived_kind};
 pub use error::StoreError;
 pub use filesystem::{FsBlobStore, SyncStats};
+pub use gitmap::{GitCommitMap, GitOid, GitOidError};
 pub use log::{AncestryIndex, Appended, ChangesetLog, LogEntry};
 pub use memory::MemoryStore;
 pub use placements::{ObjectKind, Placement, PlacementStore};

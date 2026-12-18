@@ -7,7 +7,8 @@ use graftwood_core::{BlobId, Change, ChangesetId, FileMode, RefName, RepoId, Rep
 use graftwood_server::gc::{GcOptions, GcReport};
 use graftwood_server::{NewChangeset, Server};
 use graftwood_store::{
-    BlobStore, ChangesetLog, FsBlobStore, MemoryStore, MetaStore, Reclaim, SqliteStore, unix_now,
+    BlobStore, ChangesetLog, FsBlobStore, GitOid, MemoryStore, MetaStore, Reclaim, SqliteStore,
+    unix_now,
 };
 
 fn repo() -> RepoId {
@@ -99,6 +100,16 @@ fn scenario<B: BlobStore, M: MetaStore + Reclaim>(server: Server<B, M>) {
     let z = commit(&server, &[b], &[("scratch/z", "experiment z")], &[]);
     let unused = server.upload_blob(&repo(), b"never used".to_vec()).unwrap();
 
+    // Map a git commit to kept and doomed changesets, so collection has
+    // mappings to keep and mappings to remove.
+    let git = |n: u8| GitOid::from_bytes(&[n; 20]).unwrap();
+    for (n, id) in [(1, a), (2, x), (3, y), (4, z)] {
+        server
+            .meta()
+            .record_git_commit(&repo(), git(n), id)
+            .unwrap();
+    }
+
     // Nothing is old yet by the real clock, so nothing goes.
     let fresh = server
         .collect_garbage(&repo(), &GcOptions::default())
@@ -127,6 +138,14 @@ fn scenario<B: BlobStore, M: MetaStore + Reclaim>(server: Server<B, M>) {
         assert!(exists(&server, id));
     }
     assert!(server.has_blob(&repo(), &unused).unwrap());
+    assert_eq!(
+        server
+            .meta()
+            .changeset_for_git_commit(&repo(), &git(2))
+            .unwrap(),
+        Some(x),
+        "a dry run keeps mappings"
+    );
 
     // The real run removes exactly the same.
     let report = server.collect_garbage(&repo(), &aged()).unwrap();
@@ -144,6 +163,24 @@ fn scenario<B: BlobStore, M: MetaStore + Reclaim>(server: Server<B, M>) {
     for id in [&a, &b, &r1] {
         assert!(exists(&server, id), "landed history is never collected");
     }
+    for n in [2u8, 3, 4] {
+        assert_eq!(
+            server
+                .meta()
+                .changeset_for_git_commit(&repo(), &git(n))
+                .unwrap(),
+            None,
+            "a collected changeset's mappings are removed"
+        );
+    }
+    assert_eq!(
+        server
+            .meta()
+            .changeset_for_git_commit(&repo(), &git(1))
+            .unwrap(),
+        Some(a),
+        "a kept changeset's mappings stay"
+    );
     for gone in ["never used", "experiment x", "experiment y", "experiment z"] {
         assert!(!server.has_blob(&repo(), &blob_id(gone)).unwrap(), "{gone}");
     }

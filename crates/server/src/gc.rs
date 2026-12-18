@@ -179,6 +179,9 @@ impl<B: BlobStore, M: MetaStore + Reclaim> Server<B, M> {
         if !opts.dry_run {
             for chunk in doomed.chunks(PAGE) {
                 Reclaim::delete_changesets(meta, repo, chunk)?;
+                for id in chunk {
+                    meta.forget_changeset(repo, id)?;
+                }
             }
         }
         let old = |written: u64| written.saturating_add(opts.grace.as_secs()) <= opts.now;

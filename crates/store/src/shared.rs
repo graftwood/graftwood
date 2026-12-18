@@ -5,20 +5,27 @@ use std::sync::Arc;
 use graftwood_core::{Blob, BlobId, Changeset, ChangesetId, RefName, RepoId, Tree, TreeId};
 
 use crate::{
-    AncestryIndex, Appended, BlobStore, CasOutcome, ChangesetLog, DerivedStore, LogEntry, RefStore,
-    RefUpdate, StoreError, TreeStore,
+    AncestryIndex, Appended, BlobStore, CasOutcome, ChangesetLog, DerivedStore, GitCommitMap,
+    GitOid, LogEntry, RefStore, RefUpdate, StoreError, TreeStore,
 };
 use crate::{ObjectKind, Placement, PlacementStore};
 
 /// Everything except blob content: the changeset log, ancestry index, refs,
-/// derived data, trees and placements. SQLite and the in-memory store provide all of it.
+/// derived data, trees, placements and the git-commit mapping. SQLite and the
+/// in-memory store provide all of it.
 pub trait MetaStore:
-    ChangesetLog + AncestryIndex + RefStore + DerivedStore + TreeStore + PlacementStore
+    ChangesetLog + AncestryIndex + RefStore + DerivedStore + TreeStore + PlacementStore + GitCommitMap
 {
 }
 
 impl<T> MetaStore for T where
-    T: ChangesetLog + AncestryIndex + RefStore + DerivedStore + TreeStore + PlacementStore
+    T: ChangesetLog
+        + AncestryIndex
+        + RefStore
+        + DerivedStore
+        + TreeStore
+        + PlacementStore
+        + GitCommitMap
 {
 }
 
@@ -188,5 +195,48 @@ impl<T: PlacementStore + ?Sized> PlacementStore for Arc<T> {
         id: &[u8; 32],
     ) -> Result<Vec<String>, StoreError> {
         (**self).placements(repo, kind, id)
+    }
+}
+
+impl<T: GitCommitMap + ?Sized> GitCommitMap for Arc<T> {
+    fn record_git_commit(
+        &self,
+        repo: &RepoId,
+        git: GitOid,
+        changeset: ChangesetId,
+    ) -> Result<(), StoreError> {
+        (**self).record_git_commit(repo, git, changeset)
+    }
+
+    fn changeset_for_git_commit(
+        &self,
+        repo: &RepoId,
+        git: &GitOid,
+    ) -> Result<Option<ChangesetId>, StoreError> {
+        (**self).changeset_for_git_commit(repo, git)
+    }
+
+    fn git_commit_for_changeset(
+        &self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+    ) -> Result<Option<GitOid>, StoreError> {
+        (**self).git_commit_for_changeset(repo, changeset)
+    }
+
+    fn git_commits_for_changeset(
+        &self,
+        repo: &RepoId,
+        changeset: &ChangesetId,
+    ) -> Result<Vec<GitOid>, StoreError> {
+        (**self).git_commits_for_changeset(repo, changeset)
+    }
+
+    fn forget_changeset(&self, repo: &RepoId, changeset: &ChangesetId) -> Result<(), StoreError> {
+        (**self).forget_changeset(repo, changeset)
+    }
+
+    fn git_mappings(&self, repo: &RepoId) -> Result<Vec<(GitOid, ChangesetId)>, StoreError> {
+        (**self).git_mappings(repo)
     }
 }

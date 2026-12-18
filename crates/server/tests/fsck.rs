@@ -6,7 +6,9 @@ use std::sync::Arc;
 use graftwood_core::{BlobId, Change, ChangesetId, FileMode, RefName, RepoId, RepoPath};
 use graftwood_server::fsck::{FsckOptions, Problem};
 use graftwood_server::{NewChangeset, Server};
-use graftwood_store::{BlobStore, DerivedStore, FsBlobStore, Reclaim, SqliteStore};
+use graftwood_store::{
+    BlobStore, DerivedStore, FsBlobStore, GitCommitMap, GitOid, Reclaim, SqliteStore,
+};
 
 type Durable = Server<Arc<FsBlobStore>, Arc<SqliteStore>>;
 
@@ -250,4 +252,27 @@ fn every_problem_is_counted_and_the_report_is_bounded() {
     assert_eq!(r.problem_count, 4);
     assert_eq!(r.problems.len(), 2);
     let _ = &s.dir;
+}
+
+#[test]
+fn a_git_mapping_to_a_missing_changeset_is_found() {
+    let s = site();
+    history(&s);
+    let missing = ChangesetId::from_bytes([9; 32]);
+    let git = GitOid::from_bytes(&[1; 20]).unwrap();
+    s.server
+        .meta()
+        .record_git_commit(&repo(), git, missing)
+        .unwrap();
+    let r = s
+        .server
+        .check_integrity(&repo(), &FsckOptions::default())
+        .unwrap();
+    assert!(
+        r.problems
+            .iter()
+            .any(|p| matches!(p, Problem::DanglingGitMapping { git: g, changeset } if *g == git && *changeset == missing)),
+        "{:?}",
+        r.problems
+    );
 }
