@@ -1,0 +1,39 @@
+name: soak
+
+# Runs the fleet under continuous load for a long time and checks it does not
+# degrade (task 8 exit test, ADR 0063): no errors, landing latency not
+# climbing, memory and descriptors not growing. Short runs happen on every
+# build in `cargo test -p graftwood-bench`.
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to soak
+        default: "1800"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    name: soak the fleet
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p graftwood-bench --locked
+      - name: Soak
+        run: ./target/release/graftwood-bench soak --seconds "${{ inputs.seconds || '1800' }}" --files 1000 --nodes 4 --json | tee soak.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak
+          path: soak.json
