@@ -66,6 +66,10 @@ pub fn commands() -> Value {
             "lfs": "array", "refs": "array", "unmoved": "array", "rewritten": "array",
             "ignored": "array", "up_to_date": "bool",
         },
+        "verify-import": {
+            "repo": "string", "commits": "int", "trees": "int", "diffs": "int",
+            "contents": "int", "blames": "int", "problems": "array",
+        },
         "mount": { "revision": "string?", "address": "string?", "port": "int?", "mount": "object?", "stopped": "bool?" },
         "skill": { "action": "string", "version": "string", "path": "string?", "result": "string?", "files": "array?" },
         "sparse": {

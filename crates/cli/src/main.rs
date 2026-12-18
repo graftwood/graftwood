@@ -8,6 +8,7 @@ mod schema;
 mod skill;
 mod timefmt;
 mod udiff;
+mod verify;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -164,6 +165,26 @@ enum Command {
     },
     /// List the refs.
     Refs,
+    /// Check that an imported repository still matches git.
+    VerifyImport {
+        /// The git repository to compare against.
+        path: PathBuf,
+        /// Check every branch and tag, not only main and release/*.
+        #[arg(long)]
+        all_refs: bool,
+        /// Ignore paths and modes the model cannot hold.
+        #[arg(long)]
+        skip_unrepresentable: bool,
+        /// Check the whole tree of every Nth commit.
+        #[arg(long, default_value_t = 1)]
+        every: usize,
+        /// Compare the content of this many files per checked tree.
+        #[arg(long, default_value_t = 1)]
+        content: usize,
+        /// Compare blame for this many files at each tip.
+        #[arg(long, default_value_t = 1)]
+        blame: usize,
+    },
     /// Import a git repository's history through the server.
     Import {
         /// The git repository to read.
@@ -330,6 +351,22 @@ fn run(cli: Cli) -> Result<Report, CliError> {
             all_refs,
             skip_unrepresentable,
             max_blob_bytes,
+        ),
+        Command::VerifyImport {
+            path,
+            all_refs,
+            skip_unrepresentable,
+            every,
+            content,
+            blame,
+        } => verify::verify_import_cmd(
+            &ctx,
+            &path,
+            all_refs,
+            skip_unrepresentable,
+            every,
+            content,
+            blame,
         ),
         Command::Schema => Ok(Report::new(
             "schema",
