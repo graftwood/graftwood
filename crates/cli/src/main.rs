@@ -25,7 +25,7 @@ use report::{CliError, Report};
 /// A client for graftwood: check out, edit, commit and land without ever
 /// holding the whole repository.
 #[derive(Parser)]
-#[command(name = "gw", version, about, long_about = None)]
+#[command(name = "gw", version = graftwood_core::VERSION, about, long_about = None)]
 struct Cli {
     /// Print one JSON document on stdout instead of text, for programs.
     #[arg(long, global = true)]
