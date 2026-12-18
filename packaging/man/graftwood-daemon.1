@@ -1,0 +1,22 @@
+.TH GRAFTWOOD-DAEMON 1 "2026" "graftwood" "User Commands"
+.SH NAME
+graftwood-daemon \- graftwood per-node daemon
+.SH SYNOPSIS
+.B graftwood-daemon
+--config
+.I FILE
+[COMMAND]
+.SH DESCRIPTION
+Start the graftwood per-node daemon with the given TOML configuration. With no command it serves until it receives SIGTERM.
+.SH COMMANDS
+.TP
+.B check-config
+Validate the configuration and exit.
+.SH FILES
+.I /etc/graftwood/ROLE.toml
+is the configuration;
+.I /etc/graftwood/ROLE.env
+holds secrets and is never packaged.
+.SH SEE ALSO
+.BR gw (1),
+docs/server.md and docs/tiers.md in the graftwood source.

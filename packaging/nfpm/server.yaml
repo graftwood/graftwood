@@ -1,0 +1,86 @@
+name: graftwood-server
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: admin
+priority: optional
+maintainer: graftwood maintainers <maintainers@graftwood.dev>
+description: |
+  graftwood authoritative server: changesets, refs, merges, derived data
+  and object storage.
+vendor: graftwood
+homepage: https://github.com/graftwood/graftwood-fresh
+license: Apache-2.0
+contents:
+  - src: ${DIST}/${ARCH}/graftwood-server
+    dst: /usr/bin/graftwood-server
+    file_info:
+      mode: 0755
+  - src: packaging/config/server.toml
+    dst: /etc/graftwood/server.toml
+    type: config
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/graftwood-server.service
+    dst: /lib/systemd/system/graftwood-server.service
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/graftwood-backup.service
+    dst: /lib/systemd/system/graftwood-backup.service
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/graftwood-backup.timer
+    dst: /lib/systemd/system/graftwood-backup.timer
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/graftwood-maintenance.service
+    dst: /lib/systemd/system/graftwood-maintenance.service
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/graftwood-maintenance.timer
+    dst: /lib/systemd/system/graftwood-maintenance.timer
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-server.1.gz
+    dst: /usr/share/man/man1/graftwood-server.1.gz
+    file_info:
+      mode: 0644
+  - src: packaging/debian/copyright
+    dst: /usr/share/doc/graftwood-server/copyright
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-server.Debian.gz
+    dst: /usr/share/doc/graftwood-server/changelog.Debian.gz
+    file_info:
+      mode: 0644
+  - src: packaging/debian/overrides/graftwood-server
+    dst: /usr/share/lintian/overrides/graftwood-server
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/doc/graftwood-server/LICENSE
+    file_info:
+      mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/graftwood-server/LICENSE
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/graftwood-server/README.md
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: packaging/scripts/server-postinstall.sh
+  preremove: packaging/scripts/server-preremove.sh
+  postremove: packaging/scripts/server-postremove.sh
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.34)
+      - libgcc-s1 (>= 4.2)
+      - passwd
+  rpm:
+    depends:
+      - glibc >= 2.34
+      - shadow-utils
