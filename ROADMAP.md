@@ -217,8 +217,8 @@ Export (graftwood to git):
 - [x] 10.20 Export entry points: the `gw` command and the server-side API (`gw export`, client-side; ADR 0076)
 
 Verification and documentation:
-- [ ] 10.21 Fixture repositories that cover the edge cases: merges including octopus merges, symlinks, executable bits, empty files, a file near the size limit, unusual and Unicode file names, deep paths, renames, a submodule and an empty commit
-- [ ] 10.22 Round-trip tests: git to graftwood to git gives identical trees at every commit, run on the fixtures and on generated repositories with property tests
+- [x] 10.21 Fixture repositories that cover the edge cases: merges including octopus merges, symlinks, executable bits, empty files, a file near the size limit, unusual and Unicode file names, deep paths, renames, a submodule and an empty commit (`crates/cli/tests/import_export.rs`; octopus in the git crate)
+- [x] 10.22 Round-trip tests: git to graftwood to git gives identical trees at every commit, run on the fixtures and on generated repositories with property tests (fixture and generated histories compare trees, modes, metadata and parents)
 - [ ] 10.23 Migration guide: how to import a repository, verify it, and cut over, plus a table of what is lost and what is kept in each direction
 - [x] 10.24 Decide whether ongoing two-way sync (a live mirror between a git remote and graftwood) is in scope. If yes, add tasks for conflict handling and loop prevention in this phase (no; ADR 0077)
 
