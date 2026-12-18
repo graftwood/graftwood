@@ -171,7 +171,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [x] 8.6 Backup, restore and disaster-recovery runbook
 - [x] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
 - [x] 8.8 Fuzzing of encoders, path handling and RPC handlers
-- [ ] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
+- [x] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
 - [ ] 8.10 Example deployment manifests (the server container image is Phase 11, tasks 11.25 to 11.31, and operating-system packages are 11.9 to 11.12)
 
 ## Phase 9: Migration and interop
@@ -277,6 +277,8 @@ Server container image on GitHub Container Registry (`ghcr.io`):
 ## Deferred
 Work that waits on something outside the code:
 - [ ] D.1 Record the first real-agent baseline for the skill (follow-up to 5.16): enable the `skill-eval` workflow with an API key, review the results, and commit `eval/baseline.json`.
+- [ ] D.4 Keep landing throughput up as writers are added (found by 8.9, `docs/benchmarks.md`): it falls from 22.6 a second with one writer to about 3 with sixteen, with p95 in seconds. Batch the commits of one changeset creation into one SQLite transaction and avoid redoing a rebase's writes when a landing loses a race, then rerun `graftwood-bench merge` at 1, 4 and 16 writers.
+- [ ] D.5 Profile the write phase of `gw checkout` (found by 8.9): about half of a 5,000-file checkout is writing files and working-copy state, not fetching.
 - [ ] D.3 Add coverage-guided fuzzing (follow-up to 8.8): wrap the `graftwood-fuzz` target bodies in libFuzzer targets and run them under a nightly toolchain in the weekly fuzz workflow, seeded from `crates/fuzz/corpus`.
 - [ ] D.2 Let the S3 blob store list and delete blobs (follow-up to 8.4): ListObjectsV2 and DeleteObject with the fake server and the VersityGW job covering them, so `gc` can sweep blobs there too. Until then `gc` collects only changesets and trees on S3 and leaves blobs to the bucket's lifecycle rules.
 

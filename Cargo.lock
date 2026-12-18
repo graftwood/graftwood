@@ -573,6 +573,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "graftwood-bench"
+version = "0.1.0"
+dependencies = [
+ "graftwood-client",
+ "graftwood-core",
+ "graftwood-net",
+ "graftwood-proto",
+ "graftwood-server",
+ "graftwood-store",
+ "graftwood-tier",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "graftwood-cache"
 version = "0.1.0"
 dependencies = [
