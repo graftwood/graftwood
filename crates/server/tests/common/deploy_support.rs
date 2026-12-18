@@ -13,6 +13,14 @@ pub fn deploy_dir() -> PathBuf {
         .expect("the deploy directory")
 }
 
+/// The repository's `packaging` directory.
+pub fn packaging_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packaging")
+        .canonicalize()
+        .expect("the packaging directory")
+}
+
 /// A copy of an example configuration with its paths pointed at a scratch
 /// directory holding what it names (a certificate, a token file, a policy),
 /// so the binary can validate it as it would on a real host.
@@ -50,7 +58,12 @@ impl Site {
 
     /// The example at `relative` (under `deploy/`), rewritten to this site.
     pub fn config(&self, relative: &str) -> PathBuf {
-        let text = std::fs::read_to_string(deploy_dir().join(relative))
+        self.config_at(&deploy_dir(), relative)
+    }
+
+    /// A file at `relative` under `root`, rewritten to this site.
+    pub fn config_at(&self, root: &Path, relative: &str) -> PathBuf {
+        let text = std::fs::read_to_string(root.join(relative))
             .unwrap_or_else(|e| panic!("{relative}: {e}"));
         self.write(&relative.replace('/', "-"), &text)
     }

@@ -1,0 +1,56 @@
+# graftwood node daemon. Install as /etc/systemd/system/graftwood-daemon.service.
+# Put secrets (GRAFTWOOD_TOKEN, GRAFTWOOD_UPSTREAM_TOKEN) in
+# /etc/graftwood/daemon.env, mode 0600, not in the configuration file.
+[Unit]
+Description=graftwood node daemon
+Documentation=https://github.com/graftwood/graftwood-fresh/tree/main/docs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+# The daemon's socket is owner-only, so run the daemon as the user your jobs
+# run as (change User and Group), or give it listen.tcp on loopback and a token.
+User=graftwood
+Group=graftwood
+EnvironmentFile=-/etc/graftwood/daemon.env
+ExecStartPre=/usr/bin/graftwood-daemon --config /etc/graftwood/daemon.toml check-config
+ExecStart=/usr/bin/graftwood-daemon --config /etc/graftwood/daemon.toml
+Restart=on-failure
+RestartSec=2
+# SIGTERM starts a graceful shutdown: not ready for shutdown_delay_secs, then
+# running requests finish for shutdown_grace_secs. Allow both, and some margin.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+LimitNOFILE=65536
+UMask=0077
+
+# Hardening.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+CacheDirectory=graftwood
+ReadWritePaths=/var/cache/graftwood
+RuntimeDirectory=graftwood
+RuntimeDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

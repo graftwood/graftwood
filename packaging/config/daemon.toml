@@ -1,0 +1,26 @@
+# graftwood-daemon package default. It listens on a unix socket and reads
+# through to the local cache; set listen.tcp and tls for separate hosts.
+# Secrets: /etc/graftwood/daemon.env (GRAFTWOOD_TOKEN, GRAFTWOOD_UPSTREAM_TOKEN).
+
+[listen]
+unix = "/run/graftwood/daemon.sock"
+
+[upstream]
+address = "unix:/run/graftwood/cache.sock"
+
+[auth]
+tokens = "/etc/graftwood/tokens"
+
+[store]
+memory_mb = 512
+dir = "/var/lib/graftwood/daemon"
+disk_mb = 51200
+
+[health]
+listen = "127.0.0.1:7891"
+
+[limits]
+shutdown_grace_secs = 10
+
+[log]
+format = "text"

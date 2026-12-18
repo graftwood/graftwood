@@ -1,0 +1,27 @@
+# graftwood-server package default. Secrets come from the environment
+# (/etc/graftwood/server.env): GRAFTWOOD_TOKEN, GRAFTWOOD_S3_ACCESS_KEY and
+# GRAFTWOOD_S3_SECRET_KEY. This file holds none.
+
+[listen]
+unix = "/run/graftwood/server.sock"
+
+[storage]
+database = "/var/lib/graftwood/server/meta.db"
+
+[storage.blobs]
+kind = "fs"
+path = "/var/lib/graftwood/server/blobs"
+
+[auth]
+tokens = "/etc/graftwood/tokens"      # empty until: graftwood-server token new NAME --kind KIND
+
+[health]
+listen = "127.0.0.1:7879"
+
+[limits]
+shutdown_grace_secs = 30
+shutdown_delay_secs = 5
+
+[log]
+level = "info"
+format = "text"
