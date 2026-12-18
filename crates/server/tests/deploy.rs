@@ -408,7 +408,11 @@ fn the_release_workflow_gates_and_attests() {
         "anchore/sbom-action@",
         "actions/attest-build-provenance@",
         "subject-path: release/*",
-        "needs: [release-linux, release-macos, deny]",
+        "needs: [release-linux, release-macos, deny, image]",
+        "aquasecurity/trivy-action@",
+        "sigstore/cosign-installer@",
+        "cosign sign --yes",
+        "cosign attest --yes",
     ] {
         assert!(
             workflow.contains(needed),
