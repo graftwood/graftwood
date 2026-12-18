@@ -165,7 +165,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 
 - [x] 8.1 Configuration, health checks, graceful shutdown
 - [x] 8.2 Metrics and tracing across all tiers
-- [ ] 8.3 Rate limiting and quotas
+- [x] 8.3 Rate limiting and quotas
 - [ ] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)
 - [ ] 8.5 Integrity checker (an fsck equivalent: verify hashes and reachability)
 - [ ] 8.6 Backup, restore and disaster-recovery runbook

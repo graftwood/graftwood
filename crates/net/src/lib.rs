@@ -15,6 +15,7 @@ mod auth;
 mod conn;
 pub mod frames;
 pub mod health;
+pub mod limiter;
 pub mod metrics;
 pub mod tls;
 
@@ -88,6 +89,8 @@ pub struct NetConfig {
     pub server_name: String,
     /// What the transport measures. Keep a clone to render it.
     pub metrics: Arc<metrics::Metrics>,
+    /// Rate limits and quotas per caller (no limits by default).
+    pub limiter: Arc<limiter::Limiter>,
 }
 
 impl Default for NetConfig {
@@ -101,6 +104,7 @@ impl Default for NetConfig {
             shutdown_grace: Duration::from_secs(30),
             slow_request: Duration::from_secs(1),
             metrics: Arc::default(),
+            limiter: Arc::default(),
             server_name: format!("graftwood-server {}", env!("CARGO_PKG_VERSION")),
         }
     }

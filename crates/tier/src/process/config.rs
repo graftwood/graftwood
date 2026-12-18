@@ -39,6 +39,8 @@ pub struct Config {
     pub store: Store,
     pub warm: Warm,
     pub limits: Limits,
+    /// Rate limits and quotas per caller (ADR 0054). None by default.
+    pub quota: graftwood_net::limiter::Quotas,
     pub log: Log,
     pub health: Health,
     pub auth: Auth,
@@ -274,6 +276,7 @@ impl Config {
         if self.listen.tcp.is_none() && self.listen.unix.is_none() {
             return err("nothing to listen on: set listen.tcp or listen.unix");
         }
+        self.quota.check().map_err(ConfigError)?;
         let Some(upstream) = &self.upstream.address else {
             return err(format!(
                 "a {role} needs the tier above it: set upstream.address to a {} (a {role} talks only to a {})",
@@ -356,6 +359,7 @@ impl Config {
             idle_timeout: Duration::from_secs(self.limits.idle_timeout_secs.max(1)),
             shutdown_grace: Duration::from_secs(self.limits.shutdown_grace_secs),
             slow_request: Duration::from_millis(self.limits.slow_request_ms),
+            limiter: std::sync::Arc::new(graftwood_net::limiter::Limiter::new(self.quota.clone())),
             server_name: role.announcement(),
             ..NetConfig::default()
         }

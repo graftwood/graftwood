@@ -46,6 +46,9 @@ pub enum ErrorCode {
     Unavailable,
     /// Authenticated, but not permitted to do this (ADR 0048).
     Forbidden,
+    /// The caller is over a rate limit or quota (ADR 0054). Retrying after a
+    /// pause is safe; the message says how long.
+    RateLimited,
     /// A code this version does not know. Treat it like `Internal`.
     Other(u8),
 }
@@ -72,6 +75,7 @@ impl ErrorCode {
             Self::UnsupportedVersion => 17,
             Self::Unavailable => 18,
             Self::Forbidden => 19,
+            Self::RateLimited => 20,
             Self::Other(code) => code,
         }
     }
@@ -97,6 +101,7 @@ impl ErrorCode {
             17 => Self::UnsupportedVersion,
             18 => Self::Unavailable,
             19 => Self::Forbidden,
+            20 => Self::RateLimited,
             other => Self::Other(other),
         }
     }

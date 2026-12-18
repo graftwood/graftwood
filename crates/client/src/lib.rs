@@ -62,7 +62,9 @@ impl ClientError {
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Io(_) | Self::Closed => true,
-            Self::Server(err) => err.code == ErrorCode::Unavailable,
+            Self::Server(err) => {
+                matches!(err.code, ErrorCode::Unavailable | ErrorCode::RateLimited)
+            }
             Self::Protocol(_) | Self::NotFound(_) => false,
         }
     }

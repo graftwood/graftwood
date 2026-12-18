@@ -50,7 +50,7 @@ const BOUNDS: [f64; 12] = [
 ];
 
 /// Error codes 1 to 19 by name, then everything else.
-const CODES: [&str; 21] = [
+const CODES: [&str; 22] = [
     "none",
     "internal",
     "bad_request",
@@ -71,6 +71,7 @@ const CODES: [&str; 21] = [
     "unsupported_version",
     "unavailable",
     "forbidden",
+    "rate_limited",
     "other",
 ];
 
@@ -94,6 +95,7 @@ pub struct Metrics {
     rejected: AtomicU64,
     auth_failures: AtomicU64,
     slow: AtomicU64,
+    limited: AtomicU64,
 }
 
 impl fmt::Debug for Metrics {
@@ -146,6 +148,10 @@ impl Metrics {
 
     pub fn auth_failed(&self) {
         self.auth_failures.fetch_add(1, Relaxed);
+    }
+
+    pub fn rate_limited(&self) {
+        self.limited.fetch_add(1, Relaxed);
     }
 
     pub fn slow_request(&self) {
@@ -291,6 +297,13 @@ impl Metrics {
             "counter",
             "Clients refused for bad credentials.",
             self.auth_failures.load(Relaxed) as i64,
+        );
+        single(
+            &mut o,
+            "rate_limited_total",
+            "counter",
+            "Requests or connections refused by a rate limit or quota.",
+            self.limited.load(Relaxed) as i64,
         );
         single(
             &mut o,

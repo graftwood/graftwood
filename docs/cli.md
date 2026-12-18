@@ -74,7 +74,7 @@ Failures look like this, with the same exit code the process returns:
 | 1 | `failed`: anything not below | Read the message. |
 | 2 | `usage`: the command line or configuration is wrong | Fix the invocation. `next` says what is missing. |
 | 3 | The work was done, but conflicts need a decision | Look at `conflicts` or `paths` in the output, then `gw resolve`, or change the work and try again. |
-| 4 | `unavailable`: the server cannot be reached or is busy | Try again. Nothing was changed. |
+| 4 | `unavailable`: the server cannot be reached or is busy, or you are over a rate limit | Try again. Nothing was changed. |
 | 5 | `unauthorized`: credentials refused, or the caller may not do this (access denied by the permission policy) | Set `GW_TOKEN`, or ask for access to the path. |
 | 6 | `not_found`: a ref, changeset, file or path does not exist | Check the name. |
 | 7 | `working_copy`: not a working copy, unresolved conflicts, or nothing to commit | `next` says which. |
