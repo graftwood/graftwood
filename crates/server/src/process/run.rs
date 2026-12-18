@@ -44,6 +44,18 @@ COMMANDS:
                    trees and derived data nothing uses (after gc.grace_hours,
                    24). Landed history is never removed. Safe while serving.
                    --dry-run reports what would go and removes nothing.
+    backup DEST [--metadata-only]
+                   Copy a consistent snapshot of the database and every blob
+                   file into the directory DEST, without stopping the server.
+                   Repeating it into the same DEST copies only new blobs. With
+                   S3 blob storage, back the bucket up with the provider's
+                   tools and use --metadata-only here.
+    restore SRC [--force] [--quick]
+                   Put the backup in SRC where the configured database and blob
+                   directory go, then check every repository (fsck, reading
+                   every blob unless --quick). Refuses if the database or blob
+                   directory exist; --force moves them aside instead. Run it
+                   with the server stopped.
     fsck REPO [--blobs] [--recompute]
                    Check REPO's integrity: every changeset, tree and blob
                    hashes to its ID, parents and refs exist, ancestry agrees,
@@ -82,6 +94,15 @@ enum Command {
         dry_run: bool,
         unlanded_days: Option<u64>,
         grace_hours: Option<u64>,
+    },
+    Backup {
+        dest: PathBuf,
+        metadata_only: bool,
+    },
+    Restore {
+        src: PathBuf,
+        force: bool,
+        quick: bool,
     },
     Fsck {
         repo: String,
@@ -156,6 +177,44 @@ pub fn main() -> ExitCode {
                     kind,
                     days,
                     file,
+                };
+            }
+            "backup" => {
+                let Some(dest) = args.next() else {
+                    return usage_error("backup needs a destination directory");
+                };
+                let mut metadata_only = false;
+                for flag in args.by_ref() {
+                    match flag.as_str() {
+                        "--metadata-only" => metadata_only = true,
+                        other => {
+                            return usage_error(&format!("unexpected backup argument {other:?}"));
+                        }
+                    }
+                }
+                command = Command::Backup {
+                    dest: dest.into(),
+                    metadata_only,
+                };
+            }
+            "restore" => {
+                let Some(src) = args.next() else {
+                    return usage_error("restore needs the backup directory");
+                };
+                let (mut force, mut quick) = (false, false);
+                for flag in args.by_ref() {
+                    match flag.as_str() {
+                        "--force" => force = true,
+                        "--quick" => quick = true,
+                        other => {
+                            return usage_error(&format!("unexpected restore argument {other:?}"));
+                        }
+                    }
+                }
+                command = Command::Restore {
+                    src: src.into(),
+                    force,
+                    quick,
                 };
             }
             "fsck" => {
@@ -279,6 +338,121 @@ pub fn main() -> ExitCode {
                     eprintln!("graftwood-server: indexing stopped: {e}");
                     ExitCode::FAILURE
                 }
+            }
+        }
+        Command::Backup {
+            dest,
+            metadata_only,
+        } => {
+            if let Err(e) = config.validate(&secrets) {
+                return usage_error(&e.to_string());
+            }
+            let db = config.storage.database.clone().expect("validated");
+            let blobs = match config.storage.blobs.as_ref().expect("validated") {
+                Blobs::Fs { path } if !metadata_only => Some(path.clone()),
+                Blobs::Fs { .. } => None,
+                Blobs::S3 { .. } if metadata_only => None,
+                Blobs::S3 { .. } => {
+                    return usage_error(
+                        "the blobs are in S3, which this cannot copy: back the bucket up with your provider's tools and pass --metadata-only",
+                    );
+                }
+            };
+            match crate::backup::backup(&db, blobs.as_deref(), &dest) {
+                Ok(r) => {
+                    println!(
+                        "backup written to {}: database schema {}, {} blobs copied ({} bytes), {} already there{}",
+                        dest.display(),
+                        r.schema_version,
+                        r.blobs_copied,
+                        r.blob_bytes_copied,
+                        r.blobs_unchanged,
+                        if r.metadata_only {
+                            ", metadata only"
+                        } else {
+                            ""
+                        },
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("graftwood-server: backup failed: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Restore { src, force, quick } => {
+            if let Err(e) = config.validate(&secrets) {
+                return usage_error(&e.to_string());
+            }
+            let db = config.storage.database.clone().expect("validated");
+            let blobs = match config.storage.blobs.as_ref().expect("validated") {
+                Blobs::Fs { path } => Some(path.clone()),
+                Blobs::S3 { .. } => None,
+            };
+            let report = match crate::backup::restore(&src, &db, blobs.as_deref(), force) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("graftwood-server: restore failed: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            for aside in &report.moved_aside {
+                println!("moved aside: {}", aside.display());
+            }
+            println!(
+                "restored database schema {} and {} blobs; repositories: {}",
+                report.schema_version,
+                report.blobs_copied,
+                report
+                    .repos
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let server = match open_stores(&config, &secrets) {
+                Ok(server) => server,
+                Err(e) => {
+                    eprintln!("graftwood-server: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let opts = crate::fsck::FsckOptions {
+                verify_blobs: !quick,
+                recompute: false,
+                ..crate::fsck::FsckOptions::default()
+            };
+            let mut clean = true;
+            for repo in &report.repos {
+                match server.check_integrity(repo, &opts) {
+                    Ok(r) => {
+                        for problem in &r.problems {
+                            println!("{repo}: PROBLEM {problem}");
+                        }
+                        println!(
+                            "{repo}: checked {} changesets, {} trees, {} blobs: {}",
+                            r.changesets,
+                            r.trees,
+                            r.blobs,
+                            if r.is_clean() { "clean" } else { "DAMAGED" }
+                        );
+                        clean &= r.is_clean();
+                    }
+                    Err(e) => {
+                        eprintln!("graftwood-server: {repo}: the check could not finish: {e}");
+                        clean = false;
+                    }
+                }
+            }
+            if clean {
+                println!("restore complete and verified");
+                ExitCode::SUCCESS
+            } else {
+                eprintln!(
+                    "graftwood-server: the restored data has problems: do not start the server on it"
+                );
+                ExitCode::FAILURE
             }
         }
         Command::Fsck {

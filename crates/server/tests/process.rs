@@ -1390,3 +1390,143 @@ fn the_fsck_command_is_clean_on_a_good_repository_and_fails_on_a_damaged_one() {
     let (code, _) = fsck(&["--sideways"]);
     assert_eq!(code, Some(2));
 }
+
+/// The disaster-recovery rehearsal (task 8.6): back up a running server,
+/// destroy everything, restore, start again, and find exactly what was backed
+/// up, verified.
+#[test]
+fn a_backup_taken_while_serving_restores_to_a_server_that_serves_it() {
+    let mut site = Site::new();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let first = commit(&mut c, b"first\n", vec![]);
+    let second = commit(&mut c, b"second\n", vec![first]);
+    c.land(&repo(), &second, &"main".parse().unwrap()).unwrap();
+
+    let config = site.path("config.toml");
+    let dest = site.path("backup");
+    let run = |args: &[&str]| {
+        let out = Command::new(BIN)
+            .env_clear()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .arg("--config")
+            .arg(&config)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    // Back up while the server is running and in use.
+    let (code, out, err) = run(&["backup", dest.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("2 blobs copied"), "{out}");
+
+    // Work done after the backup, and a second backup that only adds to it.
+    let third = commit(&mut c, b"third\n", vec![second]);
+    c.land(&repo(), &third, &"main".parse().unwrap()).unwrap();
+    let (code, out, err) = run(&["backup", dest.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        out.contains("1 blobs copied") && out.contains("2 already there"),
+        "{out}"
+    );
+    drop(c);
+
+    // The disaster: the server dies and its data is gone.
+    server.signal("-KILL");
+    let _ = server.finish();
+    std::fs::remove_dir_all(site.path("data")).unwrap();
+
+    // Restore refuses to overwrite live data, then restores into the empty place.
+    std::fs::create_dir_all(site.path("data/blobs")).unwrap();
+    let (code, _, err) = run(&["restore", dest.to_str().unwrap()]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("already exists"), "{err}");
+    std::fs::remove_dir_all(site.path("data")).unwrap();
+    let (code, out, err) = run(&["restore", dest.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{err}\n{out}");
+    assert!(out.contains("restore complete and verified"), "{out}");
+    assert!(out.contains("project: checked 3 changesets"), "{out}");
+
+    // A server on the restored data serves the backed-up history.
+    let mut server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let main: graftwood_core::RefName = "main".parse().unwrap();
+    assert_eq!(c.get_ref(&repo(), &main).unwrap(), Some(third));
+    let blob = c
+        .get_blob(&repo(), &graftwood_core::BlobId::of(b"first\n"))
+        .unwrap();
+    assert!(blob.is_some());
+    // And it takes new work.
+    let fourth = commit(&mut c, b"fourth\n", vec![third]);
+    c.land(&repo(), &fourth, &main).unwrap();
+    drop(c);
+    server.wait_healthy();
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    // --force moves what is there aside instead of overwriting or deleting it.
+    let (code, out, err) = run(&["restore", dest.to_str().unwrap(), "--force", "--quick"]);
+    assert_eq!(code, Some(0), "{err}\n{out}");
+    assert!(out.contains("moved aside:"), "{out}");
+    let aside = std::fs::read_dir(site.path("data"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().contains("before-restore"))
+        .count();
+    assert!(aside >= 1, "the replaced data is kept");
+}
+
+#[test]
+fn a_restore_of_a_backup_with_a_missing_blob_fails_loudly() {
+    let mut site = Site::new();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let only = commit(&mut c, b"only\n", vec![]);
+    c.land(&repo(), &only, &"main".parse().unwrap()).unwrap();
+    drop(c);
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    let config = site.path("config.toml");
+    let dest = site.path("backup");
+    let run = |args: &[&str]| {
+        let out = site
+            .command()
+            .arg("--config")
+            .arg(&config)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )
+    };
+    assert_eq!(run(&["backup", dest.to_str().unwrap()]).0, Some(0));
+    // Damage the backup: lose the blob.
+    let backed_up = graftwood_store::FsBlobStore::open(dest.join("blobs")).unwrap();
+    use graftwood_store::BlobStore;
+    assert!(
+        backed_up
+            .delete_blob(&repo(), &graftwood_core::BlobId::of(b"only\n"))
+            .unwrap()
+    );
+    std::fs::remove_dir_all(site.path("data")).unwrap();
+    let (code, out) = run(&["restore", dest.to_str().unwrap()]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(
+        out.contains("PROBLEM blob") && out.contains("DAMAGED"),
+        "{out}"
+    );
+
+    // A directory that is not a backup is refused at once.
+    let (code, _) = run(&["restore", site.path("nothing").to_str().unwrap(), "--force"]);
+    assert_eq!(code, Some(1));
+}

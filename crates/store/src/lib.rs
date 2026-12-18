@@ -42,7 +42,7 @@ pub mod trees;
 pub use blob::{BlobEntry, BlobStore};
 pub use derived::{DerivedStore, MAX_DERIVED_KIND_LEN, validate_derived_kind};
 pub use error::StoreError;
-pub use filesystem::FsBlobStore;
+pub use filesystem::{FsBlobStore, SyncStats};
 pub use log::{AncestryIndex, Appended, ChangesetLog, LogEntry};
 pub use memory::MemoryStore;
 pub use placements::{ObjectKind, Placement, PlacementStore};

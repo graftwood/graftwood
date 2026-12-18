@@ -208,6 +208,15 @@ timeout_secs = 10
 
 Before a covered ref is moved or deleted (directly, or by landing on it) the server POSTs `{"event": "ref.gate", "repo", "ref", "old", "new"}` with the `X-Graftwood-Signature` header. Answer 2xx to allow it, or 403 (409, 422) with a reason in the body to refuse: the caller gets `Forbidden` and the reason. Any other answer, or none, holds the move (`Unavailable`, safe to retry). A move that has already happened is not asked about again. `limits.max_land_attempts` (default 64) is how many lost races one landing absorbs before reporting contention. See ADR 0051.
 
+## Backup and restore
+
+```
+graftwood-server --config server.toml backup DEST [--metadata-only]
+graftwood-server --config server.toml restore SRC [--force] [--quick]
+```
+
+`backup` writes a consistent snapshot of the database and every blob into `DEST` without stopping the server, and repeating it copies only new blobs. `restore` puts a backup where the configuration says, refuses to overwrite (or moves aside with `--force`), and verifies every repository before it says it is done. See `docs/operations.md` for the schedule, the recovery steps and the rehearsal, and ADR 0057.
+
 ## Integrity check
 
 ```
