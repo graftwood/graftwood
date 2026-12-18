@@ -28,6 +28,7 @@ pub(super) async fn reject_busy<H>(
     H: Handler,
 {
     tracing::warn!(%peer, "rejecting a connection: at capacity");
+    ctx.config.metrics.connection_rejected();
     let hello = ServerHello::Rejected(WireError::new(
         ErrorCode::Unavailable,
         "the server is at its connection limit, try again shortly",
@@ -41,6 +42,22 @@ pub(super) async fn reject_busy<H>(
     drop(ctx);
 }
 
+/// Counts a connection as open until it is dropped.
+struct Open(Arc<super::metrics::Metrics>);
+
+impl Open {
+    fn new(metrics: &Arc<super::metrics::Metrics>) -> Self {
+        metrics.connection_opened();
+        Self(Arc::clone(metrics))
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.connection_closed();
+    }
+}
+
 /// Serve one connection to its end.
 pub(super) async fn run<H>(
     stream: Box<dyn Stream>,
@@ -50,6 +67,7 @@ pub(super) async fn run<H>(
 ) where
     H: Handler,
 {
+    let _open = Open::new(&ctx.config.metrics);
     let mut stream: Box<dyn Stream> = match tls {
         None => stream,
         Some(acceptor) => {
@@ -113,6 +131,7 @@ where
             Some(version) => match ctx.auth.authenticate(&hello.credentials) {
                 Err(err) => {
                     tracing::warn!(%peer, client = %hello.client, "authentication failed: {err}");
+                    ctx.config.metrics.auth_failed();
                     refuse(ErrorCode::Unauthorized, err.to_string())
                 }
                 Ok(identity) => {
@@ -182,8 +201,13 @@ where
 
         let (request_id, reply) = match Request::decode(&payload) {
             Ok((id, request)) => {
-                tracing::trace!(%peer, id, op = request.opcode(), "request");
-                if request.min_version() > version {
+                let opcode = request.opcode();
+                let op = super::metrics::Metrics::op_name(opcode);
+                // Everything logged while this request runs, including by the
+                // handler on its own thread, carries these fields.
+                let span = tracing::info_span!("request", %peer, who = %who, op, id);
+                let started = std::time::Instant::now();
+                let reply = if request.min_version() > version {
                     // An operation the agreed version does not have.
                     let error = WireError::new(
                         ErrorCode::BadRequest,
@@ -193,10 +217,28 @@ where
                             request.min_version()
                         ),
                     );
-                    (id, Err(error))
+                    Err(error)
                 } else {
-                    (id, run_blocking(ctx, who, request).await)
+                    run_blocking(ctx, who, request, span.clone()).await
+                };
+                let took = started.elapsed();
+                cfg.metrics.request(opcode, took, &reply);
+                let slow = took > cfg.slow_request && opcode != 12;
+                if slow {
+                    cfg.metrics.slow_request();
                 }
+                let _in = span.enter();
+                match &reply {
+                    Ok(_) if slow => tracing::warn!(ms = took.as_millis() as u64, "slow request"),
+                    Ok(_) => tracing::debug!(ms = took.as_millis() as u64, "request done"),
+                    Err(e) if matches!(e.code, ErrorCode::Internal) => {
+                        tracing::error!(ms = took.as_millis() as u64, error = %e, "request failed")
+                    }
+                    Err(e) => {
+                        tracing::debug!(ms = took.as_millis() as u64, error = %e, "request refused")
+                    }
+                }
+                (id, reply)
             }
             Err(err) => {
                 // A well-framed message we cannot read. Frames delimit
@@ -216,13 +258,20 @@ where
 
 /// Run a request on the blocking pool: operations are synchronous and may wait
 /// on storage or on a ref to move.
-async fn run_blocking<H>(ctx: &Arc<Context<H>>, who: &Identity, request: Request) -> Reply
+async fn run_blocking<H>(
+    ctx: &Arc<Context<H>>,
+    who: &Identity,
+    request: Request,
+    span: tracing::Span,
+) -> Reply
 where
     H: Handler,
 {
     let handler = Arc::clone(&ctx.handler);
     let who = who.clone();
-    match tokio::task::spawn_blocking(move || handler.handle_as(&who, request)).await {
+    match tokio::task::spawn_blocking(move || span.in_scope(|| handler.handle_as(&who, request)))
+        .await
+    {
         Ok(reply) => reply,
         Err(err) => {
             // A panic inside an operation. Report it and keep the connection.

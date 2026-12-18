@@ -164,7 +164,7 @@ Exit criteria: soak, simulation and fault-injection suites pass, and a restore f
 Depends: the phases above, mostly Phase 3 and Phase 6.
 
 - [x] 8.1 Configuration, health checks, graceful shutdown
-- [ ] 8.2 Metrics and tracing across all tiers
+- [x] 8.2 Metrics and tracing across all tiers
 - [ ] 8.3 Rate limiting and quotas
 - [ ] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)
 - [ ] 8.5 Integrity checker (an fsck equivalent: verify hashes and reachability)

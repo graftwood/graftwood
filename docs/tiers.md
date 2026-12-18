@@ -43,6 +43,7 @@ max_connections = 4096
 idle_timeout_secs = 300
 shutdown_grace_secs = 30
 shutdown_delay_secs = 0            # not ready this long before closing
+slow_request_ms = 1000
 [log]
 format = "text"               # or "json"
 ```

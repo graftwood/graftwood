@@ -122,6 +122,9 @@ pub struct LimitsConfig {
     /// serving) before the listeners close, so load balancers stop sending
     /// work first. Zero closes at once.
     pub shutdown_delay_secs: u64,
+    /// A request slower than this is logged as slow and counted, in
+    /// milliseconds. Long polls are exempt.
+    pub slow_request_ms: u64,
     /// Threads available to run requests, which is also the most requests
     /// (including long polls) in flight at once.
     pub max_blocking_threads: usize,
@@ -142,6 +145,7 @@ impl Default for LimitsConfig {
             stall_timeout_secs: net.stall_timeout.as_secs(),
             shutdown_grace_secs: net.shutdown_grace.as_secs(),
             shutdown_delay_secs: 0,
+            slow_request_ms: net.slow_request.as_millis() as u64,
             max_blocking_threads: 512,
             max_blob_bytes: Limits::default().max_blob_bytes,
             max_land_attempts: Limits::default().max_land_attempts,
@@ -549,6 +553,7 @@ impl Config {
             idle_timeout: Duration::from_secs(l.idle_timeout_secs),
             stall_timeout: Duration::from_secs(l.stall_timeout_secs),
             shutdown_grace: Duration::from_secs(l.shutdown_grace_secs),
+            slow_request: Duration::from_millis(l.slow_request_ms),
             ..NetConfig::default()
         }
     }

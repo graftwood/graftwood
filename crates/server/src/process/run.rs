@@ -421,6 +421,8 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
         );
     }
 
+    let net = config.net_config();
+    let net_metrics = Arc::clone(&net.metrics);
     let (stop_tx, stop_rx) = watch::channel(false);
     let draining = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let health_task = match &config.health.listen {
@@ -442,7 +444,22 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
                     .map(|_| ())
                     .map_err(|e| e.to_string())
             });
-            Some(tokio::spawn(health::serve(listener, probe, stop_rx)))
+            let metrics: health::Metrics = {
+                let net_metrics = Arc::clone(&net_metrics);
+                Arc::new(move || {
+                    format!(
+                        "# TYPE graftwood_build_info gauge\ngraftwood_build_info{{tier=\"server\",version=\"{}\"}} 1\n{}",
+                        env!("CARGO_PKG_VERSION"),
+                        net_metrics.render("server")
+                    )
+                })
+            };
+            Some(tokio::spawn(health::serve_with_metrics(
+                listener,
+                probe,
+                Some(metrics),
+                stop_rx,
+            )))
         }
     };
 
@@ -465,9 +482,9 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
                 Arc::new(graftwood_access::PolicyFile::open(path).map_err(|e| e.to_string())?);
             tracing::info!(policy = %path.display(), "permissions are enforced");
             let guarded = Arc::new(crate::access::Guarded::new(server, policy));
-            serve(listeners, guarded, config.net_config(), auth, shutdown).await
+            serve(listeners, guarded, net, auth, shutdown).await
         }
-        None => serve(listeners, server, config.net_config(), auth, shutdown).await,
+        None => serve(listeners, server, net, auth, shutdown).await,
     };
     for hook in hooks {
         hook.stop();

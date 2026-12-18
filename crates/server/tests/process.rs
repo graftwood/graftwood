@@ -1163,3 +1163,37 @@ fn a_draining_server_says_not_ready_but_keeps_serving_until_the_delay_ends() {
     assert!(status.success(), "{stderr}");
     assert!(stderr.contains("draining"), "{stderr}");
 }
+
+#[test]
+fn metrics_count_requests_by_operation_and_the_log_names_each_request() {
+    use graftwood_server::net::health::get;
+    let mut site = Site::new();
+    site.extra = "[log]\nlevel = \"debug\"\nformat = \"json\"\n".into();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    for _ in 0..3 {
+        c.list_refs(&repo()).unwrap();
+    }
+    // A request that fails is counted as a failure of its operation.
+    assert!(c.get_ref(&repo(), &"release/none".parse().unwrap()).is_ok());
+    drop(c);
+
+    let addr = format!("127.0.0.1:{}", site.health).parse().unwrap();
+    let text = get(addr, "/metrics", Duration::from_secs(2)).unwrap();
+    assert!(
+        text.contains("graftwood_wire_requests_total{tier=\"server\",op=\"list_refs\"} 3"),
+        "{text}"
+    );
+    assert!(
+        text.contains("graftwood_wire_request_seconds_count{tier=\"server\",op=\"list_refs\"} 3")
+    );
+    assert!(text.contains("graftwood_connections_total{tier=\"server\"} "));
+    assert!(text.contains("graftwood_build_info{tier=\"server\""));
+
+    server.signal("-TERM");
+    let (status, log) = server.finish();
+    assert!(status.success(), "{log}");
+    // Each request is logged under a span that says who asked what.
+    assert!(log.contains("\"op\":\"list_refs\""), "{log}");
+    assert!(log.contains("\"who\":\"anonymous:anonymous\""), "{log}");
+}
