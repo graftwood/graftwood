@@ -1146,3 +1146,137 @@ fn concurrent_placements_lose_nothing<S: crate::PlacementStore + 'static>(store:
     }
     assert_eq!(store.placements(&r, Blob, &[5; 32]).unwrap().len(), 8 * 25);
 }
+
+// ---------------------------------------------------------------------------
+// Garbage collection support
+
+/// Blob stores that can sweep: listing in ID order with times, renewal on
+/// store, and deletion.
+pub fn blob_sweep<S: BlobStore + 'static>(make: impl Fn() -> S) {
+    let store = make();
+    assert!(store.can_sweep());
+    let r = repo("sweep");
+    let blobs: Vec<Blob> = (0..5)
+        .map(|i| blob(format!("blob {i}").into_bytes()))
+        .collect();
+    let mut ids: Vec<BlobId> = blobs.iter().map(|b| store.put(&r, b).unwrap()).collect();
+    ids.sort_by_key(|id| *id.as_bytes());
+
+    // Everything is listed once, in ID order, in pages.
+    let mut seen = Vec::new();
+    let mut after: Option<BlobId> = None;
+    loop {
+        let page = store.list_blobs(&r, after.as_ref(), 2).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        assert!(page.len() <= 2);
+        after = Some(page.last().unwrap().id);
+        seen.extend(page);
+    }
+    assert_eq!(seen.iter().map(|e| e.id).collect::<Vec<_>>(), ids);
+    let now = crate::unix_now();
+    for entry in &seen {
+        assert!(entry.size > 0);
+        assert!(
+            entry.stored_at <= now && entry.stored_at + 60 >= now,
+            "{entry:?}"
+        );
+    }
+    // Another repository has none of them.
+    assert!(
+        store
+            .list_blobs(&repo("elsewhere"), None, 10)
+            .unwrap()
+            .is_empty()
+    );
+
+    // Deleting removes one, once.
+    assert!(store.delete_blob(&r, &ids[0]).unwrap());
+    assert!(!store.delete_blob(&r, &ids[0]).unwrap());
+    assert!(!store.contains(&r, &ids[0]).unwrap());
+    assert!(store.contains(&r, &ids[1]).unwrap());
+    assert_eq!(store.list_blobs(&r, None, 100).unwrap().len(), 4);
+    // Storing it again brings it back.
+    let again = blobs.iter().find(|b| b.id() == ids[0]).unwrap();
+    store.put(&r, again).unwrap();
+    assert!(store.contains(&r, &ids[0]).unwrap());
+    // Touching something absent is not an error.
+    store.touch(&r, &BlobId::of(b"never stored")).unwrap();
+}
+
+/// Metadata stores that can reclaim changesets and trees.
+pub fn reclaim<S: ChangesetLog + AncestryIndex + TreeStore + crate::Reclaim + 'static>(
+    make: impl Fn() -> S,
+) {
+    let store = make();
+    let r = repo("reclaim");
+    let a = changeset(&[], "a");
+    let b = changeset(&[a.id()], "b");
+    let c = changeset(&[b.id()], "c");
+    for cs in [&a, &b, &c] {
+        store.append(&r, cs).unwrap();
+    }
+
+    let ages = store.changeset_ages(&r, 0, 10).unwrap();
+    assert_eq!(
+        ages.iter().map(|(e, _)| (e.seq, e.id)).collect::<Vec<_>>(),
+        vec![(1, a.id()), (2, b.id()), (3, c.id())]
+    );
+    let now = crate::unix_now();
+    assert!(ages.iter().all(|(_, t)| *t <= now && *t + 60 >= now));
+    assert_eq!(store.changeset_ages(&r, 1, 1).unwrap()[0].0.id, b.id());
+
+    // Removing the newest leaves the others intact and the log has a gap,
+    // and a changeset appended later does not take the removed position.
+    assert_eq!(store.delete_changesets(&r, &[c.id()]).unwrap(), 1);
+    assert_eq!(store.delete_changesets(&r, &[c.id()]).unwrap(), 0);
+    assert!(!store.contains(&r, &c.id()).unwrap());
+    assert_eq!(store.generation(&r, &c.id()).unwrap(), None);
+    assert_eq!(store.parents(&r, &c.id()).unwrap(), None);
+    assert!(store.contains(&r, &b.id()).unwrap());
+    let d = changeset(&[b.id()], "d");
+    let appended = store.append(&r, &d).unwrap();
+    assert_eq!(
+        appended.entry.seq, 4,
+        "a collected position is never reused"
+    );
+    let scanned: Vec<_> = store
+        .scan(&r, 0, 10)
+        .unwrap()
+        .iter()
+        .map(|e| e.seq)
+        .collect();
+    assert_eq!(scanned, vec![1, 2, 4]);
+
+    // Trees: listed in ID order with a time, and removable.
+    let trees: Vec<Tree> = (1..=4).map(|i| tree_with(i, "reclaim")).collect();
+    let mut ids: Vec<_> = trees
+        .iter()
+        .map(|t| store.put_tree(&r, t).unwrap())
+        .collect();
+    ids.sort_by_key(|id| *id.as_bytes());
+    let mut seen = Vec::new();
+    let mut after = None;
+    loop {
+        let page = store.list_trees(&r, after.as_ref(), 3).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        after = Some(page.last().unwrap().0);
+        seen.extend(page);
+    }
+    assert_eq!(seen.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ids);
+    assert!(seen.iter().all(|(_, t)| *t <= now + 5 && *t + 60 >= now));
+    assert_eq!(store.delete_trees(&r, &ids[..2]).unwrap(), 2);
+    assert_eq!(store.delete_trees(&r, &ids[..2]).unwrap(), 0);
+    assert!(!store.contains_tree(&r, &ids[0]).unwrap());
+    assert!(store.contains_tree(&r, &ids[3]).unwrap());
+    assert_eq!(store.list_trees(&r, None, 10).unwrap().len(), 2);
+    assert!(
+        store
+            .list_trees(&repo("other"), None, 10)
+            .unwrap()
+            .is_empty()
+    );
+}

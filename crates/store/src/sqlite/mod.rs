@@ -19,6 +19,7 @@ mod ancestry;
 mod changesets;
 mod derived;
 mod placements;
+mod reclaim;
 mod refs;
 mod trees;
 
@@ -44,6 +45,7 @@ const MIGRATIONS: &[Migration] = &[
     migrate_to_v4,
     migrate_to_v5,
     migrate_to_v6,
+    migrate_to_v7,
 ];
 
 /// The newest schema version this code understands.
@@ -123,6 +125,23 @@ fn migrate_to_v6(tx: &Transaction<'_>) -> rusqlite::Result<()> {
              id   BLOB    NOT NULL,
              path TEXT    NOT NULL,
              PRIMARY KEY (repo, kind, id, path)
+         ) WITHOUT ROWID;",
+    )
+}
+
+/// Add what garbage collection needs: when each changeset was appended and
+/// each tree last stored (existing rows count as new, so they get a full
+/// retention period), and the highest log position ever used, so positions are
+/// never reused after a changeset is collected.
+fn migrate_to_v7(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "ALTER TABLE changesets ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+         UPDATE changesets SET created_at = CAST(strftime('%s', 'now') AS INTEGER);
+         ALTER TABLE trees ADD COLUMN touched_at INTEGER NOT NULL DEFAULT 0;
+         UPDATE trees SET touched_at = CAST(strftime('%s', 'now') AS INTEGER);
+         CREATE TABLE log_seq (
+             repo TEXT    NOT NULL PRIMARY KEY,
+             last INTEGER NOT NULL
          ) WITHOUT ROWID;",
     )
 }

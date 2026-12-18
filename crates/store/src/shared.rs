@@ -43,6 +43,27 @@ impl<T: BlobStore + ?Sized> BlobStore for Arc<T> {
         (**self).put(repo, blob)
     }
 
+    fn can_sweep(&self) -> bool {
+        (**self).can_sweep()
+    }
+
+    fn touch(&self, repo: &RepoId, id: &BlobId) -> Result<(), StoreError> {
+        (**self).touch(repo, id)
+    }
+
+    fn list_blobs(
+        &self,
+        repo: &RepoId,
+        after: Option<&BlobId>,
+        limit: usize,
+    ) -> Result<Vec<crate::BlobEntry>, StoreError> {
+        (**self).list_blobs(repo, after, limit)
+    }
+
+    fn delete_blob(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
+        (**self).delete_blob(repo, id)
+    }
+
     fn get(&self, repo: &RepoId, id: &BlobId) -> Result<Option<Blob>, StoreError> {
         BlobStore::get(&**self, repo, id)
     }

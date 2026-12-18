@@ -1281,3 +1281,61 @@ fn a_bad_quota_is_a_configuration_error() {
     assert_eq!(code, Some(2), "{err}");
     assert!(err.contains("kind:name"), "{err}");
 }
+
+#[test]
+fn the_gc_command_reports_with_a_dry_run_then_removes_unlanded_work() {
+    let mut site = Site::new();
+    let server = site.start(&[]);
+    let mut c = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    // One changeset lands on main; another is created and never landed.
+    let landed = commit(&mut c, b"landed\n", vec![]);
+    c.land(&repo(), &landed, &"main".parse().unwrap()).unwrap();
+    let orphan = commit(&mut c, b"orphan\n", vec![landed]);
+    drop(c);
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    let config = site.path("config.toml");
+    let gc = |args: &[&str]| {
+        let out = site
+            .command()
+            .arg("--config")
+            .arg(&config)
+            .arg("gc")
+            .arg("project")
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    // Nothing is old by the defaults.
+    let (code, out, err) = gc(&[]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("removed 0 unlanded changesets"), "{out}");
+
+    // Told to treat everything as old, a dry run says what would go...
+    let (code, out, err) = gc(&["--dry-run", "--unlanded-days", "0", "--grace-hours", "0"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("would remove 1 unlanded changesets"), "{out}");
+    let (_, again, _) = gc(&["--dry-run", "--unlanded-days", "0", "--grace-hours", "0"]);
+    assert_eq!(out, again, "a dry run changes nothing");
+
+    // ...and the real run does it.
+    let (code, out, err) = gc(&["--unlanded-days", "0", "--grace-hours", "0"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(
+        out.contains("removed 1 unlanded changesets (1 kept)"),
+        "{out}"
+    );
+    let meta = graftwood_store::SqliteStore::open(site.path("data/meta.db")).unwrap();
+    use graftwood_store::ChangesetLog;
+    assert!(meta.contains(&repo(), &landed).unwrap());
+    assert!(!meta.contains(&repo(), &orphan).unwrap());
+
+    let (code, _, err) = gc(&["--unlanded-days", "soon"]);
+    assert_eq!(code, Some(2), "{err}");
+}

@@ -44,6 +44,8 @@ pub struct Config {
     pub limits: LimitsConfig,
     /// Rate limits and quotas per caller (ADR 0054). None by default.
     pub quota: graftwood_net::limiter::Quotas,
+    /// Garbage collection (ADR 0055), run by `graftwood-server gc`.
+    pub gc: GcConfig,
     pub log: Log,
     pub health: Health,
     pub derived: Derived,
@@ -109,6 +111,29 @@ pub enum Blobs {
         #[serde(default)]
         key_prefix: String,
     },
+}
+
+/// What `graftwood-server gc` keeps. Durations are whole days or hours.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct GcConfig {
+    /// Work that was created and never landed is kept this many days.
+    pub unlanded_retention_days: u64,
+    /// A blob or tree nothing uses is kept this many hours after it was last
+    /// written. Longer than a collection takes.
+    pub grace_hours: u64,
+    /// Stop, deleting nothing, past this many live trees and blobs.
+    pub max_marked: usize,
+}
+
+impl Default for GcConfig {
+    fn default() -> Self {
+        Self {
+            unlanded_retention_days: 14,
+            grace_hours: 24,
+            max_marked: 100_000_000,
+        }
+    }
 }
 
 /// Every number here has a safe default. Durations are whole seconds.

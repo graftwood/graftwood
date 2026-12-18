@@ -38,6 +38,12 @@ COMMANDS:
                    Record where every tree and blob of REPO has been put, so
                    the permission policy can check reads by ID. Needed once for
                    data written before permissions existed. Safe to repeat.
+    gc REPO [--dry-run] [--unlanded-days N] [--grace-hours N]
+                   Remove what nothing refers to: changesets that were never
+                   landed (after gc.unlanded_retention_days, 14), and blobs,
+                   trees and derived data nothing uses (after gc.grace_hours,
+                   24). Landed history is never removed. Safe while serving.
+                   --dry-run reports what would go and removes nothing.
     derive WHAT KIND REPO [--batch N]
                    Maintain derived data directly in the stores, with the
                    server stopped or running. WHAT is backfill (compute what
@@ -65,6 +71,12 @@ enum Command {
     Serve,
     Health,
     CheckConfig,
+    Gc {
+        repo: String,
+        dry_run: bool,
+        unlanded_days: Option<u64>,
+        grace_hours: Option<u64>,
+    },
     Derive {
         what: Maintenance,
         kind: String,
@@ -133,6 +145,34 @@ pub fn main() -> ExitCode {
                     kind,
                     days,
                     file,
+                };
+            }
+            "gc" => {
+                let Some(repo) = args.next() else {
+                    return usage_error("gc needs REPO");
+                };
+                let (mut dry_run, mut unlanded_days, mut grace_hours) = (false, None, None);
+                while let Some(flag) = args.next() {
+                    match flag.as_str() {
+                        "--dry-run" => dry_run = true,
+                        "--unlanded-days" | "--grace-hours" => {
+                            let Some(n) = args.next().and_then(|v| v.parse::<u64>().ok()) else {
+                                return usage_error(&format!("{flag} needs a number"));
+                            };
+                            if flag == "--grace-hours" {
+                                grace_hours = Some(n);
+                            } else {
+                                unlanded_days = Some(n);
+                            }
+                        }
+                        other => return usage_error(&format!("unexpected gc argument {other:?}")),
+                    }
+                }
+                command = Command::Gc {
+                    repo,
+                    dry_run,
+                    unlanded_days,
+                    grace_hours,
                 };
             }
             "derive" => {
@@ -206,6 +246,62 @@ pub fn main() -> ExitCode {
                 }
                 Err(e) => {
                     eprintln!("graftwood-server: indexing stopped: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::Gc {
+            repo,
+            dry_run,
+            unlanded_days,
+            grace_hours,
+        } => {
+            let Ok(repo) = RepoId::new(&repo) else {
+                return usage_error(&format!("{repo:?} is not a valid repository name"));
+            };
+            if let Err(e) = config.validate(&secrets) {
+                return usage_error(&e.to_string());
+            }
+            let server = match open_stores(&config, &secrets) {
+                Ok(server) => server,
+                Err(e) => {
+                    eprintln!("graftwood-server: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let opts = crate::gc::GcOptions {
+                unlanded_retention: Duration::from_secs(
+                    unlanded_days.unwrap_or(config.gc.unlanded_retention_days) * 86_400,
+                ),
+                grace: Duration::from_secs(grace_hours.unwrap_or(config.gc.grace_hours) * 3_600),
+                dry_run,
+                max_marked: config.gc.max_marked,
+                ..crate::gc::GcOptions::default()
+            };
+            match server.collect_garbage(&repo, &opts) {
+                Ok(r) => {
+                    let verb = if r.dry_run { "would remove" } else { "removed" };
+                    println!(
+                        "{repo}: {verb} {} unlanded changesets ({} kept), {} trees ({} live), {} blobs ({} live), {} bytes of blobs",
+                        r.changesets_removed,
+                        r.changesets_kept,
+                        r.trees_removed,
+                        r.trees_live,
+                        r.blobs_removed,
+                        r.blobs_live,
+                        r.blob_bytes_freed,
+                    );
+                    if r.blobs_skipped {
+                        println!(
+                            "{repo}: this blob store cannot list or delete blobs, so none were removed: use the bucket's own lifecycle rules"
+                        );
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!(
+                        "graftwood-server: collection stopped, nothing further was removed: {e}"
+                    );
                     ExitCode::FAILURE
                 }
             }

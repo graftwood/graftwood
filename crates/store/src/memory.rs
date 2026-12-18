@@ -25,11 +25,14 @@ struct StoredChangeset {
     seq: u64,
     generation: u64,
     parents: Vec<ChangesetId>,
+    created_at: u64,
 }
 
 #[derive(Default)]
 struct RepoData {
     blobs: HashMap<BlobId, Vec<u8>>,
+    blob_times: HashMap<BlobId, u64>,
+    tree_times: HashMap<TreeId, u64>,
     changesets: HashMap<ChangesetId, StoredChangeset>,
     /// Changeset IDs in append order. Entry `i` has sequence number `i + 1`.
     log: Vec<ChangesetId>,
@@ -71,8 +74,54 @@ impl BlobStore for MemoryStore {
     fn put_frame(&self, repo: &RepoId, id: &BlobId, frame: &[u8]) -> Result<(), StoreError> {
         self.with_repo(repo, |data| {
             data.blobs.entry(*id).or_insert_with(|| frame.to_vec());
+            data.blob_times.insert(*id, crate::unix_now());
         });
         Ok(())
+    }
+
+    fn can_sweep(&self) -> bool {
+        true
+    }
+
+    fn touch(&self, repo: &RepoId, id: &BlobId) -> Result<(), StoreError> {
+        self.with_repo(repo, |data| {
+            if data.blobs.contains_key(id) {
+                data.blob_times.insert(*id, crate::unix_now());
+            }
+        });
+        Ok(())
+    }
+
+    fn list_blobs(
+        &self,
+        repo: &RepoId,
+        after: Option<&BlobId>,
+        limit: usize,
+    ) -> Result<Vec<crate::BlobEntry>, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| {
+                let mut all: Vec<_> = data
+                    .blobs
+                    .iter()
+                    .filter(|(id, _)| after.is_none_or(|a| id.as_bytes() > a.as_bytes()))
+                    .map(|(id, frame)| crate::BlobEntry {
+                        id: *id,
+                        stored_at: data.blob_times.get(id).copied().unwrap_or(0),
+                        size: frame.len() as u64,
+                    })
+                    .collect();
+                all.sort_by_key(|e| *e.id.as_bytes());
+                all.truncate(limit);
+                all
+            })
+            .unwrap_or_default())
+    }
+
+    fn delete_blob(&self, repo: &RepoId, id: &BlobId) -> Result<bool, StoreError> {
+        Ok(self.with_repo(repo, |data| {
+            data.blob_times.remove(id);
+            data.blobs.remove(id).is_some()
+        }))
     }
 
     fn get_frame(&self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>, StoreError> {
@@ -120,6 +169,7 @@ impl ChangesetLog for MemoryStore {
                     seq,
                     generation: generation + 1,
                     parents: changeset.parents().to_vec(),
+                    created_at: crate::unix_now(),
                 },
             );
             Ok(Appended {
@@ -160,6 +210,8 @@ impl ChangesetLog for MemoryStore {
                     .iter()
                     .enumerate()
                     .skip(start)
+                    // A collected changeset leaves a gap in the sequence.
+                    .filter(|(_, id)| data.changesets.contains_key(id))
                     .take(limit)
                     .map(|(i, id)| LogEntry {
                         seq: i as u64 + 1,
@@ -328,6 +380,7 @@ impl TreeStore for MemoryStore {
         let id = tree.id();
         self.with_repo(repo, |data| {
             data.trees.entry(id).or_insert_with(|| tree.encode());
+            data.tree_times.insert(id, crate::unix_now());
         });
         Ok(id)
     }
@@ -349,6 +402,83 @@ impl TreeStore for MemoryStore {
     }
 }
 
+impl crate::Reclaim for MemoryStore {
+    fn changeset_ages(
+        &self,
+        repo: &RepoId,
+        after_seq: u64,
+        limit: usize,
+    ) -> Result<Vec<(LogEntry, u64)>, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| {
+                let start = usize::try_from(after_seq).unwrap_or(usize::MAX);
+                data.log
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .filter_map(|(i, id)| {
+                        data.changesets.get(id).map(|s| {
+                            (
+                                LogEntry {
+                                    seq: i as u64 + 1,
+                                    id: *id,
+                                },
+                                s.created_at,
+                            )
+                        })
+                    })
+                    .take(limit)
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    fn delete_changesets(&self, repo: &RepoId, ids: &[ChangesetId]) -> Result<u64, StoreError> {
+        Ok(self.with_repo(repo, |data| {
+            let mut removed = 0;
+            for id in ids {
+                if data.changesets.remove(id).is_some() {
+                    removed += 1;
+                }
+            }
+            data.derived.retain(|(_, _, cid), _| !ids.contains(cid));
+            removed
+        }))
+    }
+
+    fn list_trees(
+        &self,
+        repo: &RepoId,
+        after: Option<&TreeId>,
+        limit: usize,
+    ) -> Result<Vec<(TreeId, u64)>, StoreError> {
+        Ok(self
+            .read_repo(repo, |data| {
+                let mut all: Vec<_> = data
+                    .trees
+                    .keys()
+                    .filter(|id| after.is_none_or(|a| id.as_bytes() > a.as_bytes()))
+                    .map(|id| (*id, data.tree_times.get(id).copied().unwrap_or(0)))
+                    .collect();
+                all.sort_by_key(|(id, _)| *id.as_bytes());
+                all.truncate(limit);
+                all
+            })
+            .unwrap_or_default())
+    }
+
+    fn delete_trees(&self, repo: &RepoId, ids: &[TreeId]) -> Result<u64, StoreError> {
+        Ok(self.with_repo(repo, |data| {
+            ids.iter()
+                .filter(|id| {
+                    data.tree_times.remove(id);
+                    data.trees.remove(id).is_some()
+                })
+                .count() as u64
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,6 +487,16 @@ mod tests {
     #[test]
     fn blob_store_conforms() {
         conformance::blob_store(MemoryStore::new);
+    }
+
+    #[test]
+    fn blob_sweep_conforms() {
+        conformance::blob_sweep(MemoryStore::new);
+    }
+
+    #[test]
+    fn reclaim_conforms() {
+        conformance::reclaim(MemoryStore::new);
     }
 
     #[test]

@@ -208,6 +208,21 @@ timeout_secs = 10
 
 Before a covered ref is moved or deleted (directly, or by landing on it) the server POSTs `{"event": "ref.gate", "repo", "ref", "old", "new"}` with the `X-Graftwood-Signature` header. Answer 2xx to allow it, or 403 (409, 422) with a reason in the body to refuse: the caller gets `Forbidden` and the reason. Any other answer, or none, holds the move (`Unavailable`, safe to retry). A move that has already happened is not asked about again. `limits.max_land_attempts` (default 64) is how many lost races one landing absorbs before reporting contention. See ADR 0051.
 
+## Garbage collection
+
+```
+graftwood-server --config server.toml gc REPO [--dry-run] [--unlanded-days N] [--grace-hours N]
+```
+
+Removes what nothing refers to (ADR 0055): changesets that were created and never landed once they are older than `gc.unlanded_retention_days` (default 14) and nothing younger builds on them, and the trees, blobs and derived data that only they used, plus blobs uploaded and never used. Landed history is never removed, including history of deleted release branches. It is safe while the server serves: anything written within `gc.grace_hours` (default 24, longer than a run) is kept. Run it from cron, `--dry-run` first. If anything is inconsistent (a ref naming a missing changeset, a tree missing) it stops before deleting. The S3 blob store cannot list blobs yet, so there only changesets and trees are collected and blobs are left to the bucket's lifecycle rules.
+
+```toml
+[gc]
+unlanded_retention_days = 14
+grace_hours = 24
+max_marked = 100000000     # stop, deleting nothing, past this many live trees and blobs
+```
+
 ## Rate limits and quotas
 
 Off by default. Set any of these to limit each caller (identity), the same way on the server, cache and daemon (ADR 0054):
