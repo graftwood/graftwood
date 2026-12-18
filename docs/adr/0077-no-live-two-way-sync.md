@@ -18,6 +18,17 @@ A live mirror is a distributed-systems problem, not a translation problem: each 
 - No new tasks are added to Phase 10 for sync; a future phase can reuse the mapping and `CanReadAll`.
 - The migration guide (10.23) says a mirror is out of scope and gives the batch pattern.
 
+## What a future mirror would need
+
+- **Loop prevention.** Every imported commit already has a mapping (ADR 0068); a mirror must not import an export as new work, and must ignore its own writes on both sides.
+- **Deletion and force-push policy.** Neither side has tombstones today: import reports a rewritten ref and leaves the graftwood ref alone (10.10), and export refuses a target branch that did not come from this history (10.18). A mirror has to decide, not just report.
+- **Conflict policy.** The two histories can diverge; merging them needs a merge strategy on the graftwood side and a conflict report on the git side, not an automatic overwrite.
+- **Ownership.** Which side owns refs, tags and the release branches must be fixed per deployment, or both sides will move the same ref.
+- **Scheduling and visibility.** Retries, backoff, a cursor per direction and metrics for lag are all part of a mirror and none of them is part of a batch import.
+- **Permissions.** A mirror needs read everywhere and write where it lands on both sides; the batch commands ask for less (ADR 0075).
+
+None of that belongs in a migration. A future phase can build on the mapping and the commands, but should do so deliberately.
+
 ## Open
 
 - Whether a future phase builds a mirror, a one-way publisher, or nothing at all.
