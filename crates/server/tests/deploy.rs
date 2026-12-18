@@ -309,6 +309,8 @@ fn every_format_installs_man_pages_completions_and_licences() {
         "/usr/share/fish/vendor_completions.d/gw.fish",
         "/usr/share/licenses/graftwood-client/LICENSE",
         "/usr/share/doc/graftwood-client/copyright",
+        "skills/gw",
+        "/usr/share/graftwood/skills/gw",
     ] {
         assert!(client.contains(needed), "nfpm client missing {needed}");
     }
@@ -320,6 +322,8 @@ fn every_format_installs_man_pages_completions_and_licences() {
         "gw.fish",
         "/usr/local/share/doc/graftwood-client/LICENSE",
         "/usr/local/share/doc/graftwood-client/copyright",
+        "skills/gw",
+        "/usr/local/share/graftwood/skills/gw",
     ] {
         assert!(pkg.contains(needed), "macOS installer missing {needed}");
     }
