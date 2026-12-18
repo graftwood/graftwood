@@ -44,6 +44,7 @@ handshake_timeout_secs = 10
 idle_timeout_secs = 300
 stall_timeout_secs = 60
 shutdown_grace_secs = 30
+shutdown_delay_secs = 0             # report not ready this long before closing
 max_blocking_threads = 512          # also the most requests in flight
 max_blob_bytes = 268435456
 
@@ -52,7 +53,7 @@ level = "info"                      # or a filter: "info,graftwood_server::net=d
 format = "text"                     # or "json"
 
 [health]
-listen = "127.0.0.1:7879"           # GET /healthz; off when unset
+listen = "127.0.0.1:7879"           # /livez, /readyz, /healthz; off when unset
 
 [derived]
 eager = ["skip-list", "path-index"] # types computed as changesets arrive (the default)
@@ -89,7 +90,7 @@ The server refuses to start with a TCP address that is not loopback unless the c
 
 ## Health
 
-`GET /healthz` on `health.listen` answers 200 `ok` when the server can read its metadata store, 503 when it cannot or is shutting down, and 404 or 405 for anything else. The response never carries internal details.
+On `health.listen`, `GET /livez` answers 200 whenever the process runs (restart on failure of this one), and `GET /readyz` (also `/healthz`) answers 200 `ok` when the server can read its metadata store and is not draining, and 503 when it cannot or is (stop sending work on this one). Anything else is 404 or 405. On a shutdown signal the server turns not ready at once and keeps serving for `limits.shutdown_delay_secs` (default 0) so a load balancer can stop sending work before the listeners close; then the grace period for running requests applies as before. The response never carries internal details.
 
 ## Threads
 

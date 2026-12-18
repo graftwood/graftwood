@@ -118,6 +118,10 @@ pub struct LimitsConfig {
     pub idle_timeout_secs: u64,
     pub stall_timeout_secs: u64,
     pub shutdown_grace_secs: u64,
+    /// After a shutdown signal, how long to report not ready (while still
+    /// serving) before the listeners close, so load balancers stop sending
+    /// work first. Zero closes at once.
+    pub shutdown_delay_secs: u64,
     /// Threads available to run requests, which is also the most requests
     /// (including long polls) in flight at once.
     pub max_blocking_threads: usize,
@@ -137,6 +141,7 @@ impl Default for LimitsConfig {
             idle_timeout_secs: net.idle_timeout.as_secs(),
             stall_timeout_secs: net.stall_timeout.as_secs(),
             shutdown_grace_secs: net.shutdown_grace.as_secs(),
+            shutdown_delay_secs: 0,
             max_blocking_threads: 512,
             max_blob_bytes: Limits::default().max_blob_bytes,
             max_land_attempts: Limits::default().max_land_attempts,

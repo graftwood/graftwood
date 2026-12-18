@@ -37,11 +37,12 @@ refresh_secs = 300
 roots = 8
 blob_mb = 256
 [health]
-listen = "127.0.0.1:7890"     # GRAFTWOOD_HEALTH_LISTEN: GET /healthz and GET /metrics
+listen = "127.0.0.1:7890"     # GRAFTWOOD_HEALTH_LISTEN: GET /livez, /readyz (or /healthz) and /metrics
 [limits]
 max_connections = 4096
 idle_timeout_secs = 300
 shutdown_grace_secs = 30
+shutdown_delay_secs = 0            # not ready this long before closing
 [log]
 format = "text"               # or "json"
 ```

@@ -82,12 +82,16 @@ struct Cache {
 
 impl Cache {
     fn start(dir: &tempfile::TempDir, upstream: &str) -> Self {
+        Self::start_with(dir, upstream, "")
+    }
+
+    fn start_with(dir: &tempfile::TempDir, upstream: &str, extra: &str) -> Self {
         let (port, health) = (free_port(), free_port());
         let config: PathBuf = dir.path().join("cache.toml");
         std::fs::write(
             &config,
             format!(
-                "[listen]\ntcp = \"127.0.0.1:{port}\"\n[upstream]\naddress = \"{upstream}\"\nattempts = 2\n[store]\nmemory_mb = 16\n[health]\nlisten = \"127.0.0.1:{health}\"\n"
+                "[listen]\ntcp = \"127.0.0.1:{port}\"\n[upstream]\naddress = \"{upstream}\"\nattempts = 2\n[store]\nmemory_mb = 16\n[health]\nlisten = \"127.0.0.1:{health}\"\n{extra}"
             ),
         )
         .unwrap();
@@ -307,4 +311,30 @@ fn the_cache_reports_its_hit_rate_at_metrics() {
     );
     // Only /healthz and /metrics are answered.
     assert!(graftwood_net::health::get(addr, "/other", Duration::from_secs(2)).is_err());
+}
+
+#[test]
+fn a_draining_cache_says_not_ready_while_it_keeps_serving() {
+    use graftwood_net::health::get;
+    let dir = tempfile::tempdir().unwrap();
+    let mut cache = Cache::start_with(&dir, "127.0.0.1:1", "[limits]\nshutdown_delay_secs = 3\n");
+    cache.wait_healthy().unwrap();
+    let addr = format!("127.0.0.1:{}", cache.health).parse().unwrap();
+    let wait = Duration::from_secs(1);
+    assert!(get(addr, "/readyz", wait).is_ok());
+
+    let child_id = cache.child.as_ref().unwrap().id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &child_id])
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(get(addr, "/readyz", wait).unwrap_err().contains("503"));
+    assert!(get(addr, "/livez", wait).is_ok());
+
+    let (status, err) = cache.terminate();
+    assert!(status.success(), "{err}");
 }

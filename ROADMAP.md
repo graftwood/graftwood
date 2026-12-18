@@ -163,7 +163,7 @@ Goal: safe to run and to recover.
 Exit criteria: soak, simulation and fault-injection suites pass, and a restore from backup is rehearsed.
 Depends: the phases above, mostly Phase 3 and Phase 6.
 
-- [ ] 8.1 Configuration, health checks, graceful shutdown
+- [x] 8.1 Configuration, health checks, graceful shutdown
 - [ ] 8.2 Metrics and tracing across all tiers
 - [ ] 8.3 Rate limiting and quotas
 - [ ] 8.4 Garbage collection of unreferenced blobs and unlanded changesets (there are no packfiles, but orphans still accumulate)

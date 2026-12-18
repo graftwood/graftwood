@@ -422,6 +422,7 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
     }
 
     let (stop_tx, stop_rx) = watch::channel(false);
+    let draining = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let health_task = match &config.health.listen {
         None => None,
         Some(addr) => {
@@ -430,7 +431,11 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
                 .map_err(|e| format!("cannot listen for health checks on {addr}: {e}"))?;
             tracing::info!(%addr, "health endpoint ready");
             let probe_server = Arc::clone(&server);
+            let drain_flag = Arc::clone(&draining);
             let probe: health::Probe = Arc::new(move || {
+                if drain_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err("draining".to_owned());
+                }
                 let repo = RepoId::new("health-probe").expect("a valid name");
                 probe_server
                     .list_refs(&repo)
@@ -443,7 +448,14 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
 
     let shutdown = async {
         wait_for_signal().await;
-        // Tell the health endpoint first, so orchestrators stop sending work.
+        // Say "not ready" first and keep serving for a while, so orchestrators
+        // stop sending work before the listeners close.
+        draining.store(true, std::sync::atomic::Ordering::Relaxed);
+        let delay = config.limits.shutdown_delay_secs;
+        if delay > 0 {
+            tracing::info!(delay_secs = delay, "not ready; draining before closing");
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+        }
         let _ = stop_tx.send(true);
     };
     let hooks = start_webhooks(&config, &secrets, &server)?;

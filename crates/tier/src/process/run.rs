@@ -317,6 +317,7 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
             .map_err(|e| e.to_string())?;
 
     let (stop_tx, stop_rx) = watch::channel(false);
+    let draining = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let health_task = match &config.health.listen {
         None => None,
         Some(addr) => {
@@ -326,7 +327,14 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
             tracing::info!(%addr, "health endpoint ready");
             // A tier that cannot reach the one above is still well: it serves
             // what it has.
-            let probe: health::Probe = Arc::new(|| Ok(()));
+            let drain_flag = Arc::clone(&draining);
+            let probe: health::Probe = Arc::new(move || {
+                if drain_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    Err("draining".to_owned())
+                } else {
+                    Ok(())
+                }
+            });
             let metrics: health::Metrics = {
                 let handler = Arc::clone(&handler);
                 let warm_stats = warmer.as_ref().map(|w| Arc::clone(&w.stats));
@@ -368,6 +376,12 @@ async fn run_async(role: Role, config: Config, secrets: Secrets) -> Result<(), S
 
     let shutdown = async {
         wait_for_signal().await;
+        draining.store(true, std::sync::atomic::Ordering::Relaxed);
+        let delay = config.limits.shutdown_delay_secs;
+        if delay > 0 {
+            tracing::info!(delay_secs = delay, "not ready; draining before closing");
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+        }
         let _ = stop_tx.send(true);
     };
     let summary = serve(
