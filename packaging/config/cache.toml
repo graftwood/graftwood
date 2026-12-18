@@ -1,0 +1,25 @@
+# graftwood-cache package default. It listens on a unix socket and reads
+# through to the local server; set listen.tcp and tls for separate hosts.
+# Secrets: /etc/graftwood/cache.env (GRAFTWOOD_TOKEN, GRAFTWOOD_UPSTREAM_TOKEN).
+
+[listen]
+unix = "/run/graftwood/cache.sock"
+
+[upstream]
+address = "unix:/run/graftwood/server.sock"
+
+[auth]
+tokens = "/etc/graftwood/tokens"
+
+[store]
+memory_mb = 2048
+
+[health]
+listen = "127.0.0.1:7890"
+
+[limits]
+shutdown_grace_secs = 30
+shutdown_delay_secs = 5
+
+[log]
+format = "text"

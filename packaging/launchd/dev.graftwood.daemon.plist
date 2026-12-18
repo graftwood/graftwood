@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.graftwood.daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/graftwood-daemon</string>
+    <string>--config</string>
+    <string>/usr/local/etc/graftwood/daemon.toml</string>
+  </array>
+  <key>UserName</key>
+  <string>_graftwood</string>
+  <key>GroupName</key>
+  <string>_graftwood</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>WorkingDirectory</key>
+  <string>/usr/local/var/lib/graftwood</string>
+  <key>StandardOutPath</key>
+  <string>/usr/local/var/log/graftwood/daemon.log</string>
+  <key>StandardErrorPath</key>
+  <string>/usr/local/var/log/graftwood/daemon.log</string>
+</dict>
+</plist>

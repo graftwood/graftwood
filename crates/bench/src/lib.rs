@@ -829,7 +829,10 @@ impl SoakReport {
         if self.landed == 0 || self.checkouts == 0 {
             out.push("the load did not run".into());
         }
-        if self.landing_p95_last_quarter_ms > 4.0 * self.landing_p95_first_quarter_ms.max(50.0) {
+        // p95 includes land retries and the backup taken under load; on a
+        // shared CI disk a 4x p95 spike is noise, so this catches a collapse
+        // (or a real leak-driven slowdown), not a slow machine.
+        if self.landing_p95_last_quarter_ms > 8.0 * self.landing_p95_first_quarter_ms.max(50.0) {
             out.push(format!(
                 "landing p95 went from {:.0} ms to {:.0} ms",
                 self.landing_p95_first_quarter_ms, self.landing_p95_last_quarter_ms

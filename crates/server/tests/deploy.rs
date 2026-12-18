@@ -7,7 +7,7 @@ mod common {
     pub mod deploy_support;
 }
 
-use common::deploy_support::{Site, check_config, deploy_dir};
+use common::deploy_support::{Site, check_config, deploy_dir, packaging_dir};
 
 const BIN: &str = env!("CARGO_BIN_EXE_graftwood-server");
 
@@ -242,4 +242,55 @@ fn the_compose_file_names_each_tier_and_waits_for_the_one_above() {
         assert!(compose.contains(needed), "missing {needed}");
     }
     assert!(!compose.contains(":latest"));
+}
+
+#[test]
+fn the_packaging_server_config_is_valid() {
+    let site = Site::new();
+    let (ok, out) = check_config(
+        BIN,
+        &site.config_at(&packaging_dir(), "config/server.toml"),
+        &[],
+    );
+    assert!(ok, "{out}");
+}
+
+#[test]
+fn the_packaging_units_and_launchd_plists_are_hardened() {
+    for role in ["server", "cache", "daemon"] {
+        let unit = std::fs::read_to_string(
+            packaging_dir().join(format!("systemd/graftwood-{role}.service")),
+        )
+        .unwrap();
+        for needed in [
+            "NoNewPrivileges=yes",
+            "ProtectSystem=strict",
+            "ProtectHome=yes",
+            "PrivateTmp=yes",
+            "CapabilityBoundingSet=",
+            "KillSignal=SIGTERM",
+        ] {
+            assert!(unit.contains(needed), "{role}: missing {needed}");
+        }
+        assert!(
+            unit.contains(&format!(
+                "/usr/bin/graftwood-{role} --config /etc/graftwood/{role}.toml check-config"
+            )),
+            "{role}: no check-config line"
+        );
+        let plist = std::fs::read_to_string(
+            packaging_dir().join(format!("launchd/dev.graftwood.{role}.plist")),
+        )
+        .unwrap();
+        for needed in [
+            &format!("<string>dev.graftwood.{role}</string>")[..],
+            "<key>RunAtLoad</key>",
+            "<key>KeepAlive</key>",
+            "<string>_graftwood</string>",
+            &format!("/usr/local/bin/graftwood-{role}")[..],
+            &format!("/usr/local/etc/graftwood/{role}.toml")[..],
+        ] {
+            assert!(plist.contains(needed), "{role}: plist missing {needed}");
+        }
+    }
 }

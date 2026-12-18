@@ -1,0 +1,19 @@
+# Default server configuration for the container image (ADR 0084).
+# The image listens plainly on 7878 for a trusted network or a TLS-terminating
+# proxy; mount a TLS-enabled config for anything else. Set GRAFTWOOD_TOKEN.
+[listen]
+tcp = "0.0.0.0:7878"
+allow_insecure = true
+
+[storage]
+database = "/var/lib/graftwood/meta.db"
+
+[storage.blobs]
+kind = "fs"
+path = "/var/lib/graftwood/blobs"
+
+[health]
+listen = "0.0.0.0:7879"
+
+[log]
+format = "json"
