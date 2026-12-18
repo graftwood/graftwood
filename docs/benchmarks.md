@@ -35,6 +35,10 @@ Apple M4 laptop, 10 cores, macOS, release build, repository of 5,000 files of ab
 | Daemon hit rate | 99.95% | above 99% |
 | Cache hit rate, 8 nodes | 87.5% (the ceiling for 8 nodes) | above 99% at 100 or more nodes |
 
+## The soak
+
+`graftwood-bench soak --seconds 1800` runs the fleet under steady mixed load (writers landing changes with a short pause, readers checking out the tip) and reports what changed with time: landing p95 in the first and last quarter, memory and open descriptors at the half-way mark and the end. It passes if nothing failed, latency did not climb (last quarter within four times the first), and neither memory nor descriptors grew through the second half beyond a loose bound (ADR 0063). A 40-second run on the reference machine: 239 landed, 20 checkouts, no errors, landing p95 1.7 s then 1.9 s, memory 20 then 21 MB, descriptors 102 then 55. `cargo test -p graftwood-bench` runs twelve seconds of it and takes a backup half way through, which it restores and checks; `.github/workflows/soak.yml` runs half an hour weekly.
+
 ## What the first run found
 
 - **Landing throughput falls as writers are added**: 22.6 a second with one writer, 8.6 with four, about 3 with sixteen, and the slowest landings take seconds. Every landing is several SQLite commits (blob, trees, changeset, derived data, placements, the ref), each flushed to disk, serialised behind one connection, and a lost race redoes the rebase and its commits. The target is still met many times over, but a monorepo bursting with agents would see long tails. Batching the writes of a creation into one transaction, and not redoing work on a lost race, is the likely cure (roadmap D.4).

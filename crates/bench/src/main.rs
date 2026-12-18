@@ -7,10 +7,10 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use graftwood_bench::{Fleet, checkout, hit_rate, merge_rate};
+use graftwood_bench::{Fleet, checkout, hit_rate, merge_rate, soak};
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: graftwood-bench [merge|checkout|hit-rate|all] [options]
+const USAGE: &str = "usage: graftwood-bench [merge|checkout|hit-rate|soak|all] [options]
 
 OPTIONS:
     --seconds N       How long each timed run lasts (default 10)
@@ -41,7 +41,7 @@ fn main() -> ExitCode {
             v
         };
         match arg.as_str() {
-            "merge" | "checkout" | "hit-rate" | "all" => what = arg,
+            "merge" | "checkout" | "hit-rate" | "soak" | "all" => what = arg,
             "--json" => as_json = true,
             "--seconds" => match number("--seconds") {
                 Some(n) => seconds = n,
@@ -89,7 +89,8 @@ fn main() -> ExitCode {
             }
         }
     }
-    let run = |name: &str| what == "all" || what == name;
+    // `all` is the three target measurements; the soak is run by name.
+    let run = |name: &str| what == name || (what == "all" && name != "soak");
     let duration = Duration::from_secs(seconds);
 
     let fleet = Fleet::start_with(nodes);
@@ -153,6 +154,33 @@ fn main() -> ExitCode {
                 r.rebased,
                 r.retried,
                 r.failed,
+            );
+        }
+    }
+    if run("soak") {
+        let r = soak(&fleet, duration, writers.min(4), jobs.min(4), || {});
+        let problems = r.problems();
+        ok &= problems.is_empty();
+        result["soak"] = r.json();
+        result["soak"]["problems"] = json!(problems);
+        if !as_json {
+            println!(
+                "soak       {:.0}s: {} landed, {} checkouts, {} errors; landing p95 {:.0} -> {:.0} ms; memory {} -> {} MB; descriptors {} -> {}: {}",
+                r.seconds,
+                r.landed,
+                r.checkouts,
+                r.errors,
+                r.landing_p95_first_quarter_ms,
+                r.landing_p95_last_quarter_ms,
+                r.rss_mid_kb / 1024,
+                r.rss_end_kb / 1024,
+                r.fds_mid,
+                r.fds_end,
+                if problems.is_empty() {
+                    "healthy".to_owned()
+                } else {
+                    problems.join("; ")
+                },
             );
         }
     }

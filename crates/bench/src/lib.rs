@@ -136,7 +136,7 @@ fn upstream(role: Role, addr: SocketAddr) -> Arc<ClientUpstream> {
     .expect("the tier above is up")
 }
 
-type StoreServer = Server<FsBlobStore, SqliteStore>;
+pub type StoreServer = Server<FsBlobStore, SqliteStore>;
 type CacheTier = ReadHandler<CachingReader<Arc<ClientUpstream>, MemoryStore>>;
 type DaemonTier = ReadHandler<CachingReader<Arc<ClientUpstream>, DiskStore>>;
 
@@ -289,6 +289,20 @@ impl Fleet {
 
     pub fn scratch(&self) -> &std::path::Path {
         self.dir.path()
+    }
+
+    /// The server, for checks that go behind the wire.
+    pub fn server_handle(&self) -> &Arc<StoreServer> {
+        &self.server_handle
+    }
+
+    /// Where the database and blobs live, for backups.
+    pub fn database_path(&self) -> std::path::PathBuf {
+        self.dir.path().join("meta.db")
+    }
+
+    pub fn blobs_path(&self) -> std::path::PathBuf {
+        self.dir.path().join("blobs")
     }
 }
 
@@ -700,4 +714,255 @@ pub fn hit_rate(fleet: &Fleet, checkouts: usize, new_revision_every: usize) -> H
         daemon: sub(fleet.daemon_counters(), daemon_before),
         cache: sub(fleet.cache_counters(), cache_before),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Soak
+
+/// Memory the process holds, in kilobytes (resident set size), or 0.
+pub fn rss_kb() -> u64 {
+    std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// Open file descriptors in this process, or 0.
+pub fn open_fds() -> u64 {
+    ["/dev/fd", "/proc/self/fd"]
+        .iter()
+        .find_map(|dir| std::fs::read_dir(dir).ok())
+        .map_or(0, |d| d.count() as u64)
+}
+
+#[derive(Clone, Debug)]
+pub struct SoakReport {
+    pub seconds: f64,
+    pub landed: u64,
+    pub checkouts: u64,
+    pub errors: u64,
+    /// p95 landing latency over the first and the last quarter of the run, in
+    /// milliseconds: if it climbs, something is degrading with time.
+    pub landing_p95_first_quarter_ms: f64,
+    pub landing_p95_last_quarter_ms: f64,
+    /// Resident memory and open descriptors when the run was half over and
+    /// when it ended. Growth in the second half is what a leak looks like.
+    pub rss_mid_kb: u64,
+    pub rss_end_kb: u64,
+    pub fds_mid: u64,
+    pub fds_end: u64,
+}
+
+impl SoakReport {
+    pub fn json(&self) -> Value {
+        json!({
+            "seconds": self.seconds,
+            "landed": self.landed,
+            "checkouts": self.checkouts,
+            "errors": self.errors,
+            "landing_p95_first_quarter_ms": self.landing_p95_first_quarter_ms,
+            "landing_p95_last_quarter_ms": self.landing_p95_last_quarter_ms,
+            "rss_mid_kb": self.rss_mid_kb,
+            "rss_end_kb": self.rss_end_kb,
+            "fds_mid": self.fds_mid,
+            "fds_end": self.fds_end,
+        })
+    }
+
+    /// What a healthy soak looks like: no errors, landing latency not
+    /// climbing, memory and descriptors not growing through the second half.
+    /// The bounds are loose on purpose: they catch a leak or a slowdown with
+    /// time, not a slow machine.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.errors > 0 {
+            out.push(format!("{} operations failed", self.errors));
+        }
+        if self.landed == 0 || self.checkouts == 0 {
+            out.push("the load did not run".into());
+        }
+        if self.landing_p95_last_quarter_ms > 4.0 * self.landing_p95_first_quarter_ms.max(50.0) {
+            out.push(format!(
+                "landing p95 went from {:.0} ms to {:.0} ms",
+                self.landing_p95_first_quarter_ms, self.landing_p95_last_quarter_ms
+            ));
+        }
+        if self.rss_mid_kb > 0
+            && self.rss_end_kb > self.rss_mid_kb + self.rss_mid_kb / 3 + 64 * 1024
+        {
+            out.push(format!(
+                "memory grew from {} MB to {} MB in the second half",
+                self.rss_mid_kb / 1024,
+                self.rss_end_kb / 1024
+            ));
+        }
+        if self.fds_end > self.fds_mid + 64 {
+            out.push(format!(
+                "open descriptors grew from {} to {} in the second half",
+                self.fds_mid, self.fds_end
+            ));
+        }
+        out
+    }
+}
+
+/// Steady mixed load for `duration`: `writers` landing changes, with a short
+/// pause between, and `readers` checking out the tip through the daemons,
+/// as a busy repository does all day. `during` runs once, on its own thread,
+/// halfway through, for things that should happen under load (a backup).
+pub fn soak(
+    fleet: &Fleet,
+    duration: Duration,
+    writers: usize,
+    readers: usize,
+    during: impl FnOnce() + Send,
+) -> SoakReport {
+    let started = Instant::now();
+    let deadline = started + duration;
+    let errors = Arc::new(AtomicU64::new(0));
+    let checkouts = Arc::new(AtomicU64::new(0));
+    let (rss_mid, fds_mid) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let mut report = SoakReport {
+        seconds: 0.0,
+        landed: 0,
+        checkouts: 0,
+        errors: 0,
+        landing_p95_first_quarter_ms: 0.0,
+        landing_p95_last_quarter_ms: 0.0,
+        rss_mid_kb: 0,
+        rss_end_kb: 0,
+        fds_mid: 0,
+        fds_end: 0,
+    };
+    std::thread::scope(|scope| {
+        let mut landing = Vec::new();
+        for writer in 0..writers {
+            let (server, errors) = (fleet.server, Arc::clone(&errors));
+            landing.push(scope.spawn(move || {
+                let mut samples: Vec<(Duration, Duration)> = Vec::new(); // (since start, latency)
+                let mut client = Client::connect_tcp(server, &Options::default()).unwrap();
+                let mut n = 0u64;
+                while Instant::now() < deadline {
+                    n += 1;
+                    let t = Instant::now();
+                    let ok = (|| -> Result<(), graftwood_client::ClientError> {
+                        let blob = client.upload_blob(
+                            &repo(),
+                            format!("soak writer {writer} change {n}\n").as_bytes(),
+                        )?;
+                        let tip = client.get_ref(&repo(), &main_ref())?;
+                        let made = client.create_changeset(
+                            &repo(),
+                            NewChangeset {
+                                parents: tip.into_iter().collect(),
+                                changes: vec![Change::Upsert {
+                                    path: RepoPath::new(&format!("soak/w{writer}/c{n}.txt"))
+                                        .unwrap(),
+                                    blob,
+                                    mode: FileMode::Regular,
+                                }],
+                                author: format!("soak-{writer}"),
+                                message: format!("soak {n}"),
+                                timestamp_secs: 1_700_200_000 + n as i64,
+                            },
+                        )?;
+                        match client.land(&repo(), &made.id, &main_ref())? {
+                            LandOutcome::Landed { .. } | LandOutcome::AlreadyLanded { .. } => {
+                                Ok(())
+                            }
+                            other => Err(graftwood_client::ClientError::Protocol(format!(
+                                "{other:?}"
+                            ))),
+                        }
+                    })();
+                    match ok {
+                        Ok(()) => samples.push((started.elapsed(), t.elapsed())),
+                        Err(_) => {
+                            errors.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                samples
+            }));
+        }
+        let mut reading = Vec::new();
+        for reader in 0..readers {
+            let (daemon, server, errors, checkouts) = (
+                fleet.daemons[reader % fleet.daemons.len()],
+                fleet.server,
+                Arc::clone(&errors),
+                Arc::clone(&checkouts),
+            );
+            let scratch = fleet.scratch().join(format!("soak-reader-{reader}"));
+            reading.push(scope.spawn(move || {
+                let mut client = Client::connect_tcp(server, &Options::default()).unwrap();
+                let mut n = 0u64;
+                while Instant::now() < deadline {
+                    n += 1;
+                    let tip = match client.get_ref(&repo(), &main_ref()) {
+                        Ok(Some(tip)) => tip,
+                        _ => {
+                            errors.fetch_add(1, Ordering::Relaxed);
+                            continue;
+                        }
+                    };
+                    let dir = scratch.join(n.to_string());
+                    let result = std::panic::catch_unwind(|| one_checkout(daemon, &tip, &dir));
+                    let _ = std::fs::remove_dir_all(&dir);
+                    match result {
+                        Ok(_) => {
+                            checkouts.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(_) => {
+                            errors.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }));
+        }
+        let during_thread = scope.spawn(move || {
+            std::thread::sleep(duration / 2);
+            during();
+        });
+        // Sample memory and descriptors at the half-way mark.
+        let (rss_mid, fds_mid) = (Arc::clone(&rss_mid), Arc::clone(&fds_mid));
+        let sampler = scope.spawn(move || {
+            std::thread::sleep(duration / 2);
+            rss_mid.store(rss_kb(), Ordering::Relaxed);
+            fds_mid.store(open_fds(), Ordering::Relaxed);
+        });
+        let mut all: Vec<(Duration, Duration)> = Vec::new();
+        for h in landing {
+            all.extend(h.join().unwrap());
+        }
+        for h in reading {
+            h.join().unwrap();
+        }
+        during_thread.join().unwrap();
+        sampler.join().unwrap();
+        let quarter = |from: f64, to: f64| {
+            let mut l = Latencies::default();
+            for (at, took) in &all {
+                let f = at.as_secs_f64() / duration.as_secs_f64();
+                if f >= from && f < to {
+                    l.push(*took);
+                }
+            }
+            l.percentile_ms(95.0)
+        };
+        report.landed = all.len() as u64;
+        report.landing_p95_first_quarter_ms = quarter(0.0, 0.25);
+        report.landing_p95_last_quarter_ms = quarter(0.75, 1.01);
+    });
+    report.seconds = started.elapsed().as_secs_f64();
+    report.checkouts = checkouts.load(Ordering::Relaxed);
+    report.errors = errors.load(Ordering::Relaxed);
+    report.rss_mid_kb = rss_mid.load(Ordering::Relaxed);
+    report.rss_end_kb = rss_kb();
+    report.fds_mid = fds_mid.load(Ordering::Relaxed);
+    report.fds_end = open_fds();
+    report
 }
