@@ -201,7 +201,7 @@ Import (git to graftwood):
 - [x] 10.6 Translate each commit to a changeset: diff against the first parent into `Change`s, map file modes (regular, executable, symlink), and map author, message and timestamp (decide where the timezone and committer go)
 - [x] 10.7 Import blobs with deduplication, enforcing the size limit and verifying IDs (task 1.7)
 - [x] 10.8 Merge commits: map every parent, in order, and decide what the changeset records for the merge (first-parent diff, all parents kept; ADR 0067)
-- [ ] 10.9 Import refs: map `main` and release branches to graftwood refs, and decide what happens to other branches and to tags (refs are rare by design)
+- [x] 10.9 Import refs: map `main` and release branches to graftwood refs, and decide what happens to other branches and to tags (refs are rare by design) (ADR 0071)
 - [ ] 10.10 Incremental import: bring in only commits newer than the last import using the mapping from 10.2, and detect rewritten history or force-pushes instead of silently duplicating
 - [ ] 10.11 Performance and resilience: parallel, batched blob upload, a resumable import that survives interruption, and a benchmark on a large real repository
 - [ ] 10.12 Import verification tool: compare graftwood against git path by path (mode and content hash) at each commit, with a sampled mode for huge histories, and compare first-parent history, blame and diffs on a sample of paths
