@@ -21,3 +21,10 @@ Set `GW_SERVER`, `GW_REPO` and `GW_TOKEN`, add `--json`, and run in any director
 ## Over the protocol
 
 `gw` is a thin client over the operations in `docs/wire.md`, and so is any other program: `DiffAgainstMergeBase`, `MergeBases`, `IsAncestor`, `IsLanded`, `History`, `PathHistory`, `Blame`, `CopiesIn`, `SearchPaths` and `ListUnlanded` need no files on the caller's side. In Rust, `graftwood_client::Client` has a typed method for each (`diff_against_merge_base`, `merge_bases`, `history`, ...). Where permissions are in force (ADR 0048) the answers leave out what the caller may not read.
+
+## Being told: webhooks and polling
+
+CI should not poll for work. Either the server tells it, or it waits on the ref-update log:
+
+- **Webhooks.** Configure `[[events.webhook]]` (see `docs/server.md`) and the server POSTs each matching ref update to your CI system, signed, in order and at least once. Check the signature with HMAC-SHA256 of the raw body under your secret, in constant time (`graftwood_server::webhook::verify` does it), and ignore a `X-Graftwood-Delivery` you have handled. The payload says which ref moved from what to what; follow up with `gw compare` for the details.
+- **Waiting.** `RefUpdates` (`Client::ref_updates`) returns updates after a position and, with a wait, holds the request until one arrives, so a worker can follow `main` without polling and without a public endpoint.

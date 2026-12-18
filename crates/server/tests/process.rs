@@ -904,3 +904,132 @@ fn a_policy_without_authentication_is_a_configuration_mistake() {
     assert_eq!(code, Some(2));
     assert!(stderr.contains("anonymous"), "{stderr}");
 }
+
+#[test]
+fn the_real_server_delivers_a_signed_webhook_when_main_moves() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let receiver = listener.local_addr().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<(String, Vec<u8>)>();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = conn.unwrap();
+            conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            let (head, body) = loop {
+                let n = conn.read(&mut buf).unwrap_or(0);
+                raw.extend_from_slice(&buf[..n]);
+                if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&raw[..end]).to_lowercase();
+                    let len: usize = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length: "))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    while raw.len() < end + 4 + len {
+                        let n = conn.read(&mut buf).unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                    }
+                    break (head, raw[end + 4..].to_vec());
+                }
+                if n == 0 {
+                    break (String::new(), Vec::new());
+                }
+            };
+            let sig = head
+                .lines()
+                .find_map(|l| l.strip_prefix("x-graftwood-signature: "))
+                .unwrap_or("")
+                .to_owned();
+            let _ = write!(
+                conn,
+                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            let _ = tx.send((sig, body));
+        }
+    });
+
+    let mut site = Site::new();
+    site.extra = format!(
+        "[events]\ndir = \"{}\"\n[[events.webhook]]\nname = \"ci\"\nrepo = \"project\"\nurl = \"http://{receiver}/hook\"\nrefs = [\"main\"]\nsecret_env = \"CI_SECRET\"\n",
+        site.path("hooks").display()
+    );
+    let server = site.start(&[("CI_SECRET", "hook-secret")]);
+    let mut client = Client::connect_tcp(("127.0.0.1", site.tcp), &Options::default()).unwrap();
+    let id = commit(&mut client, b"a", vec![]);
+    client
+        .move_ref(
+            &repo(),
+            &graftwood_core::RefName::new("main").unwrap(),
+            None,
+            id,
+            graftwood_proto::MoveMode::FastForwardOnly,
+        )
+        .unwrap();
+    let (sig, body) = rx
+        .recv_timeout(Duration::from_secs(15))
+        .expect("a delivery");
+    let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(value["event"], "ref.created");
+    assert_eq!(value["new"], id.to_hex());
+    assert!(
+        graftwood_server::webhook::verify(b"hook-secret", &body, &sig),
+        "{sig}"
+    );
+    server.signal("-TERM");
+    let (status, stderr) = server.finish();
+    assert!(status.success());
+    assert!(
+        !stderr.contains("hook-secret"),
+        "the secret is never logged"
+    );
+}
+
+#[test]
+fn webhook_configuration_mistakes_are_named() {
+    for (extra, needle) in [
+        (
+            "[[events.webhook]]\nname=\"a\"\nrepo=\"r\"\nurl=\"https://x/\"\n",
+            "events.dir",
+        ),
+        (
+            "[events]\ndir=\"/tmp/h\"\n[[events.webhook]]\nname=\"A B\"\nrepo=\"r\"\nurl=\"https://x/\"\n",
+            "name",
+        ),
+        (
+            "[events]\ndir=\"/tmp/h\"\n[[events.webhook]]\nname=\"a\"\nrepo=\"r\"\nurl=\"ftp://x/\"\n",
+            "http",
+        ),
+        (
+            "[events]\ndir=\"/tmp/h\"\n[[events.webhook]]\nname=\"a\"\nrepo=\"r\"\nurl=\"http://x/\"\n",
+            "secret_env",
+        ),
+        (
+            "[events]\ndir=\"/tmp/h\"\n[[events.webhook]]\nname=\"a\"\nrepo=\"r\"\nurl=\"https://x/\"\nsecret_env=\"NOPE\"\n",
+            "NOPE",
+        ),
+        (
+            "[events]\ndir=\"/tmp/h\"\n[[events.webhook]]\nname=\"a\"\nrepo=\"r\"\nurl=\"https://x/\"\nstart=\"later\"\n",
+            "start",
+        ),
+        (
+            "[events]\ndir=\"/tmp/h\"\n[[events.webhook]]\nname=\"a\"\nrepo=\"r\"\nurl=\"https://x/\"\n[[events.webhook]]\nname=\"a\"\nrepo=\"r\"\nurl=\"https://y/\"\n",
+            "twice",
+        ),
+    ] {
+        let mut site = Site::new();
+        site.extra = extra.to_owned();
+        let config = site.write_config();
+        let (code, stderr) = run_failing(
+            &site,
+            &["--config", config.to_str().unwrap(), "check-config"],
+            &[],
+        );
+        assert_eq!(code, Some(2), "{extra}: {stderr}");
+        assert!(stderr.contains(needle), "{needle}: {stderr}");
+    }
+}
