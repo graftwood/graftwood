@@ -194,7 +194,7 @@ Decisions (each gets an ADR before the code that depends on it):
 - [x] 10.1 Mapping model: how a git commit becomes a changeset (first-parent diff, merge parents kept in order), what is deliberately lost (committer identity, signatures, encoding headers, notes, non-first-parent diffs), and whether graftwood-native history is ever expected to round-trip to the same git SHAs (ADR 0067)
 - [x] 10.2 SHA mapping store: git object ID to changeset ID and back, kept in the metadata store, per repository (ADR 0004), covering both SHA-1 and SHA-256 git repositories and making re-import idempotent (ADR 0068)
 - [x] 10.3 Unrepresentable content policy: non-UTF-8 paths, paths or names over the limits, files over `MAX_BLOB_SIZE`, submodules (gitlinks), case-colliding paths, and git LFS pointers. For each, choose reject, skip with a report, or convert (ADR 0069)
-- [ ] 10.4 Git reader: shell out to `git` plumbing (`cat-file --batch`, `fast-export`) or use a Rust git library. Decide on speed, packfile support, correctness and dependency weight
+- [x] 10.4 Git reader: shell out to `git` plumbing (`cat-file --batch`, `fast-export`) or use a Rust git library. Decide on speed, packfile support, correctness and dependency weight (ADR 0070)
 
 Import (git to graftwood):
 - [ ] 10.5 Read commits in topological order from a local repository or a fetched remote, bounded in memory
