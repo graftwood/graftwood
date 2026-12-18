@@ -243,7 +243,7 @@ Packages:
 - [x] 11.9 `deb` packages: control metadata and dependencies, maintainer scripts (create the service user, never delete data), `conffiles`, systemd units, and a clean `lintian` run (nfpm configs, maintainer scripts, conffiles, Debian copyright/changelog and lintian overrides)
 - [x] 11.10 `rpm` packages: metadata and dependencies, scriptlets, systemd macros, config handling, and a clean `rpmlint` run, built for current Fedora and Enterprise Linux (noreplace configs, changelog, Fedora rpmlintrc; install/remove verified on Fedora 40 and Rocky 9)
 - [x] 11.11 macOS `pkg` installers: component packages and a `distribution.xml`, universal binaries, launchd plists, and an uninstall script, since `pkg` has no uninstaller (pkgbuild/productbuild script, distribution choices, .toml.default preservation, launchd bootstrap, --purge uninstall)
-- [ ] 11.12 Shell completions, man pages and licence files installed to the right place in every format
+- [x] 11.12 Shell completions, man pages and licence files installed to the right place in every format (deb, rpm and pkg; test checks every nfpm config and the macOS script)
 
 Signing:
 - [ ] 11.13 Sign `deb` and `rpm` packages and the repository metadata with GPG, and publish the public key and its fingerprint
