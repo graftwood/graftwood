@@ -45,6 +45,10 @@ pub fn wire_error(err: &ServerError) -> WireError {
         ServerError::MissingBlob(id) => {
             WireError::new(ErrorCode::MissingBlob, message).with_id(*id.as_bytes())
         }
+        ServerError::RefGate { refused: true, .. } => WireError::new(ErrorCode::Forbidden, message),
+        ServerError::RefGate { refused: false, .. } => {
+            WireError::new(ErrorCode::Unavailable, message)
+        }
         ServerError::RefNotAllowed(_) => WireError::new(ErrorCode::RefNotAllowed, message),
         ServerError::RefNotDeletable(_) => WireError::new(ErrorCode::RefNotDeletable, message),
         ServerError::NotFastForward { current, .. } => {

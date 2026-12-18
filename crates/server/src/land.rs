@@ -24,8 +24,18 @@ use crate::{MoveMode, RefMove, Server, ServerError};
 
 pub use graftwood_proto::LandOutcome;
 
-/// How many times a landing starts over after losing a race before giving up.
-const MAX_ATTEMPTS: u32 = 10;
+/// A pause before trying again after losing a race, which grows with the
+/// number of times it has been lost and is randomised, so that landings that
+/// keep colliding stop doing so. The first few retries are immediate.
+fn backoff(attempt: u32) -> Option<std::time::Duration> {
+    use std::hash::{BuildHasher, RandomState};
+    if attempt < 3 {
+        return None;
+    }
+    let ceiling_micros = (u64::from(attempt) * 250).min(10_000);
+    let jitter = RandomState::new().hash_one(attempt) % (ceiling_micros + 1);
+    Some(std::time::Duration::from_micros(jitter))
+}
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
     /// Land the changeset `tip` (and any of its first-parent ancestors that
@@ -43,7 +53,8 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         }
         self.generation_of(repo, tip)?;
 
-        for attempt in 1..=MAX_ATTEMPTS {
+        let max_attempts = self.limits().max_land_attempts;
+        for attempt in 1..=max_attempts {
             let Some(head) = self.get_ref(repo, target)? else {
                 match self.move_ref(repo, target, None, *tip, MoveMode::FastForwardOnly)? {
                     RefMove::Moved { .. } | RefMove::Unchanged => {
@@ -76,11 +87,15 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
                     });
                 }
                 // Someone else landed first. Start again from where it is now.
-                RefMove::Mismatch { .. } => {}
+                RefMove::Mismatch { .. } => {
+                    if let Some(pause) = backoff(attempt) {
+                        std::thread::sleep(pause);
+                    }
+                }
             }
         }
         Ok(LandOutcome::Contended {
-            attempts: MAX_ATTEMPTS,
+            attempts: max_attempts,
         })
     }
 }
@@ -272,11 +287,10 @@ mod tests {
         server.land(&repo(), &base, &main_ref()).unwrap();
         let work = make(&server, &[base], &[("w", "w")], &[], "work");
         server.meta().lose_swaps.store(1000, Ordering::SeqCst);
+        let attempts = server.limits().max_land_attempts;
         assert_eq!(
             server.land(&repo(), &work, &main_ref()).unwrap(),
-            LandOutcome::Contended {
-                attempts: MAX_ATTEMPTS
-            }
+            LandOutcome::Contended { attempts }
         );
         assert_eq!(server.get_ref(&repo(), &main_ref()).unwrap(), Some(base));
         // Trying again once the contention clears works.

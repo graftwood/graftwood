@@ -42,6 +42,8 @@ pub enum ServerError {
         limit: usize,
         got: usize,
     },
+    /// A gate would not let the ref move, or could not be asked.
+    RefGate { refused: bool, reason: String },
     /// Only `main` and `release/*` may be refs.
     RefNotAllowed(RefName),
     /// `main` is permanent and cannot be deleted.
@@ -91,6 +93,21 @@ impl fmt::Display for ServerError {
             Self::InvalidChangeset(err) => write!(f, "invalid changeset: {err}"),
             Self::TooLong { what, limit, got } => {
                 write!(f, "{what} is {got} bytes, the limit is {limit}")
+            }
+            Self::RefGate {
+                refused: true,
+                reason,
+            } => {
+                write!(f, "a gate refused this move: {reason}")
+            }
+            Self::RefGate {
+                refused: false,
+                reason,
+            } => {
+                write!(
+                    f,
+                    "a gate could not be asked, so the ref did not move: {reason}"
+                )
             }
             Self::RefNotAllowed(name) => {
                 write!(

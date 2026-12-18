@@ -17,6 +17,7 @@ pub mod derive;
 pub mod diff;
 pub mod dispatch;
 pub mod error;
+pub mod gate;
 pub mod graph;
 pub mod history;
 pub mod idempotency;
@@ -73,6 +74,8 @@ pub struct Server<B, M> {
     ref_signal: signal::RefSignal,
     /// Derived-data types computed as soon as a changeset is created.
     eager: Vec<derive::EagerHook<B, M>>,
+    /// Asked before a ref moves.
+    gate: Option<Arc<dyn gate::RefGate>>,
 }
 
 impl<B: BlobStore, M: MetaStore> Server<B, M> {
@@ -83,7 +86,14 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
             limits: Limits::default(),
             ref_signal: signal::RefSignal::default(),
             eager: Vec::new(),
+            gate: None,
         }
+    }
+
+    /// Ask `gate` before any ref moves or is deleted (ADR 0051).
+    pub fn with_ref_gate(mut self, gate: Arc<dyn gate::RefGate>) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     /// Replace the request limits. Values the format forbids are lowered to

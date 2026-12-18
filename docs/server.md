@@ -191,3 +191,16 @@ start      = "now"                     # "beginning" for a webhook that has neve
 ```
 
 Each ref update that matches is sent as a POST with a JSON body (`event`, `repo`, `ref`, `seq`, `old`, `new` and the new tip's `changeset` summary) and the headers `X-Graftwood-Event`, `X-Graftwood-Delivery` (the same on every retry) and `X-Graftwood-Signature: sha256=...`, an HMAC-SHA256 of the body under the secret. Answer 2xx to accept it. Anything else, or no answer, is retried with a growing pause, and later updates wait, so the order holds. After `give_up_after_secs` (a day by default) an update that still fails is appended to `<name>.dead` in the events directory and delivery goes on. The position is `<name>.state`; deleting it makes the webhook start again as if new. Deliveries are at least once: use `X-Graftwood-Delivery` to ignore repeats. Run webhooks on one server instance, or every instance delivers every update. Webhooks bypass the permission policy; give `paths = true` only to receivers allowed to see the paths. See ADR 0050 and `docs/ci.md`.
+
+## Gating release refs
+
+```toml
+[[gate]]
+refs       = ["release/*"]                  # all refs if empty; `main` is not gated unless listed
+url        = "https://ci.example.com/gate"
+secret_env = "GATE_SECRET"                  # signs the question, as for webhooks
+fail_open  = false                          # true lets moves through when the gate cannot be asked
+timeout_secs = 10
+```
+
+Before a covered ref is moved or deleted (directly, or by landing on it) the server POSTs `{"event": "ref.gate", "repo", "ref", "old", "new"}` with the `X-Graftwood-Signature` header. Answer 2xx to allow it, or 403 (409, 422) with a reason in the body to refuse: the caller gets `Forbidden` and the reason. Any other answer, or none, holds the move (`Unavailable`, safe to retry). A move that has already happened is not asked about again. `limits.max_land_attempts` (default 64) is how many lost races one landing absorbs before reporting contention. See ADR 0051.

@@ -345,6 +345,29 @@ fn open_stores(config: &Config, secrets: &Secrets) -> Result<Store, String> {
         }
     };
     let mut server = Server::new(blobs, meta).with_limits(config.server_limits());
+    if !config.gate.is_empty() {
+        let gates = config
+            .gate
+            .iter()
+            .map(|g| crate::gate::HttpGate {
+                refs: g.refs.clone(),
+                url: g.url.clone(),
+                secret: g
+                    .secret_env
+                    .as_deref()
+                    .and_then(|var| secrets.named(var))
+                    .map(|s| s.as_bytes().to_vec()),
+                fail_open: g.fail_open,
+            })
+            .collect();
+        let timeout = config
+            .gate
+            .iter()
+            .filter_map(|g| g.timeout_secs)
+            .max()
+            .map_or(Duration::from_secs(10), Duration::from_secs);
+        server = server.with_ref_gate(Arc::new(crate::gate::Gates::http(gates, timeout)));
+    }
     for kind in &config.derived.eager {
         server = match kind.as_str() {
             "skip-list" => server.with_eager::<crate::skiplist::Skips>(),

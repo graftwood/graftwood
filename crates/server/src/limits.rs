@@ -39,6 +39,12 @@ pub struct Limits {
     /// Most tree entries one path search visits. A call that reaches it
     /// returns what it found with a cursor to continue from.
     pub max_search_scan: usize,
+    /// How many times one landing starts over after losing a race for the ref
+    /// before it gives up and says so. Every lost race means another landing
+    /// won, so the system as a whole always makes progress; this only bounds
+    /// how long one caller waits. It should exceed the number of landings that
+    /// can be racing at once (ADR 0051).
+    pub max_land_attempts: u32,
 }
 
 impl Default for Limits {
@@ -57,6 +63,7 @@ impl Default for Limits {
             max_derive_steps: 100_000,
             max_path_scan: 100_000,
             max_search_scan: 200_000,
+            max_land_attempts: 64,
         }
     }
 }
@@ -65,6 +72,7 @@ impl Limits {
     /// These limits with every value brought inside what the format allows.
     pub(crate) fn clamped(mut self) -> Self {
         self.max_blob_bytes = self.max_blob_bytes.min(MAX_BLOB_SIZE);
+        self.max_land_attempts = self.max_land_attempts.max(1);
         self
     }
 }

@@ -112,7 +112,7 @@ impl Drop for Running {
     }
 }
 
-fn matches(patterns: &[String], name: &str) -> bool {
+pub(crate) fn matches(patterns: &[String], name: &str) -> bool {
     patterns.is_empty()
         || patterns.iter().any(|p| match p.strip_suffix("/*") {
             Some(prefix) => name
@@ -122,7 +122,7 @@ fn matches(patterns: &[String], name: &str) -> bool {
         })
 }
 
-fn sign(secret: &[u8], body: &[u8]) -> String {
+pub(crate) fn sign(secret: &[u8], body: &[u8]) -> String {
     let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret);
     let tag = ring::hmac::sign(&key, body);
     let hex: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
@@ -171,8 +171,17 @@ fn write_cursor(path: &Path, seq: u64) -> std::io::Result<()> {
 /// Where to send a request: a seam so the loop can be tested without sockets,
 /// though the tests that matter use a real receiver.
 pub trait Sender: Send + Sync {
-    /// POST `body`, returning the HTTP status, or why no status came back.
-    fn post(&self, url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<u16, String>;
+    /// POST `body`, returning the HTTP status and the start of the answer, or
+    /// why no answer came back.
+    fn post(&self, url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<Answer, String>;
+}
+
+/// What a receiver said.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    pub status: u16,
+    /// The first part of the body, enough for a reason.
+    pub body: String,
 }
 
 pub struct HttpSender {
@@ -196,13 +205,22 @@ impl HttpSender {
 }
 
 impl Sender for HttpSender {
-    fn post(&self, url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<u16, String> {
+    fn post(&self, url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<Answer, String> {
         let mut request = self.agent.post(url);
         for (name, value) in headers {
             request = request.header(*name, value.as_str());
         }
         match request.send(body) {
-            Ok(response) => Ok(response.status().as_u16()),
+            Ok(mut response) => {
+                let status = response.status().as_u16();
+                let body = response
+                    .body_mut()
+                    .with_config()
+                    .limit(2048)
+                    .read_to_string()
+                    .unwrap_or_default();
+                Ok(Answer { status, body })
+            }
             Err(e) => Err(e.to_string()),
         }
     }
@@ -396,12 +414,12 @@ impl<B: BlobStore + 'static, M: MetaStore + 'static> Worker<B, M> {
         loop {
             attempt += 1;
             let why = match self.sender.post(&self.hook.url, &headers, &body) {
-                Ok(status) if (200..300).contains(&status) => {
+                Ok(Answer { status, .. }) if (200..300).contains(&status) => {
                     self.stats.delivered.fetch_add(1, Ordering::Relaxed);
                     tracing::info!(webhook = %self.hook.name, %delivery, attempt, "delivered");
                     return true;
                 }
-                Ok(status) => format!("the receiver answered {status}"),
+                Ok(Answer { status, .. }) => format!("the receiver answered {status}"),
                 Err(e) => e,
             };
             self.stats.failed_attempts.fetch_add(1, Ordering::Relaxed);

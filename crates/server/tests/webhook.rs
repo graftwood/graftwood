@@ -1,10 +1,8 @@
 //! Webhooks deliver ref updates to a real HTTP receiver (task 7.5, ADR 0050).
 
-use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use graftwood_core::{Change, ChangesetId, FileMode, RefName, RepoId, RepoPath};
@@ -12,120 +10,12 @@ use graftwood_proto::{MoveMode, NewChangeset};
 use graftwood_server::InMemoryServer;
 use graftwood_server::webhook::{HttpSender, Timing, Webhook, start, verify};
 
+mod common;
+
+use common::*;
+
 fn repo() -> RepoId {
     RepoId::new("mono").unwrap()
-}
-
-#[derive(Clone, Debug)]
-struct Received {
-    headers: HashMap<String, String>,
-    body: Vec<u8>,
-}
-
-/// A receiver that answers from a script and remembers what it was sent.
-struct Receiver {
-    addr: SocketAddr,
-    seen: Arc<Mutex<Vec<Received>>>,
-    /// Statuses to answer with, oldest first; 200 once it runs out.
-    script: Arc<Mutex<Vec<u16>>>,
-    stop: Arc<AtomicBool>,
-}
-
-impl Receiver {
-    fn start() -> Self {
-        Self::start_on("127.0.0.1:0")
-    }
-
-    fn start_on(addr: &str) -> Self {
-        let listener = TcpListener::bind(addr).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let addr = listener.local_addr().unwrap();
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let script = Arc::new(Mutex::new(Vec::<u16>::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (s, sc, st) = (Arc::clone(&seen), Arc::clone(&script), Arc::clone(&stop));
-        std::thread::spawn(move || {
-            while !st.load(Ordering::SeqCst) {
-                let Ok((mut conn, _)) = listener.accept() else {
-                    std::thread::sleep(Duration::from_millis(5));
-                    continue;
-                };
-                conn.set_nonblocking(false).unwrap();
-                conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-                let mut raw = Vec::new();
-                let mut buf = [0u8; 4096];
-                let (headers, body) = loop {
-                    let n = conn.read(&mut buf).unwrap_or(0);
-                    if n == 0 {
-                        break (HashMap::new(), Vec::new());
-                    }
-                    raw.extend_from_slice(&buf[..n]);
-                    if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-                        let head = String::from_utf8_lossy(&raw[..end]).into_owned();
-                        let headers: HashMap<String, String> = head
-                            .lines()
-                            .skip(1)
-                            .filter_map(|l| l.split_once(": "))
-                            .map(|(k, v)| (k.to_ascii_lowercase(), v.to_owned()))
-                            .collect();
-                        let len: usize = headers
-                            .get("content-length")
-                            .and_then(|v| v.parse().ok())
-                            .unwrap_or(0);
-                        while raw.len() < end + 4 + len {
-                            let n = conn.read(&mut buf).unwrap_or(0);
-                            if n == 0 {
-                                break;
-                            }
-                            raw.extend_from_slice(&buf[..n]);
-                        }
-                        break (headers, raw[end + 4..].to_vec());
-                    }
-                };
-                let status = {
-                    let mut script = sc.lock().unwrap();
-                    if script.is_empty() {
-                        200
-                    } else {
-                        script.remove(0)
-                    }
-                };
-                s.lock().unwrap().push(Received { headers, body });
-                let _ = write!(
-                    conn,
-                    "HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                );
-            }
-        });
-        Self {
-            addr,
-            seen,
-            script,
-            stop,
-        }
-    }
-
-    fn url(&self) -> String {
-        format!("http://{}/hook", self.addr)
-    }
-
-    fn seen(&self) -> Vec<Received> {
-        self.seen.lock().unwrap().clone()
-    }
-
-    fn wait_for(&self, n: usize) -> Vec<Received> {
-        let until = Instant::now() + Duration::from_secs(10);
-        while self.seen.lock().unwrap().len() < n && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        self.seen()
-    }
-}
-
-impl Drop for Receiver {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-    }
 }
 
 fn fast() -> Timing {
