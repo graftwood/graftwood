@@ -23,6 +23,11 @@ use serde_json::json;
 
 use crate::Server;
 
+/// The version of the webhook and gate payloads. Fields may be added within
+/// a version; one is never removed or changed in meaning without a new
+/// version (ADR 0052).
+pub const PAYLOAD_VERSION: u32 = 1;
+
 /// One endpoint to tell.
 #[derive(Clone)]
 pub struct Webhook {
@@ -378,6 +383,7 @@ impl<B: BlobStore + 'static, M: MetaStore + 'static> Worker<B, M> {
             Some(v)
         });
         let body = json!({
+            "version": PAYLOAD_VERSION,
             "event": event,
             "repo": self.hook.repo.as_str(),
             "ref": update.name.as_str(),

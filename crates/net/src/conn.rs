@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use graftwood_proto::wire::{
-    ClientHello, ErrorCode, FrameError, Reply, Request, SUPPORTED_VERSIONS, ServerHello, WireError,
-    encode_reply,
+    ClientHello, DEPRECATED_VERSIONS, ErrorCode, FrameError, Reply, Request, SUPPORTED_VERSIONS,
+    ServerHello, WireError, encode_reply,
 };
 use tokio::time::timeout;
 
@@ -117,6 +117,12 @@ where
                 }
                 Ok(identity) => {
                     tracing::info!(%peer, client = %hello.client, version, who = %identity, "client accepted");
+                    if DEPRECATED_VERSIONS.contains(&version) {
+                        tracing::warn!(
+                            %peer, client = %hello.client, version, who = %identity,
+                            "this client speaks protocol version {version}, which is deprecated and will be removed: upgrade it"
+                        );
+                    }
                     who = Some(identity);
                     ServerHello::Accepted {
                         version,

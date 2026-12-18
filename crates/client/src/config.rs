@@ -331,6 +331,7 @@ impl ClientConfig {
             client_name: format!("gw {}", env!("CARGO_PKG_VERSION")),
             credentials: self.token.clone().unwrap_or_default().into_bytes(),
             timeout: Some(self.timeout),
+            max_version: None,
         }
     }
 

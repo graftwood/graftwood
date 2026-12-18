@@ -161,4 +161,6 @@ Every field is bounded by the bytes that are actually in the message. A count th
 
 ## Changing the protocol
 
+The full policy (what may change within a version, how long a version is supported, the upgrade order) is in `docs/compatibility.md`.
+
 A change that alters the meaning of an existing byte string needs a new protocol version, and the server keeps speaking the old one for as long as it supports it. New operations get new numbers and are added in a new version, so an old client never sees a number it does not know. The version is negotiated in the hello.

@@ -19,6 +19,12 @@ use crate::types::*;
 /// Protocol versions this crate speaks.
 pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2];
 
+/// Supported versions that are to be removed (ADR 0052). A server logs a
+/// warning when a client negotiates one, so operators can find old clients
+/// before the version goes. A version is listed for at least two releases
+/// before it is removed from [`SUPPORTED_VERSIONS`].
+pub const DEPRECATED_VERSIONS: &[u16] = &[];
+
 /// The marker that opens every hello, so a stray connection is recognised.
 pub const MAGIC: &[u8] = b"graftwood-rpc";
 

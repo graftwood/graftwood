@@ -74,6 +74,7 @@ impl ClientUpstream {
             client_name: me.announcement(),
             credentials: config.token.clone().unwrap_or_default().into_bytes(),
             timeout: Some(config.timeout),
+            max_version: None,
         };
         let factory: Factory = Box::new(move || {
             let client = match &config.addr {

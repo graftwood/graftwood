@@ -110,6 +110,10 @@ fn each_update_is_delivered_once_in_order_with_a_signature_the_receiver_can_chec
         (Some("ref.created"), Some("ref.moved"))
     );
     assert_eq!((a["seq"].as_u64(), b["seq"].as_u64()), (Some(1), Some(2)));
+    assert_eq!(
+        a["version"], 1,
+        "payloads say which version of the format they are"
+    );
     assert_eq!(a["old"], serde_json::Value::Null);
     assert_eq!(
         (b["old"].as_str(), b["new"].as_str()),
