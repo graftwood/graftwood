@@ -172,6 +172,8 @@ jobs:
           for arch in amd64 arm64; do
             PACKAGERS="deb rpm" TAG=v0.0.0-dev ARCH="$arch" DIST=dist \
               GW_DOCS_BIN=dist/amd64/gw OUT=release packaging/build-packages.sh
+            PACKAGERS="deb rpm" TAG=v0.0.9 ARCH="$arch" DIST=dist \
+              GW_DOCS_BIN=dist/amd64/gw OUT=previous packaging/build-packages.sh
           done
       - name: Lint packages
         run: |
@@ -181,6 +183,8 @@ jobs:
           lintian --tag-display-limit 0 release/*.deb
           docker run --rm -v "$PWD/release:/pkgs:ro" -v "$PWD/lint:/lint:ro" fedora:40 \
             sh -c 'dnf install -y -q rpmlint >/dev/null 2>&1 && rpmlint -r /lint/rpmlintrc /pkgs/*.rpm'
+      - name: Install, upgrade, remove and purge in containers
+        run: ARTIFACTS=release PREVIOUS=previous ARCH=amd64 CONTAINER=docker scripts/release/test-install.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: packages-linux-unsigned
@@ -259,6 +263,10 @@ jobs:
             PACKAGERS="deb rpm" TAG="$GITHUB_REF_NAME" ARCH="$arch" DIST=dist \
               GW_DOCS_BIN=dist/amd64/gw OUT=release packaging/build-packages.sh
           done
+          PACKAGERS="deb rpm" TAG=v0.0.9 ARCH=amd64 DIST=dist \
+            GW_DOCS_BIN=dist/amd64/gw OUT=previous packaging/build-packages.sh
+      - name: Install, upgrade, remove and purge in containers
+        run: ARTIFACTS=release PREVIOUS=previous ARCH=amd64 CONTAINER=docker scripts/release/test-install.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-linux

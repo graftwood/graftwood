@@ -256,7 +256,7 @@ Pipeline:
 - [x] 11.18 Package repositories: decide where `apt` and `yum` repositories are hosted, generate and sign their metadata, and document `apt install` and `dnf install` for users (GitHub Pages apt/rpm repositories, `scripts/release/publish-repo.sh`, signed Release/InRelease/repomd, `docs/install.md`; ADR 0082)
 
 Testing:
-- [ ] 11.19 Container install tests on supported Debian, Ubuntu, Fedora and Rocky or Alma releases: install, start the services, upgrade from the previous release, remove, purge, and confirm that data survives everything except an explicit purge
+- [x] 11.19 Container install tests on supported Debian, Ubuntu, Fedora and Rocky or Alma releases: install, start the services, upgrade from the previous release, remove, purge, and confirm that data survives everything except an explicit purge (scripts/release/test-install.sh runs install/upgrade/start/remove/purge on Debian 12, Ubuntu 22.04/24.04, Fedora 40, Rocky 9 and Alma 9 in the packaging jobs)
 - [ ] 11.20 macOS install test on a CI runner: install the `pkg`, run `gw --version`, load and unload the launchd service, run the uninstall script, and confirm Gatekeeper accepts the signed and notarized installer
 - [ ] 11.21 Upgrade and downgrade tests tied to the storage format version (Phase 2): a package upgrade never migrates data destructively, and a downgrade refuses clearly when the data is newer than the binary
 
