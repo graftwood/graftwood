@@ -9,7 +9,7 @@ use std::time::Duration;
 use graftwood_client::config::ServerAddr;
 use graftwood_client::pool::RetryPolicy;
 use graftwood_client::{Client, ClientError, Options};
-use graftwood_net::{AllowAll, Handler, Listener, NetConfig, serve};
+use graftwood_net::{AllowAll, Authenticator, Handler, Identity, Listener, NetConfig, serve};
 use graftwood_proto::wire::{Reply, Request};
 use graftwood_tier::{ClientUpstream, Role, UpstreamConfig};
 use tokio::sync::oneshot;
@@ -36,6 +36,37 @@ impl Node {
                         ..NetConfig::default()
                     };
                     serve(vec![listener], handler, config, Arc::new(AllowAll), async {
+                        let _ = rx.await;
+                    })
+                    .await;
+                });
+        });
+        Self {
+            addr: ready_rx.recv().unwrap(),
+            stop: Some(tx),
+            thread: Some(thread),
+        }
+    }
+
+    /// Start with the given way of checking who connects.
+    pub fn start_auth<H: Handler>(
+        role: Role,
+        handler: Arc<H>,
+        auth: Arc<dyn Authenticator>,
+    ) -> Self {
+        let (tx, rx) = oneshot::channel::<()>();
+        let (ready, ready_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(async move {
+                    let listener = Listener::tcp("127.0.0.1:0").await.unwrap();
+                    ready.send(listener.local_addr().unwrap()).unwrap();
+                    let config = NetConfig {
+                        server_name: role.announcement(),
+                        ..NetConfig::default()
+                    };
+                    serve(vec![listener], handler, config, auth, async {
                         let _ = rx.await;
                     })
                     .await;
@@ -171,6 +202,10 @@ impl<H> Counting<H> {
 
 impl<H: Handler> Handler for Counting<H> {
     fn handle(&self, request: Request) -> Reply {
+        self.handle_as(&Identity::anonymous(), request)
+    }
+
+    fn handle_as(&self, who: &Identity, request: Request) -> Reply {
         self.by_op[usize::from(request.opcode())].fetch_add(1, Ordering::SeqCst);
         self.total.fetch_add(1, Ordering::SeqCst);
         let now = self.current.fetch_add(1, Ordering::SeqCst) + 1;
@@ -179,7 +214,7 @@ impl<H: Handler> Handler for Counting<H> {
         if request.opcode() >= 1 && request.opcode() <= 4 {
             std::thread::sleep(delay);
         }
-        let reply = self.inner.handle(request);
+        let reply = self.inner.handle_as(who, request);
         self.current.fetch_sub(1, Ordering::SeqCst);
         reply
     }

@@ -1,7 +1,11 @@
 //! Answering object requests for the transport.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use graftwood_access::{Perm, PolicyFile};
 use graftwood_core::{BlobId, Changeset, ChangesetId, RepoId, Tree, TreeId};
-use graftwood_net::Handler;
+use graftwood_net::{Handler, Identity};
 use graftwood_proto::wire::{ErrorCode, Reply, Request, Response, WireError};
 
 use graftwood_client::ClientError;
@@ -25,11 +29,47 @@ pub trait ObjectReader: Send + Sync + 'static {
 /// so it refuses them and says where to send them.
 pub struct ReadHandler<R> {
     reader: R,
+    policy: Option<Arc<PolicyFile>>,
+    denied: AtomicU64,
 }
 
 impl<R: ObjectReader> ReadHandler<R> {
     pub fn new(reader: R) -> Self {
-        Self { reader }
+        Self {
+            reader,
+            policy: None,
+            denied: AtomicU64::new(0),
+        }
+    }
+
+    /// Serve only callers the policy lets read the whole of a repository
+    /// (ADR 0049). A tier holds objects by ID and cannot tell where in the
+    /// repository one was found, so it cannot serve a caller with partial
+    /// access: that caller is told to read from the server, which can.
+    pub fn with_policy(mut self, policy: Arc<PolicyFile>) -> Self {
+        self.policy = Some(policy);
+        self
+    }
+
+    /// How many requests were refused by the policy.
+    pub fn denied(&self) -> u64 {
+        self.denied.load(Ordering::Relaxed)
+    }
+
+    fn permitted(&self, who: &Identity, repo: &RepoId) -> Result<(), WireError> {
+        let Some(policy) = &self.policy else {
+            return Ok(());
+        };
+        if policy.current().allows_everywhere(who, repo, Perm::Read) {
+            return Ok(());
+        }
+        self.denied.fetch_add(1, Ordering::Relaxed);
+        Err(WireError::new(
+            ErrorCode::Forbidden,
+            format!(
+                "this tier serves only callers who may read all of {repo}, and {who} may not: read from the server"
+            ),
+        ))
     }
 
     pub fn reader(&self) -> &R {
@@ -51,7 +91,19 @@ fn failure(err: &ClientError) -> WireError {
 }
 
 impl<R: ObjectReader> Handler for ReadHandler<R> {
+    /// A request with no identity is an anonymous one.
     fn handle(&self, request: Request) -> Reply {
+        self.handle_as(&Identity::anonymous(), request)
+    }
+
+    fn handle_as(&self, who: &Identity, request: Request) -> Reply {
+        match &request {
+            Request::GetChangeset { repo, .. }
+            | Request::GetRootTree { repo, .. }
+            | Request::GetTree { repo, .. }
+            | Request::GetBlob { repo, .. } => self.permitted(who, repo)?,
+            _ => {}
+        }
         match request {
             Request::Ping => Ok(Response::Pong),
             Request::GetChangeset { repo, id } => self
@@ -113,6 +165,13 @@ impl<U: crate::Upstream + 'static> ObjectReader for PassThrough<U> {
 impl<R: crate::metrics::Metered> crate::metrics::Metered for ReadHandler<R> {
     fn report(&self, out: &mut crate::metrics::Prom) {
         self.reader.report(out);
+        if self.policy.is_some() {
+            out.counter(
+                "denied_total",
+                "Requests refused because the caller may not read all of the repository.",
+                self.denied.load(Ordering::Relaxed),
+            );
+        }
     }
 }
 
