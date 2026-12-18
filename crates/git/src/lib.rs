@@ -8,6 +8,7 @@
 mod blobs;
 mod changes;
 mod error;
+mod plan;
 mod reader;
 mod refs;
 
@@ -17,5 +18,6 @@ pub use changes::{
     Translated, changeset_text, mapped_parents, translate_changes,
 };
 pub use error::GitError;
+pub use plan::{ImportPlan, RefTip, Rewritten, plan_import};
 pub use reader::{Commit, Commits, GitRepository};
 pub use refs::{GitRef, GitRefKind, graftwood_ref};
