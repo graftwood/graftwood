@@ -17,7 +17,7 @@ use super::message::{ClientHello, Reply, Request, Response, ServerHello};
 use crate::types::*;
 
 /// Protocol versions this crate speaks.
-pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2, 3, 4];
+pub const SUPPORTED_VERSIONS: &[u16] = &[1, 2, 3, 4, 5];
 
 /// Supported versions that are to be removed (ADR 0052). A server logs a
 /// warning when a client negotiates one, so operators can find old clients
@@ -851,6 +851,7 @@ impl Request {
             Self::ChangesetsForGit { .. } => 30,
             Self::GitForChangesets { .. } => 31,
             Self::RecordGitCommits { .. } => 32,
+            Self::CanReadAll { .. } => 33,
         }
     }
 
@@ -904,6 +905,7 @@ impl Request {
                     put_cid(w, changeset);
                 });
             }
+            Self::CanReadAll { repo } => put_repo(&mut w, repo),
             Self::MissingBlobs { repo, ids } => {
                 put_repo(&mut w, repo);
                 put_seq(&mut w, ids, put_bid);
@@ -1111,6 +1113,9 @@ impl Request {
                 repo: get_repo(&mut r)?,
                 entries: get_seq(&mut r, 52, |r| Ok((get_git_oid(r)?, get_cid(r)?)))?,
             },
+            33 => Self::CanReadAll {
+                repo: get_repo(&mut r)?,
+            },
             6 => Self::MissingBlobs {
                 repo: get_repo(&mut r)?,
                 ids: get_seq(&mut r, 32, get_bid)?,
@@ -1246,8 +1251,9 @@ impl Response {
     /// The kind number this answer is sent with. For most answers it equals
     /// the operation number of the request it answers. The exceptions are
     /// `RefMove`, which answers both `MoveRef` (10) and `DeleteRef` (11) and
-    /// is sent as 10, and `Bool`, which answers both `IsAncestor` (22) and
-    /// `IsLanded` (23) and is sent as 22.
+    /// is sent as 10; `Bool`, which answers `IsAncestor` (22), `IsLanded`
+    /// (23) and `CanReadAll` (33) and is sent as 22; and `Uploaded`, which
+    /// answers `UploadBlob` (11) and `UploadBlobs` (29) and is sent as 5.
     pub fn kind(&self) -> u8 {
         match self {
             Self::Pong => 0,

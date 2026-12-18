@@ -198,9 +198,10 @@ fn one_of_each() -> Vec<Request> {
             changesets: vec![c],
         },
         Request::RecordGitCommits {
-            repo: r,
+            repo: r.clone(),
             entries: vec![(GitOid::from_bytes(&[5; 20]).unwrap(), c)],
         },
+        Request::CanReadAll { repo: r },
     ]
 }
 
@@ -209,7 +210,7 @@ fn every_operation_of_every_supported_version_works_and_the_others_are_refused_c
     let server = TestServer::start(Arc::new(AllowAll));
     let all = one_of_each();
     let opcodes: std::collections::BTreeSet<u8> = all.iter().map(Request::opcode).collect();
-    assert_eq!(opcodes.len(), 33, "one of each operation");
+    assert_eq!(opcodes.len(), 34, "one of each operation");
 
     for &version in SUPPORTED_VERSIONS {
         let mut client = server

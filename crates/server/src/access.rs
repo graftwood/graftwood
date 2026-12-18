@@ -104,7 +104,8 @@ fn repo_of(request: &Request) -> Option<&RepoId> {
         | SearchPaths { repo, .. }
         | ChangesetsForGit { repo, .. }
         | GitForChangesets { repo, .. }
-        | RecordGitCommits { repo, .. } => Some(repo),
+        | RecordGitCommits { repo, .. }
+        | CanReadAll { repo } => Some(repo),
     }
 }
 
@@ -349,6 +350,12 @@ impl<B: BlobStore, M: MetaStore> Check<'_, B, M> {
                 }
                 self.pass(request)
             }
+
+            Request::CanReadAll { .. } => Ok(Response::Bool(self.policy.allows_everywhere(
+                self.who,
+                repo,
+                Perm::Read,
+            ))),
 
             // ---- git import mappings (ADR 0068) ----
             Request::ChangesetsForGit { .. } | Request::GitForChangesets { .. } => {
