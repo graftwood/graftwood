@@ -173,6 +173,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [x] 8.8 Fuzzing of encoders, path handling and RPC handlers
 - [x] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
 - [x] 8.10 Example deployment manifests (the server container image is Phase 11, tasks 11.25 to 11.31, and operating-system packages are 11.9 to 11.12)
+- [x] 8.11 Benchmark `gw` against `git` on synthetic repositories (import, clone, commit, sparse clone) and publish the comparison chart and its methodology in the README
 
 ## Phase 9: Migration and interop
 Superseded by Phase 10, which covers git import and export in full. The tasks below are kept for history and not to be built as written.
@@ -280,6 +281,8 @@ Work that waits on something outside the code:
 - [ ] D.4 Keep landing throughput up as writers are added (found by 8.9, `docs/benchmarks.md`): it falls from 22.6 a second with one writer to about 3 with sixteen, with p95 in seconds. Batch the commits of one changeset creation into one SQLite transaction and avoid redoing a rebase's writes when a landing loses a race, then rerun `graftwood-bench merge` at 1, 4 and 16 writers.
 - [ ] D.5 Profile the write phase of `gw checkout` (found by 8.9): about half of a 5,000-file checkout is writing files and working-copy state, not fetching.
 - [ ] D.6 Let the daemon's unix socket mode be configured (found by 8.10): sockets are always owner-only, so every job on a node must run as the daemon's user. A `listen.unix_mode` (and group) would let a shared node serve several users.
+- [ ] D.7 Batch blob uploads and share syncs between them (found by 8.11, `benchmarks/README.md`): a durable import of 10,000 files takes about 61 s against git's 3.5 s and the in-memory server's 0.17 s, because every blob file and every transaction is synced on its own. An upload-many operation and group commit should bring it near the memory figure; then rerun `graftwood-compare` and refresh the chart.
+- [ ] D.8 Speed up `gw commit` and a full checkout on large working copies (found by 8.11): committing one changed file in a 10,000-file checkout takes about 310 ms against git's 42 ms (the scan for changes), and a full checkout is about three times git's clone time (state writes and per-file work).
 - [ ] D.3 Add coverage-guided fuzzing (follow-up to 8.8): wrap the `graftwood-fuzz` target bodies in libFuzzer targets and run them under a nightly toolchain in the weekly fuzz workflow, seeded from `crates/fuzz/corpus`.
 - [ ] D.2 Let the S3 blob store list and delete blobs (follow-up to 8.4): ListObjectsV2 and DeleteObject with the fake server and the VersityGW job covering them, so `gc` can sweep blobs there too. Until then `gc` collects only changesets and trees on S3 and leaves blobs to the bucket's lifecycle rules.
 

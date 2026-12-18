@@ -2,7 +2,7 @@
 
 graftwood is an experimental, centralized version control system written in Rust. It is an independent implementation of the design Anthropic describes for its internal system, Scion, in [Redesigning source control](https://www.anthropic.com/research/redesigning-source-control). It is not affiliated with Anthropic. Scion's source is not public, so graftwood is built from that write-up alone.
 
-**Status: early.** The data model, storage layer and server (including a runnable `graftwood-server` and a client library) work and are tested. `gw` can check out (fully or sparsely), edit, commit, land, update with conflict handling, and answer history and blame questions, and ships an agent skill. The cache and daemon tiers are not built yet, and the server has no real access control yet (a shared token only). See [`ROADMAP.md`](ROADMAP.md) for what is done and what is next.
+**Status: early.** The data model, storage layer, server, regional cache and per-node daemon work and are tested, as do authentication, per-directory permissions, CI interfaces (webhooks, gates, queries without a checkout), operations (metrics, quotas, garbage collection, integrity checking, backup and restore) and example deployments. `gw` can check out (fully or sparsely), edit, commit, land, update with conflict handling, and answer history and blame questions, and ships an agent skill. Git import and export, signed packages and container images are not built yet. See [`ROADMAP.md`](ROADMAP.md) for what is done and what is next.
 
 ## The idea
 
@@ -43,6 +43,16 @@ flowchart LR
 ```
 
 Reads go down the tiers and are answered by the nearest one that has the object. Every object is immutable and content-addressed, so a cache never needs to coordinate with the server. Tiering is strict: a daemon talks only to its regional cache, and a cache only to the server, which keeps a cache outage from overwhelming the server. The dotted line shows the write path, where the client sends file contents and the server creates the changeset and moves refs.
+
+## How it compares with git
+
+![Graftwood vs git on synthetic repositories: median time to import, clone, commit and sparse-clone, for repositories of 1,000 and 10,000 files](benchmarks/comparison.svg)
+
+The same four jobs, run on both tools over the same generated repositories (files of 4 KiB) on one machine, median of five runs; [`benchmarks/README.md`](benchmarks/README.md) has the method, every run's timing and what the chart does not show. It is mixed, and the README says so on purpose:
+
+- **Cloning one directory of a large repository is where graftwood is ahead today**, because the client never asks for what it does not want.
+- **Importing, cloning everything and committing are slower than git's on this build**, and the durable import is far slower. The in-memory column shows why: without a disk sync per blob the import is many times faster than git's. Uploads are synced one blob at a time (roadmap D.7), and `gw commit` and a full checkout do more per-file work than they need (D.8). Both are tracked.
+- The server and client share one machine here, so network cost, which a daemon and cache exist to cut, is not in the picture.
 
 ## Layout
 
