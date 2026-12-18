@@ -1,0 +1,4 @@
+# The %post script creates the graftwood user and owns its data directories,
+# which is the normal job of a package that ships a system service; rpmlint
+# treats chown in scriptlets as dangerous, so filter that one tag.
+addFilter("dangerous-command-in-%post")

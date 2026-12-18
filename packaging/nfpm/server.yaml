@@ -7,11 +7,12 @@ section: admin
 priority: optional
 maintainer: graftwood maintainers <maintainers@graftwood.dev>
 description: |
-  graftwood authoritative server: changesets, refs, merges, derived data
-  and object storage.
+  Graftwood authoritative server: history, refs, merges, derived data and
+  object storage.
 vendor: graftwood
 homepage: https://github.com/graftwood/graftwood-fresh
 license: Apache-2.0
+changelog: ${CHANGELOG}
 contents:
   - src: ${DIST}/${ARCH}/graftwood-server
     dst: /usr/bin/graftwood-server
@@ -19,7 +20,7 @@ contents:
       mode: 0755
   - src: packaging/config/server.toml
     dst: /etc/graftwood/server.toml
-    type: config
+    type: config|noreplace
     file_info:
       mode: 0644
   - src: packaging/systemd/graftwood-server.service
@@ -44,14 +45,12 @@ contents:
       mode: 0644
   - src: ${DOCS_DIR}/graftwood-server.1.gz
     dst: /usr/share/man/man1/graftwood-server.1.gz
+    type: doc
     file_info:
       mode: 0644
   - src: packaging/debian/copyright
     dst: /usr/share/doc/graftwood-server/copyright
-    file_info:
-      mode: 0644
-  - src: ${DOCS_DIR}/graftwood-server.Debian.gz
-    dst: /usr/share/doc/graftwood-server/changelog.Debian.gz
+    type: doc
     file_info:
       mode: 0644
   - src: packaging/debian/overrides/graftwood-server
@@ -59,15 +58,18 @@ contents:
     file_info:
       mode: 0644
   - src: LICENSE
-    dst: /usr/share/doc/graftwood-server/LICENSE
-    file_info:
-      mode: 0644
-  - src: LICENSE
+    type: license
     dst: /usr/share/licenses/graftwood-server/LICENSE
     file_info:
       mode: 0644
   - src: README.md
     dst: /usr/share/doc/graftwood-server/README.md
+    type: doc
+    file_info:
+      mode: 0644
+  - src: ${DOCS_DIR}/graftwood-server.Debian.gz
+    dst: /usr/share/doc/graftwood-server/changelog.Debian.gz
+    type: doc
     file_info:
       mode: 0644
 scripts:

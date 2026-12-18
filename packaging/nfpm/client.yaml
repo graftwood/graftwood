@@ -7,11 +7,12 @@ section: vcs
 priority: optional
 maintainer: graftwood maintainers <maintainers@graftwood.dev>
 description: |
-  graftwood client (gw): check out, edit, commit and land without ever
+  Graftwood client (gw): check out, edit, commit and land without ever
   holding the whole repository.
 vendor: graftwood
 homepage: https://github.com/graftwood/graftwood-fresh
 license: Apache-2.0
+changelog: ${CHANGELOG}
 contents:
   - src: ${DIST}/${ARCH}/gw
     dst: /usr/bin/gw
@@ -19,6 +20,7 @@ contents:
       mode: 0755
   - src: ${DOCS_DIR}/gw.1.gz
     dst: /usr/share/man/man1/gw.1.gz
+    type: doc
     file_info:
       mode: 0644
   - src: ${DOCS_DIR}/gw.bash
@@ -37,10 +39,7 @@ contents:
     dst: /usr/share/graftwood/skills/gw
   - src: packaging/debian/copyright
     dst: /usr/share/doc/graftwood-client/copyright
-    file_info:
-      mode: 0644
-  - src: ${DOCS_DIR}/graftwood-client.Debian.gz
-    dst: /usr/share/doc/graftwood-client/changelog.Debian.gz
+    type: doc
     file_info:
       mode: 0644
   - src: packaging/debian/overrides/graftwood-client
@@ -48,11 +47,13 @@ contents:
     file_info:
       mode: 0644
   - src: LICENSE
-    dst: /usr/share/doc/graftwood-client/LICENSE
+    type: license
+    dst: /usr/share/licenses/graftwood-client/LICENSE
     file_info:
       mode: 0644
-  - src: LICENSE
-    dst: /usr/share/licenses/graftwood-client/LICENSE
+  - src: ${DOCS_DIR}/graftwood-client.Debian.gz
+    dst: /usr/share/doc/graftwood-client/changelog.Debian.gz
+    type: doc
     file_info:
       mode: 0644
 overrides:
