@@ -1,0 +1,23 @@
+[package]
+name = "graftwood-bench"
+description = "A load generator and benchmarks against the scale targets: merge rate, checkout latency and cache hit rate (ADR 0061)"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "graftwood-bench"
+path = "src/main.rs"
+
+[dependencies]
+graftwood-client.workspace = true
+graftwood-core.workspace = true
+graftwood-net.workspace = true
+graftwood-proto.workspace = true
+graftwood-server = { path = "../server" }
+graftwood-store.workspace = true
+graftwood-tier = { path = "../tier" }
+serde_json = "1.0.157"
+tempfile = "3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }
