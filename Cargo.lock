@@ -650,6 +650,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "graftwood-fuzz"
+version = "0.1.0"
+dependencies = [
+ "graftwood-access",
+ "graftwood-core",
+ "graftwood-net",
+ "graftwood-proto",
+ "graftwood-server",
+ "graftwood-store",
+]
+
+[[package]]
 name = "graftwood-net"
 version = "0.1.0"
 dependencies = [

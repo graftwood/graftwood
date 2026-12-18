@@ -11,6 +11,8 @@ pub mod codec;
 pub mod error;
 pub mod frame;
 pub mod message;
+#[doc(hidden)]
+pub mod samples;
 
 pub use codec::{DEPRECATED_VERSIONS, MAGIC, SUPPORTED_VERSIONS, decode_reply, encode_reply};
 pub use error::{ErrorCode, WireError};

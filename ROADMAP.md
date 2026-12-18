@@ -170,7 +170,7 @@ Depends: the phases above, mostly Phase 3 and Phase 6.
 - [x] 8.5 Integrity checker (an fsck equivalent: verify hashes and reachability)
 - [x] 8.6 Backup, restore and disaster-recovery runbook
 - [x] 8.7 Hermetic simulation tests of server, cache, daemon and store interactions
-- [ ] 8.8 Fuzzing of encoders, path handling and RPC handlers
+- [x] 8.8 Fuzzing of encoders, path handling and RPC handlers
 - [ ] 8.9 Load generator and benchmarks against the scale targets (merge rate, checkout latency, cache hit rate)
 - [ ] 8.10 Example deployment manifests (the server container image is Phase 11, tasks 11.25 to 11.31, and operating-system packages are 11.9 to 11.12)
 
@@ -277,6 +277,7 @@ Server container image on GitHub Container Registry (`ghcr.io`):
 ## Deferred
 Work that waits on something outside the code:
 - [ ] D.1 Record the first real-agent baseline for the skill (follow-up to 5.16): enable the `skill-eval` workflow with an API key, review the results, and commit `eval/baseline.json`.
+- [ ] D.3 Add coverage-guided fuzzing (follow-up to 8.8): wrap the `graftwood-fuzz` target bodies in libFuzzer targets and run them under a nightly toolchain in the weekly fuzz workflow, seeded from `crates/fuzz/corpus`.
 - [ ] D.2 Let the S3 blob store list and delete blobs (follow-up to 8.4): ListObjectsV2 and DeleteObject with the fake server and the VersityGW job covering them, so `gc` can sweep blobs there too. Until then `gc` collects only changesets and trees on S3 and leaves blobs to the bucket's lifecycle rules.
 
 ## Out of scope (for now)

@@ -1,0 +1,19 @@
+[package]
+name = "graftwood-fuzz"
+description = "A mutation fuzzer for the decoders, path handling and request handlers, runnable on stable Rust (ADR 0060)"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "graftwood-fuzz"
+path = "src/main.rs"
+
+[dependencies]
+graftwood-access.workspace = true
+graftwood-core.workspace = true
+graftwood-net.workspace = true
+graftwood-proto.workspace = true
+graftwood-server = { path = "../server" }
+graftwood-store.workspace = true
