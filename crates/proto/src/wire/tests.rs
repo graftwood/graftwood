@@ -758,3 +758,65 @@ proptest! {
         }
     }
 }
+
+/// The compatibility page's tables are what the code does (task 7.8, ADR 0052).
+#[test]
+fn the_compatibility_page_matches_the_protocol() {
+    let page = include_str!("../../../../docs/compatibility.md");
+
+    let listed = |label: &str| -> Vec<u16> {
+        let line = page
+            .lines()
+            .find(|l| l.starts_with(label))
+            .unwrap_or_else(|| panic!("the page has no {label:?} line"));
+        line.trim_start_matches(label)
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|t| !t.is_empty())
+            .map(|t| t.parse().unwrap())
+            .collect()
+    };
+    assert_eq!(listed("Supported protocol versions:"), SUPPORTED_VERSIONS);
+    assert_eq!(
+        listed("Deprecated protocol versions:"),
+        super::DEPRECATED_VERSIONS
+    );
+
+    // Every operation, with the version it came in, exactly as the table says.
+    let mut table = std::collections::BTreeMap::new();
+    for line in page.lines().filter(|l| l.starts_with("| ")) {
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        if let [op, name, from] = cells[..]
+            && let (Ok(op), Ok(from)) = (op.parse::<u8>(), from.parse::<u16>())
+        {
+            assert!(
+                table.insert(op, (name.to_owned(), from)).is_none(),
+                "operation {op} is listed twice"
+            );
+        }
+    }
+    let mut actual = std::collections::BTreeMap::new();
+    for request in requests() {
+        let debug = format!("{request:?}");
+        let name = debug
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap()
+            .to_owned();
+        actual.insert(request.opcode(), (name, request.min_version()));
+    }
+    assert_eq!(table, actual, "docs/compatibility.md and the code disagree");
+}
+
+#[test]
+fn a_deprecated_version_is_still_supported_and_never_the_newest() {
+    for v in super::DEPRECATED_VERSIONS {
+        assert!(
+            SUPPORTED_VERSIONS.contains(v),
+            "{v} is deprecated but not supported"
+        );
+        assert!(
+            v < SUPPORTED_VERSIONS.iter().max().unwrap(),
+            "the newest version cannot be deprecated"
+        );
+    }
+}

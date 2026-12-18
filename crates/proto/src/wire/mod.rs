@@ -12,7 +12,7 @@ pub mod error;
 pub mod frame;
 pub mod message;
 
-pub use codec::{MAGIC, SUPPORTED_VERSIONS, decode_reply, encode_reply};
+pub use codec::{DEPRECATED_VERSIONS, MAGIC, SUPPORTED_VERSIONS, decode_reply, encode_reply};
 pub use error::{ErrorCode, WireError};
 pub use frame::{FrameError, HEADER_LEN, read_frame, write_frame};
 pub use message::{ClientHello, Reply, Request, Response, ServerHello};

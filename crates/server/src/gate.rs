@@ -68,6 +68,7 @@ impl Gates {
 
     fn ask(&self, gate: &HttpGate, request: &GateRequest<'_>) -> Verdict {
         let body = serde_json::to_vec(&json!({
+            "version": crate::webhook::PAYLOAD_VERSION,
             "event": "ref.gate",
             "repo": request.repo.as_str(),
             "ref": request.name.as_str(),

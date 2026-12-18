@@ -103,6 +103,7 @@ fn a_release_ref_moves_only_when_the_gate_says_yes_and_main_never_asks() {
     assert_eq!(asked.len(), 1);
     let body: serde_json::Value = serde_json::from_slice(&asked[0].body).unwrap();
     assert_eq!(body["event"], "ref.gate");
+    assert_eq!(body["version"], 1);
     assert_eq!(
         (body["repo"].as_str(), body["ref"].as_str()),
         (Some("mono"), Some("release/1"))

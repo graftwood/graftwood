@@ -131,6 +131,9 @@ pub struct Options {
     pub credentials: Vec<u8>,
     /// Applied to every read and write. `None` waits forever.
     pub timeout: Option<Duration>,
+    /// Offer no protocol version above this one. For pinning a client to what
+    /// an older server speaks, and for testing compatibility (ADR 0052).
+    pub max_version: Option<u16>,
 }
 
 impl Default for Options {
@@ -139,6 +142,7 @@ impl Default for Options {
             client_name: format!("graftwood-client {}", env!("CARGO_PKG_VERSION")),
             credentials: Vec::new(),
             timeout: Some(Duration::from_secs(60)),
+            max_version: None,
         }
     }
 }
@@ -205,7 +209,11 @@ impl Client {
     /// example one wrapped in TLS).
     pub fn handshake(mut stream: Box<dyn Transport>, options: &Options) -> Result<Self> {
         let hello = ClientHello {
-            versions: SUPPORTED_VERSIONS.to_vec(),
+            versions: SUPPORTED_VERSIONS
+                .iter()
+                .copied()
+                .filter(|v| options.max_version.is_none_or(|max| *v <= max))
+                .collect(),
             client: options.client_name.clone(),
             credentials: options.credentials.clone(),
         };
