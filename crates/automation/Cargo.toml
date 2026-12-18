@@ -1,0 +1,26 @@
+[package]
+name = "graftwood-automation"
+description = "Example automations built on the graftwood API alone: bisect a regression, revert a bad change"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "graftwood-bisect"
+path = "src/bin/bisect.rs"
+
+[[bin]]
+name = "graftwood-autorevert"
+path = "src/bin/autorevert.rs"
+
+[dependencies]
+graftwood-client.workspace = true
+graftwood-core.workspace = true
+graftwood-proto.workspace = true
+serde_json = "1.0.157"
+
+[dev-dependencies]
+graftwood-server = { path = "../server" }
+tempfile = "3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }
