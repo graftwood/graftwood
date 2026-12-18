@@ -1,6 +1,6 @@
 # 0050: Webhooks for ref updates
 
-Status: Proposed. Roadmap: 7.5. Chosen by Claude while building Phase 7, awaiting confirmation.
+Status: Accepted. Roadmap: 7.5. Proposed while building Phase 7 and accepted after review.
 
 ## Decision
 - **The event is a ref update, and the source is the log that already exists.** Every ref move is recorded with a sequence number (task 3.12, `RefUpdates`), which pollers can already long-poll. A webhook is a worker inside `graftwood-server` that reads that log for one repository and POSTs each matching update to a URL, so push and pull see the same events in the same order. No second event store, and nothing to keep in step with the first.
@@ -12,4 +12,4 @@ Status: Proposed. Roadmap: 7.5. Chosen by Claude while building Phase 7, awaitin
 - **One instance delivers.** The position is local to the server that runs the webhook. Running one on every replica would deliver every update several times. Deployments with several replicas enable `[events]` on one.
 
 ## Not decided here
-Per-repository webhooks discovered from the repository, filtering by path, and delivery to message queues. The configuration is per server and names its repository, which is enough for the CI integrations in view.
+Per-repository webhooks discovered from the repository, filtering by path, and delivery to message queues. The configuration is per server and names its repository, which is enough for the CI integrations in view. Replaying a dead-letter file is a manual edit today; a `webhook replay` command is a follow-up.

@@ -1,6 +1,6 @@
 # 0058: Hermetic simulation of the fleet and the store
 
-Status: Proposed. Roadmap: 8.7. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.7. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

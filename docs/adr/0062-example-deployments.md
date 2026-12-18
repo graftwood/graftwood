@@ -1,6 +1,6 @@
 # 0062: Example deployment manifests
 
-Status: Proposed. Roadmap: 8.10. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.10. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

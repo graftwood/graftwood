@@ -1,6 +1,6 @@
 # 0060: Fuzzing
 
-Status: Proposed. Roadmap: 8.8. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.8. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

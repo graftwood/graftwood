@@ -1,6 +1,6 @@
 # 0057: Backup, restore and disaster recovery
 
-Status: Proposed. Roadmap: 8.6. Chosen by Claude while building Phase 8, awaiting confirmation.
+Status: Accepted. Roadmap: 8.6. Proposed while building Phase 8 and accepted after review.
 
 ## Context
 

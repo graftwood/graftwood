@@ -55,7 +55,7 @@ impl Default for GcOptions {
             unlanded_retention: Duration::from_secs(14 * 86_400),
             grace: Duration::from_secs(86_400),
             dry_run: false,
-            max_marked: 100_000_000,
+            max_marked: 10_000_000,
             now: unix_now(),
         }
     }

@@ -1,6 +1,6 @@
 # 0047: Authentication and identities
 
-Status: Proposed. Roadmap: 7.1. Chosen by Claude while building Phase 7, awaiting confirmation.
+Status: Accepted. Roadmap: 7.1. Proposed while building Phase 7 and accepted after review.
 
 ## Decision
 - **A connection is made as one identity, for its whole life.** The hello's credentials are checked once, at the handshake, by an `Authenticator`, which now returns an `Identity` (a name and a kind: person, job, agent, service; plus `shared` for the old single secret and `anonymous` for an open server). The transport hands that identity to every request through `Handler::handle_as`, whose default ignores it, so handlers that do not care did not change. Permissions (7.2) are decided from this identity and nothing the client says in a request.
