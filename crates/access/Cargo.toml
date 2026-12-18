@@ -1,0 +1,18 @@
+[package]
+name = "graftwood-access"
+description = "Per-directory permissions: the policy, and deciding what an identity may read and write"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+graftwood-core.workspace = true
+graftwood-net.workspace = true
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+tracing = "0.1.45"
+
+[dev-dependencies]
+proptest = "1.12.0"
+tempfile = "3"

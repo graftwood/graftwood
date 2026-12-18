@@ -547,6 +547,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "graftwood-access"
+version = "0.1.0"
+dependencies = [
+ "graftwood-core",
+ "graftwood-net",
+ "proptest",
+ "serde",
+ "tempfile",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "graftwood-cache"
 version = "0.1.0"
 dependencies = [
