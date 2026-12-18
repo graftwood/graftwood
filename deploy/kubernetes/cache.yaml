@@ -1,0 +1,135 @@
+# The regional cache: stateless, memory only, as many as the region needs.
+# It talks only to the server, and only daemons talk to it (networkpolicy.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: graftwood-cache-config
+  namespace: graftwood
+data:
+  cache.toml: |
+    [listen]
+    tcp = "0.0.0.0:7880"
+    [tls]
+    cert = "/etc/graftwood/tls/tls.crt"
+    key  = "/etc/graftwood/tls/tls.key"
+    [upstream]
+    address = "tls://graftwood-server.graftwood.svc:7878"
+    ca = "/etc/graftwood/tls/ca.crt"
+    max_connections = 32
+    max_in_flight = 512
+    [store]
+    memory_mb = 8192
+    [auth]
+    tokens = "/etc/graftwood/auth/tokens"
+    policy = "/etc/graftwood/auth/policy.toml"
+    [health]
+    listen = "0.0.0.0:7890"
+    [limits]
+    shutdown_grace_secs = 30
+    shutdown_delay_secs = 5
+    [log]
+    format = "json"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: graftwood-cache
+  namespace: graftwood
+spec:
+  selector:
+    app: graftwood-cache
+  ports:
+    - name: wire
+      port: 7880
+      targetPort: wire
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: graftwood-cache
+  namespace: graftwood
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: graftwood-cache
+  template:
+    metadata:
+      labels:
+        app: graftwood-cache
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "7890"
+        prometheus.io/path: /metrics
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: graftwood-cache
+      containers:
+        - name: cache
+          image: ghcr.io/graftwood/graftwood-cache:0.1.0
+          args: ["--config", "/etc/graftwood/cache.toml"]
+          env:
+            # The service token this cache presents to the server.
+            - name: GRAFTWOOD_UPSTREAM_TOKEN
+              valueFrom:
+                secretKeyRef: { name: graftwood-cache-token, key: token }
+          ports:
+            - name: wire
+              containerPort: 7880
+            - name: health
+              containerPort: 7890
+          startupProbe:
+            httpGet: { path: /livez, port: health }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /livez, port: health }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: "2", memory: 10Gi }
+            limits: { memory: 10Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: config, mountPath: /etc/graftwood/cache.toml, subPath: cache.toml, readOnly: true }
+            - { name: tls, mountPath: /etc/graftwood/tls, readOnly: true }
+            - { name: auth, mountPath: /etc/graftwood/auth, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: graftwood-cache-config }
+        - name: tls
+          secret: { secretName: graftwood-tls }
+        - name: auth
+          secret: { secretName: graftwood-auth }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: graftwood-cache
+  namespace: graftwood
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: graftwood-cache

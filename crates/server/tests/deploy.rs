@@ -1,0 +1,245 @@
+//! The example deployment files (task 8.10, ADR 0062) are real: the
+//! configurations are accepted by the real binaries, and the units and
+//! manifests agree with the configurations and with how shutdown works.
+
+mod common {
+    #[path = "deploy_support.rs"]
+    pub mod deploy_support;
+}
+
+use common::deploy_support::{Site, check_config, deploy_dir};
+
+const BIN: &str = env!("CARGO_BIN_EXE_graftwood-server");
+
+fn read(relative: &str) -> String {
+    std::fs::read_to_string(deploy_dir().join(relative))
+        .unwrap_or_else(|e| panic!("{relative}: {e}"))
+}
+
+/// A number from `key = N` in a TOML file's text.
+fn number(text: &str, key: &str) -> u64 {
+    text.lines()
+        .find_map(|l| {
+            let l = l.trim();
+            l.strip_prefix(key)
+                .and_then(|r| r.trim_start().strip_prefix('='))
+                .and_then(|r| r.split('#').next())
+                .and_then(|r| r.trim().parse().ok())
+        })
+        .unwrap_or_else(|| panic!("no {key}"))
+}
+
+#[test]
+fn the_production_example_is_a_valid_server_configuration() {
+    let site = Site::new();
+    let config = site.config("config/server.toml");
+    let (ok, out) = check_config(BIN, &config, &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("valid"), "{out}");
+}
+
+#[test]
+fn the_docker_example_is_a_valid_server_configuration() {
+    let site = Site::new();
+    let config = site.config("docker/server.toml");
+    let (ok, out) = check_config(BIN, &config, &[("GRAFTWOOD_TOKEN", "a development token")]);
+    assert!(ok, "{out}");
+}
+
+#[test]
+fn a_server_example_without_its_files_is_refused_which_shows_the_check_is_real() {
+    // Pointing the same example at files that are not there must fail, so a
+    // pass above means something.
+    let site = Site::new();
+    let config = site.config("config/server.toml");
+    std::fs::remove_file(site.dir.path().join("etc/tokens")).unwrap();
+    let (ok, out) = check_config(BIN, &config, &[]);
+    assert!(!ok, "{out}");
+}
+
+#[test]
+fn the_systemd_units_are_hardened_and_wait_long_enough_to_stop() {
+    let server_conf = read("config/server.toml");
+    let cache_conf = read("config/cache.toml");
+    let daemon_conf = read("config/daemon.toml");
+    for (role, conf) in [
+        ("server", &server_conf),
+        ("cache", &cache_conf),
+        ("daemon", &daemon_conf),
+    ] {
+        let unit = read(&format!("systemd/graftwood-{role}.service"));
+        for needed in [
+            "NoNewPrivileges=yes",
+            "ProtectSystem=strict",
+            "ProtectHome=yes",
+            "PrivateTmp=yes",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+            "CapabilityBoundingSet=",
+            "KillSignal=SIGTERM",
+            "Restart=on-failure",
+        ] {
+            assert!(unit.contains(needed), "{role}: missing {needed}");
+        }
+        assert!(
+            unit.contains(&format!(
+                "/usr/bin/graftwood-{role} --config /etc/graftwood/{role}.toml check-config"
+            )),
+            "{role}: the configuration is checked before it starts"
+        );
+        // systemd must not SIGKILL during the drain and the grace period.
+        let stop = number(&unit, "TimeoutStopSec");
+        let delay = conf
+            .lines()
+            .find(|l| l.trim_start().starts_with("shutdown_delay_secs"))
+            .map_or(0, |_| number(conf, "shutdown_delay_secs"));
+        let grace = number(conf, "shutdown_grace_secs");
+        assert!(
+            stop >= delay + grace + 5,
+            "{role}: TimeoutStopSec {stop} < {delay} + {grace} + margin"
+        );
+    }
+    for name in ["backup", "maintenance"] {
+        let service = read(&format!("systemd/graftwood-{name}.service"));
+        assert!(service.contains("Type=oneshot") && service.contains("NoNewPrivileges=yes"));
+        let timer = read(&format!("systemd/graftwood-{name}.timer"));
+        assert!(timer.contains("OnCalendar=") && timer.contains("Persistent=true"));
+    }
+    // The maintenance job checks what it collected.
+    let maintenance = read("systemd/graftwood-maintenance.service");
+    assert!(maintenance.contains(" gc ") && maintenance.contains(" fsck "));
+    assert!(read("systemd/graftwood-backup.service").contains(" backup "));
+}
+
+/// The YAML documents in a manifest, split on `---`.
+fn documents(relative: &str) -> Vec<String> {
+    read(relative)
+        .split("\n---\n")
+        .map(str::to_owned)
+        .filter(|d| {
+            d.lines()
+                .any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        })
+        .collect()
+}
+
+#[test]
+fn the_kubernetes_manifests_are_well_formed_and_agree_with_the_configuration() {
+    let server_conf = read("config/server.toml");
+    let grace =
+        number(&server_conf, "shutdown_grace_secs") + number(&server_conf, "shutdown_delay_secs");
+    for file in ["server", "cache", "daemon", "maintenance", "networkpolicy"] {
+        let relative = format!("kubernetes/{file}.yaml");
+        let text = read(&relative);
+        assert!(
+            !text.contains('\t'),
+            "{relative}: tabs are not allowed in YAML"
+        );
+        for doc in documents(&relative) {
+            for key in ["apiVersion:", "kind:", "metadata:", "name:"] {
+                assert!(
+                    doc.contains(key),
+                    "{relative}: a document lacks {key}\n{doc}"
+                );
+            }
+        }
+        // Images are pinned to a version, never `latest`, and are ours or
+        // a named utility.
+        for line in text
+            .lines()
+            .filter(|l| l.trim_start().starts_with("image:"))
+        {
+            let image = line.split("image:").nth(1).unwrap().trim();
+            assert!(
+                image.contains(':') && !image.ends_with(":latest"),
+                "{relative}: {image} is not pinned"
+            );
+        }
+        // Probes use the endpoints that exist.
+        for line in text.lines().filter(|l| l.contains("path: /")) {
+            if let Some(path) = line
+                .split("path: ")
+                .nth(1)
+                .and_then(|p| p.split([',', ' ', '}']).next())
+            {
+                assert!(
+                    [
+                        "/livez",
+                        "/readyz",
+                        "/metrics",
+                        "/run/graftwood",
+                        "/var/cache/graftwood"
+                    ]
+                    .contains(&path),
+                    "{relative}: unknown path {path}"
+                );
+            }
+        }
+        // Every workload runs as a non-root user with no privileges.
+        if text.contains("kind: StatefulSet")
+            || text.contains("kind: Deployment")
+            || text.contains("kind: DaemonSet")
+            || text.contains("kind: CronJob")
+        {
+            for needed in [
+                "runAsNonRoot: true",
+                "allowPrivilegeEscalation: false",
+                "readOnlyRootFilesystem: true",
+                "RuntimeDefault",
+            ] {
+                assert!(text.contains(needed), "{relative}: missing {needed}");
+            }
+        }
+    }
+    // Kubernetes must wait for the drain and the grace period before killing.
+    for file in ["server", "cache"] {
+        let text = read(&format!("kubernetes/{file}.yaml"));
+        let wait: u64 = text
+            .lines()
+            .find_map(|l| {
+                l.trim()
+                    .strip_prefix("terminationGracePeriodSeconds:")
+                    .and_then(|v| v.trim().parse().ok())
+            })
+            .unwrap_or(0);
+        assert!(
+            wait >= grace + 5,
+            "{file}: terminationGracePeriodSeconds {wait} < {grace} + margin"
+        );
+    }
+    // The ports in the manifests are the ports in the configurations.
+    let server = read("kubernetes/server.yaml");
+    assert!(server.contains("containerPort: 7878") && server.contains("containerPort: 7879"));
+    assert!(server_conf.contains("7878") && server_conf.contains("7879"));
+    let cache = read("kubernetes/cache.yaml");
+    assert!(cache.contains("containerPort: 7880") && cache.contains("containerPort: 7890"));
+    assert!(server.contains("shutdown_delay_secs = 5"));
+    // The configuration the manifest carries is itself accepted by the binary.
+    let site = Site::new();
+    let (ok, out) = check_config(
+        BIN,
+        &site.configmap("kubernetes/server.yaml", "server.toml"),
+        &[],
+    );
+    assert!(ok, "the ConfigMap's server.toml: {out}");
+    // Strict tiering is enforced on the network as well.
+    let policy = read("kubernetes/networkpolicy.yaml");
+    assert!(policy.contains("app: graftwood-daemon") && policy.contains("port: 7880"));
+}
+
+#[test]
+fn the_compose_file_names_each_tier_and_waits_for_the_one_above() {
+    let compose = read("docker/compose.yaml");
+    for needed in [
+        "server:",
+        "cache:",
+        "daemon:",
+        "service_healthy",
+        "healthcheck:",
+        "no-new-privileges:true",
+        "read_only: true",
+        "GRAFTWOOD_TOKEN: ${GRAFTWOOD_TOKEN:?set GRAFTWOOD_TOKEN}",
+    ] {
+        assert!(compose.contains(needed), "missing {needed}");
+    }
+    assert!(!compose.contains(":latest"));
+}

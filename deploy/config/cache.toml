@@ -1,0 +1,33 @@
+# graftwood-cache: a regional cache, one or a few per region. Memory only,
+# nothing to back up. Every key is explained in docs/tiers.md.
+
+[listen]
+tcp = "0.0.0.0:7880"
+
+[tls]
+cert = "/etc/graftwood/tls/tls.crt"   # CHANGE
+key  = "/etc/graftwood/tls/tls.key"   # CHANGE
+
+[upstream]                            # a cache talks only to the server
+address = "tls://graftwood-server.graftwood.svc:7878"   # CHANGE
+ca      = "/etc/graftwood/tls/ca.crt"                   # CHANGE
+max_connections = 32
+max_in_flight   = 512
+
+[store]
+memory_mb = 8192                      # size it to the working set of recent revisions
+
+[auth]
+tokens = "/etc/graftwood/tokens"      # the same files as the server (docs/tiers.md, "Permissions")
+policy = "/etc/graftwood/policy.toml"
+
+[health]
+listen = "0.0.0.0:7890"
+
+[limits]
+max_connections     = 8192
+shutdown_grace_secs = 30
+shutdown_delay_secs = 5
+
+[log]
+format = "json"

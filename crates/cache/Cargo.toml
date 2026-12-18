@@ -19,5 +19,6 @@ graftwood-core.workspace = true
 graftwood-net.workspace = true
 graftwood-proto.workspace = true
 graftwood-server = { path = "../server" }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
 tempfile = "3"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "macros", "time"] }
