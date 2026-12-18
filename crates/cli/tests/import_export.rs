@@ -511,3 +511,55 @@ fn an_all_refs_import_leaves_unmoved_branches_up_to_date() {
     assert_eq!(second.json()["up_to_date"], true, "{}", second.out);
     assert_eq!(second.json()["commits"], 0, "{}", second.out);
 }
+
+/// Import keeps the author, message and time, but not the committer, so a
+/// re-export has a new object ID even when the tree is identical (ADR 0073).
+#[test]
+fn an_imported_commit_has_a_new_object_id_on_export() {
+    let env = Env::new();
+    let src = env.dir("identity-src");
+    init(&src);
+    write(&src.join("a.txt"), "one\n");
+    git(&src, &["add", "-A"]);
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(&src)
+        .args(["commit", "-q", "-m", "root"])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_COMMITTER_NAME", "Different Committer")
+        .env("GIT_COMMITTER_EMAIL", "different@example.com")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "commit: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let source = git(&src, &["rev-parse", "HEAD"]);
+
+    let repo = [("GW_REPO", "identity")];
+    assert_eq!(
+        env.gw_in(env.work.path(), &["import", src.to_str().unwrap()], &repo)
+            .code,
+        0
+    );
+    let dest = env.dir("identity-dest");
+    assert_eq!(
+        env.gw_in(
+            env.work.path(),
+            &["export", dest.to_str().unwrap(), "--init"],
+            &repo,
+        )
+        .code,
+        0
+    );
+
+    let exported = git(&dest, &["rev-parse", "refs/heads/main"]);
+    assert_ne!(source, exported, "committer is not kept, so the ID changes");
+    assert_eq!(
+        git(&dest, &["ls-tree", "-r", "main"]),
+        git(&src, &["ls-tree", "-r", "main"])
+    );
+    assert_eq!(history(&dest, "main"), history(&src, "main"));
+}
