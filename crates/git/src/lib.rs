@@ -8,6 +8,7 @@
 mod blobs;
 mod changes;
 mod error;
+mod export;
 mod plan;
 mod reader;
 mod refs;
@@ -19,6 +20,7 @@ pub use changes::{
     Translated, changeset_text, git_file_mode, mapped_parents, translate_changes,
 };
 pub use error::GitError;
+pub use export::{ExportChange, FastImport};
 pub use plan::{ImportPlan, RefTip, Rewritten, plan_import};
 pub use reader::{Commit, Commits, GitRepository};
 pub use refs::{GitRef, GitRefKind, graftwood_ref};
