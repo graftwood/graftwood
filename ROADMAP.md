@@ -253,7 +253,7 @@ Pipeline:
 - [x] 11.15 Release workflow in GitHub Actions: triggered by a version tag, runs the build matrix, packages and signs, then attaches everything and a signed `SHA256SUMS` to a draft GitHub release. Secrets live in a protected environment that needs approval (tag-triggered build/package/sign/publish jobs with the `release` environment, draft GitHub release and signed SHA256SUMS)
 - [x] 11.16 Dry-run mode: pull requests build unsigned packages and upload them as artifacts, so packaging cannot rot between releases (unsigned PR jobs build, lint and upload packages; test guards that they use no secrets or environment)
 - [x] 11.17 Supply chain: a software bill of materials per release, build provenance attestations, third-party actions pinned to commit SHAs, and `cargo deny` as a release gate (release deny job, SBOM via pinned anchore/sbom-action into signed artifacts, provenance attestation, every workflow action pinned to a commit SHA with a test)
-- [ ] 11.18 Package repositories: decide where `apt` and `yum` repositories are hosted, generate and sign their metadata, and document `apt install` and `dnf install` for users
+- [x] 11.18 Package repositories: decide where `apt` and `yum` repositories are hosted, generate and sign their metadata, and document `apt install` and `dnf install` for users (GitHub Pages apt/rpm repositories, `scripts/release/publish-repo.sh`, signed Release/InRelease/repomd, `docs/install.md`; ADR 0082)
 
 Testing:
 - [ ] 11.19 Container install tests on supported Debian, Ubuntu, Fedora and Rocky or Alma releases: install, start the services, upgrade from the previous release, remove, purge, and confirm that data survives everything except an explicit purge
