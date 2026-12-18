@@ -492,6 +492,7 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
     git(&["config", "user.email", "import@example.com"]);
     git(&["add", "-A"]);
     git(&["commit", "-q", "-m", "root"]);
+    git(&["branch", "release/1"]);
     let imported = env.gw_in(
         env.work.path(),
         &["--json", "import", src.to_str().unwrap()],
@@ -547,6 +548,18 @@ fn the_json_of_every_command_follows_the_published_schema_and_exit_codes_are_doc
         String::from_utf8_lossy(&show.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&show.stdout).trim(), "one");
+    let release = Command::new("git")
+        .arg("-C")
+        .arg(&dest)
+        .args(["show", "refs/heads/release/1:a.txt"])
+        .output()
+        .unwrap();
+    assert!(
+        release.status.success(),
+        "release branch was not exported: {}",
+        String::from_utf8_lossy(&release.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&release.stdout).trim(), "one");
 
     // Every command in the schema was seen producing conforming output.
     for name in commands.keys() {
