@@ -339,10 +339,13 @@ fn gw_import(gw: &Gw, files: &Files) -> ChangesetId {
             .map(|part| {
                 scope.spawn(move || {
                     let mut c = Client::connect_tcp(addr, &Options::default()).unwrap();
+                    let contents: Vec<&[u8]> = part.iter().map(|(_, c)| c.as_slice()).collect();
+                    let ids = c.upload_blobs(&repo(), &contents).unwrap();
                     part.iter()
-                        .map(|(path, content)| Change::Upsert {
+                        .zip(ids)
+                        .map(|((path, _), blob)| Change::Upsert {
                             path: RepoPath::new(path).unwrap(),
-                            blob: c.upload_blob(&repo(), content).unwrap(),
+                            blob,
                             mode: FileMode::Regular,
                         })
                         .collect::<Vec<_>>()

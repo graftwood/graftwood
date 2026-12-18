@@ -12,7 +12,7 @@ use std::time::Duration;
 use graftwood_proto::wire::{ErrorCode, Reply};
 
 /// Operation numbers 0 to 28, by name. Anything above is `other`.
-const OPS: [&str; 29] = [
+const OPS: [&str; 30] = [
     "ping",
     "get_changeset",
     "get_root_tree",
@@ -42,6 +42,7 @@ const OPS: [&str; 29] = [
     "blame",
     "copies_in",
     "search_paths",
+    "upload_blobs",
 ];
 
 /// Latency bucket upper bounds, in seconds.

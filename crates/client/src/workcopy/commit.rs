@@ -174,6 +174,10 @@ impl WorkingCopy {
             missing.extend(client.missing_blobs(&repo, chunk)?);
         }
         let mut sent: HashSet<BlobId> = HashSet::new();
+        // Send what the server lacks in batches, so a commit of many files
+        // makes few requests and the server syncs once per batch.
+        let mut pending: Vec<Vec<u8>> = Vec::new();
+        let mut pending_bytes = 0usize;
         for (blob, abs, mode) in &uploads {
             if !missing.contains(blob) || !sent.insert(*blob) {
                 continue;
@@ -185,7 +189,18 @@ impl WorkingCopy {
                     abs.display()
                 )));
             }
-            client.upload_blob(&repo, &content)?;
+            pending_bytes += content.len();
+            pending.push(content);
+            if pending_bytes >= 8 << 20 {
+                let refs: Vec<&[u8]> = pending.iter().map(Vec::as_slice).collect();
+                client.upload_blobs(&repo, &refs)?;
+                pending.clear();
+                pending_bytes = 0;
+            }
+        }
+        if !pending.is_empty() {
+            let refs: Vec<&[u8]> = pending.iter().map(Vec::as_slice).collect();
+            client.upload_blobs(&repo, &refs)?;
         }
 
         let key = {

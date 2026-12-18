@@ -64,6 +64,38 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
         Ok(self.blobs().put_frame(repo, id, frame)?)
     }
 
+    /// Store many blobs that arrive already framed, each checked exactly as
+    /// for [`upload_blob_frame`](Self::upload_blob_frame), and make them all
+    /// durable together, so the cost of syncing is shared. Every frame is
+    /// checked before any is written: one bad one stores nothing.
+    pub fn upload_blob_frames(
+        &self,
+        repo: &RepoId,
+        blobs: &[(BlobId, Vec<u8>)],
+    ) -> Result<(), ServerError> {
+        let limits = self.limits();
+        if blobs.len() > limits.max_upload_batch_blobs {
+            return Err(ServerError::TooMany {
+                what: "blobs",
+                limit: limits.max_upload_batch_blobs,
+                got: blobs.len(),
+            });
+        }
+        let bytes: usize = blobs.iter().map(|(_, frame)| frame.len()).sum();
+        if bytes > limits.max_upload_batch_bytes {
+            return Err(ServerError::TooLong {
+                what: "an upload batch",
+                limit: limits.max_upload_batch_bytes,
+                got: bytes,
+            });
+        }
+        for (id, frame) in blobs {
+            let blob = open_blob_frame(id, frame).map_err(ServerError::BadFrame)?;
+            self.check_blob_size(blob.len() as u64)?;
+        }
+        Ok(self.blobs().put_frames(repo, blobs)?)
+    }
+
     pub fn has_blob(&self, repo: &RepoId, id: &BlobId) -> Result<bool, ServerError> {
         Ok(self.blobs().contains(repo, id)?)
     }
@@ -206,6 +238,79 @@ mod tests {
             assert!(server.upload_blob_frame(&repo(), &id, junk).is_err());
             assert!(!server.has_blob(&repo(), &id).unwrap());
         }
+    }
+
+    fn batch(texts: &[&str]) -> Vec<(BlobId, Vec<u8>)> {
+        texts
+            .iter()
+            .map(|t| {
+                (
+                    BlobId::of(t.as_bytes()),
+                    frame::encode(t.as_bytes()).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_batch_stores_every_blob_and_repeating_it_is_harmless() {
+        let server = Server::in_memory();
+        let blobs = batch(&["one", "two", "three"]);
+        server.upload_blob_frames(&repo(), &blobs).unwrap();
+        server.upload_blob_frames(&repo(), &blobs).unwrap();
+        server.upload_blob_frames(&repo(), &[]).unwrap();
+        for (id, _) in &blobs {
+            assert!(server.has_blob(&repo(), id).unwrap());
+        }
+    }
+
+    #[test]
+    fn one_bad_frame_in_a_batch_stores_nothing() {
+        let server = Server::in_memory();
+        let mut blobs = batch(&["fine", "also fine"]);
+        // A valid frame, for other content than the ID says.
+        blobs.push((BlobId::of(b"claimed"), frame::encode(b"actual").unwrap()));
+        let err = server.upload_blob_frames(&repo(), &blobs).unwrap_err();
+        assert!(matches!(err, ServerError::BadFrame(_)), "{err}");
+        for (id, _) in &blobs {
+            assert!(!server.has_blob(&repo(), id).unwrap(), "nothing was stored");
+        }
+    }
+
+    #[test]
+    fn a_batch_is_bounded_in_count_and_in_bytes() {
+        let server = Server::in_memory().with_limits(crate::Limits {
+            max_upload_batch_blobs: 3,
+            max_upload_batch_bytes: 200,
+            ..crate::Limits::default()
+        });
+        let too_many = batch(&["a", "b", "c", "d"]);
+        assert!(matches!(
+            server.upload_blob_frames(&repo(), &too_many).unwrap_err(),
+            ServerError::TooMany { .. }
+        ));
+        // Bytes that do not compress, so the frame is bigger than the cap.
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let noise: Vec<u8> = (0..600)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 32) as u8
+            })
+            .collect();
+        let framed = frame::encode(&noise).unwrap();
+        assert!(framed.len() > 200);
+        let too_big = vec![(BlobId::of(&noise), framed)];
+        assert!(matches!(
+            server.upload_blob_frames(&repo(), &too_big).unwrap_err(),
+            ServerError::TooLong { .. }
+        ));
+        assert!(
+            server
+                .upload_blob_frames(&repo(), &batch(&["a", "b", "c"]))
+                .is_ok()
+        );
     }
 
     #[test]

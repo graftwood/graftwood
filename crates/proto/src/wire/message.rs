@@ -41,6 +41,14 @@ pub enum Request {
         id: BlobId,
         frame: Vec<u8>,
     },
+    /// Upload many blobs as storage frames, each opened and checked exactly as
+    /// for [`UploadBlob`](Self::UploadBlob), and acknowledge once all are
+    /// durable, so the server can share the cost of making them so (protocol
+    /// version 3).
+    UploadBlobs {
+        repo: RepoId,
+        blobs: Vec<(BlobId, Vec<u8>)>,
+    },
     /// Which of these blobs does the server lack?
     MissingBlobs {
         repo: RepoId,
@@ -177,7 +185,11 @@ pub enum Request {
 impl Request {
     /// The first protocol version that has this operation.
     pub fn min_version(&self) -> u16 {
-        if self.opcode() >= 25 { 2 } else { 1 }
+        match self.opcode() {
+            29.. => 3,
+            25.. => 2,
+            _ => 1,
+        }
     }
 }
 

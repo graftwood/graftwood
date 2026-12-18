@@ -31,6 +31,10 @@ impl<T: BlobStore + ?Sized> BlobStore for Arc<T> {
         (**self).put_frame(repo, id, frame)
     }
 
+    fn put_frames(&self, repo: &RepoId, frames: &[(BlobId, Vec<u8>)]) -> Result<(), StoreError> {
+        (**self).put_frames(repo, frames)
+    }
+
     fn get_frame(&self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>, StoreError> {
         (**self).get_frame(repo, id)
     }

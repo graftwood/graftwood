@@ -78,6 +78,7 @@ fn repo_of(request: &Request) -> Option<&RepoId> {
         | GetTree { repo, .. }
         | GetBlob { repo, .. }
         | UploadBlob { repo, .. }
+        | UploadBlobs { repo, .. }
         | MissingBlobs { repo, .. }
         | CreateChangeset { repo, .. }
         | GetRef { repo, .. }
@@ -298,6 +299,27 @@ impl<B: BlobStore, M: MetaStore> Check<'_, B, M> {
                                 path: uploaded_by(self.who),
                             }],
                         )
+                        .map_err(|e| wire_error(&e.into()))?;
+                }
+                reply
+            }
+            Request::UploadBlobs { ref blobs, .. } => {
+                if !self.policy.allows_somewhere(self.who, repo, Perm::Write) {
+                    return Err(forbidden(format!("{} may not write to {repo}", self.who)));
+                }
+                let places: Vec<graftwood_store::Placement> = blobs
+                    .iter()
+                    .map(|(id, _)| graftwood_store::Placement {
+                        kind: ObjectKind::Blob,
+                        id: *id.as_bytes(),
+                        path: uploaded_by(self.who),
+                    })
+                    .collect();
+                let reply = self.pass(request);
+                if reply.is_ok() && !full {
+                    self.server
+                        .meta()
+                        .add_placements(repo, &places)
                         .map_err(|e| wire_error(&e.into()))?;
                 }
                 reply

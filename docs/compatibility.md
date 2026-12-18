@@ -16,10 +16,10 @@ What a graftwood component promises to keep working across versions, and how a c
 
 ## The wire protocol
 
-Supported protocol versions: `1`, `2`.
+Supported protocol versions: `1`, `2`, `3`.
 Deprecated protocol versions: none.
 
-A client and a server speak the highest version both offer. Every supported version keeps working: a version 1 client works against a version 2 server, and a version 2 client against a version 1 server except for the operations that need 2, which the client library refuses to send and a server answers with `BadRequest` ("needs protocol version") without closing the connection. Each operation exists from the version that added it:
+A client and a server speak the highest version both offer. Every supported version keeps working: a version 1 client works against a version 3 server, and a version 3 client against a version 1 server except for the operations that need a later version, which the client library refuses to send and a server answers with `BadRequest` ("needs protocol version") without closing the connection. Each operation exists from the version that added it:
 
 | Operation | Name | From version |
 |---|---|---|
@@ -52,6 +52,7 @@ A client and a server speak the highest version both offer. Every supported vers
 | 26 | Blame | 2 |
 | 27 | CopiesIn | 2 |
 | 28 | SearchPaths | 2 |
+| 29 | UploadBlobs | 3 |
 
 Within a version these may change, and nothing else may:
 

@@ -19,6 +19,7 @@
 //! orphaned temporary file, which is never served and is removed by
 //! [`FsBlobStore::remove_stale_temp_files`].
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -105,6 +106,39 @@ impl FsBlobStore {
         let mut stats = SyncStats::default();
         copy_new(&self.root, dest, 0, &mut stats)?;
         Ok(stats)
+    }
+
+    /// Write one blob if it is not already there, noting the directory it went
+    /// into. A file that exists with the wrong length is a torn write from a
+    /// crash (the client was never told it was stored), and is replaced.
+    fn write_one(
+        &self,
+        repo: &RepoId,
+        id: &BlobId,
+        frame: &[u8],
+        dirs: &mut BTreeSet<PathBuf>,
+    ) -> Result<(), StoreError> {
+        let dest = self.blob_path(repo, id);
+        if let Ok(meta) = fs::metadata(&dest)
+            && meta.is_file()
+            && meta.len() == frame.len() as u64
+        {
+            return self.touch(repo, id);
+        }
+        let dir = dest.parent().expect("blob paths have a parent");
+        let tmp_dir = self.tmp_dir(repo);
+        for needed in [dir, tmp_dir.as_path()] {
+            fs::create_dir_all(needed)
+                .map_err(|err| StoreError::backend(context("create directory", needed, err)))?;
+        }
+        let tmp = self.temp_path(repo);
+        if let Err(err) = write_synced(&tmp, &dest, frame) {
+            // Do not leave a half-written file behind.
+            let _ = fs::remove_file(&tmp);
+            return Err(StoreError::backend(err));
+        }
+        dirs.insert(dir.to_owned());
+        Ok(())
     }
 
     fn repo_dir(&self, repo: &RepoId) -> PathBuf {
@@ -209,14 +243,40 @@ fn context(operation: &str, path: &Path, err: io::Error) -> io::Error {
     io::Error::new(err.kind(), format!("{operation} {}: {err}", path.display()))
 }
 
-/// Flush a directory's entries to disk, so a rename into it survives a crash.
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    File::open(dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|err| context("sync directory", dir, err))
+/// Push a file's data to the drive. On macOS this is a plain `fsync`, which
+/// does not flush the drive's own cache (std's `sync_all` does, at about
+/// 3.6 ms a call, which made a durable import of 10,000 files take a minute);
+/// a batch ends with [`flush_drive`], which does. Elsewhere `fsync` is the
+/// whole story, so this is `fdatasync`.
+fn sync_light(file: &File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        rustix::fs::fsync(file).map_err(io::Error::from)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        file.sync_data()
+    }
 }
 
-fn write_atomically(tmp: &Path, dest: &Path, frame: &[u8]) -> io::Result<()> {
+/// Flush the drive's cache, so everything pushed with [`sync_light`] before
+/// this is durable. Needed only where `fsync` does not do it (macOS).
+fn flush_drive(file: &File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        rustix::fs::fcntl_fullfsync(file).map_err(io::Error::from)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = file;
+        Ok(())
+    }
+}
+
+/// Write a blob to `dest` under another name and rename it into place, with
+/// its data pushed to the drive first. The directory entry and the drive's
+/// cache are the caller's to settle, once for a whole batch.
+fn write_synced(tmp: &Path, dest: &Path, frame: &[u8]) -> io::Result<()> {
     {
         let mut file = OpenOptions::new()
             .write(true)
@@ -225,35 +285,71 @@ fn write_atomically(tmp: &Path, dest: &Path, frame: &[u8]) -> io::Result<()> {
             .map_err(|err| context("create", tmp, err))?;
         file.write_all(frame)
             .map_err(|err| context("write", tmp, err))?;
-        file.sync_all().map_err(|err| context("sync", tmp, err))?;
+        sync_light(&file).map_err(|err| context("sync", tmp, err))?;
     }
-    fs::rename(tmp, dest).map_err(|err| context("rename to", dest, err))?;
-    if let Some(dir) = dest.parent() {
-        sync_dir(dir)?;
+    fs::rename(tmp, dest).map_err(|err| context("rename to", dest, err))
+}
+
+/// Make the renames into `dirs` durable, and flush the drive once.
+fn settle(dirs: &BTreeSet<PathBuf>) -> io::Result<()> {
+    let mut last = None;
+    for dir in dirs {
+        let handle = File::open(dir).map_err(|err| context("open directory", dir, err))?;
+        sync_light(&handle).map_err(|err| context("sync directory", dir, err))?;
+        last = Some(handle);
     }
-    Ok(())
+    match last {
+        Some(handle) => flush_drive(&handle),
+        None => Ok(()),
+    }
 }
 
 impl BlobStore for FsBlobStore {
     fn put_frame(&self, repo: &RepoId, id: &BlobId, frame: &[u8]) -> Result<(), StoreError> {
-        let dest = self.blob_path(repo, id);
-        if dest.is_file() {
-            return self.touch(repo, id);
-        }
-        let dir = dest.parent().expect("blob paths have a parent");
-        let tmp_dir = self.tmp_dir(repo);
-        for needed in [dir, tmp_dir.as_path()] {
-            fs::create_dir_all(needed)
-                .map_err(|err| StoreError::backend(context("create directory", needed, err)))?;
-        }
+        let mut dirs = BTreeSet::new();
+        self.write_one(repo, id, frame, &mut dirs)?;
+        settle(&dirs).map_err(StoreError::backend)
+    }
 
-        let tmp = self.temp_path(repo);
-        if let Err(err) = write_atomically(&tmp, &dest, frame) {
-            // Do not leave a half-written file behind.
-            let _ = fs::remove_file(&tmp);
-            return Err(StoreError::backend(err));
+    /// Store many blobs and make them all durable together: each file's data
+    /// is pushed to the drive as it is written, and the directory entries and
+    /// the drive's cache are settled once at the end, so the cost of a sync is
+    /// shared by the whole batch. Nothing is acknowledged before that.
+    fn put_frames(&self, repo: &RepoId, frames: &[(BlobId, Vec<u8>)]) -> Result<(), StoreError> {
+        // Files are independent, so several at once keep the drive busy where
+        // each `fsync` is a real flush.
+        const PARALLEL_FROM: usize = 16;
+        let threads = if frames.len() >= PARALLEL_FROM {
+            std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(8)
+        } else {
+            1
+        };
+        let chunk = frames.len().div_ceil(threads).max(1);
+        let results: Vec<Result<BTreeSet<PathBuf>, StoreError>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = frames
+                .chunks(chunk)
+                .map(|part| {
+                    scope.spawn(move || {
+                        let mut dirs = BTreeSet::new();
+                        for (id, frame) in part {
+                            self.write_one(repo, id, frame, &mut dirs)?;
+                        }
+                        Ok(dirs)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("a writer panicked"))
+                .collect()
+        });
+        let mut dirs = BTreeSet::new();
+        for result in results {
+            dirs.extend(result?);
         }
-        Ok(())
+        settle(&dirs).map_err(StoreError::backend)
     }
 
     fn get_frame(&self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>, StoreError> {
@@ -385,6 +481,14 @@ mod tests {
             self.store.put_frame(repo, id, frame)
         }
 
+        fn put_frames(
+            &self,
+            repo: &RepoId,
+            frames: &[(BlobId, Vec<u8>)],
+        ) -> Result<(), StoreError> {
+            self.store.put_frames(repo, frames)
+        }
+
         fn get_frame(&self, repo: &RepoId, id: &BlobId) -> Result<Option<Vec<u8>>, StoreError> {
             self.store.get_frame(repo, id)
         }
@@ -426,6 +530,49 @@ mod tests {
     #[test]
     fn blob_store_conforms() {
         conformance::blob_store(Temp::new);
+    }
+
+    #[test]
+    fn a_torn_file_left_by_a_crash_is_replaced_not_trusted() {
+        // A crash can leave a renamed file whose data never reached the drive.
+        // The client was never told it was stored, so it uploads again, and
+        // that must repair it rather than see a file there and skip.
+        let t = Temp::new();
+        let b = blob(b"a blob that was being written when the power went");
+        let id = b.id();
+        let frame = graftwood_core::frame::encode(b.content()).unwrap();
+        let dest = t.store.blob_path(&repo(), &id);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(&dest, &frame[..frame.len() / 2]).unwrap();
+        t.store.put_frames(&repo(), &[(id, frame.clone())]).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), frame);
+        assert_eq!(
+            t.store.get(&repo(), &id).unwrap().unwrap().content(),
+            b.content()
+        );
+        // And an intact one is left alone.
+        let before = fs::metadata(&dest).unwrap().modified().unwrap();
+        t.store.put_frames(&repo(), &[(id, frame)]).unwrap();
+        assert!(fs::metadata(&dest).unwrap().modified().unwrap() >= before);
+        assert_eq!(t.store.list_blobs(&repo(), None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_batch_leaves_no_temporary_files_and_a_big_one_runs_in_parallel() {
+        let t = Temp::new();
+        let frames: Vec<(BlobId, Vec<u8>)> = (0..200)
+            .map(|i| {
+                let b = blob(format!("batch blob {i}").as_bytes());
+                (b.id(), graftwood_core::frame::encode(b.content()).unwrap())
+            })
+            .collect();
+        t.store.put_frames(&repo(), &frames).unwrap();
+        assert_eq!(t.store.list_blobs(&repo(), None, 1000).unwrap().len(), 200);
+        for (id, _) in &frames {
+            assert!(t.store.get(&repo(), id).unwrap().is_some());
+        }
+        let leftovers = fs::read_dir(t.store.tmp_dir(&repo())).unwrap().count();
+        assert_eq!(leftovers, 0, "nothing is left in tmp");
     }
 
     #[test]

@@ -21,11 +21,11 @@ fn every_request_round_trips() {
 }
 
 #[test]
-fn operation_numbers_are_unique_and_cover_zero_to_twenty_eight() {
+fn operation_numbers_are_unique_and_cover_zero_to_twenty_nine() {
     let mut codes: Vec<u8> = requests().iter().map(Request::opcode).collect();
     codes.sort();
     codes.dedup();
-    assert_eq!(codes, (0..=28).collect::<Vec<u8>>());
+    assert_eq!(codes, (0..=29).collect::<Vec<u8>>());
 }
 
 #[test]
@@ -120,10 +120,14 @@ fn a_claimed_count_larger_than_the_message_is_rejected_without_allocating() {
 #[test]
 fn operations_from_version_two_say_so() {
     for request in requests() {
-        let expected = if request.opcode() >= 25 { 2 } else { 1 };
+        let expected = match request.opcode() {
+            29.. => 3,
+            25.. => 2,
+            _ => 1,
+        };
         assert_eq!(request.min_version(), expected, "{request:?}");
     }
-    assert_eq!(SUPPORTED_VERSIONS, [1, 2]);
+    assert_eq!(SUPPORTED_VERSIONS, [1, 2, 3]);
 }
 
 #[test]

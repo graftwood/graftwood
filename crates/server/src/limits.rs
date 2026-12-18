@@ -11,6 +11,11 @@ pub struct Limits {
     /// Largest blob accepted, in bytes. Never more than [`MAX_BLOB_SIZE`]
     /// (ADR 0010).
     pub max_blob_bytes: u64,
+    /// Most blobs in one upload-many request.
+    pub max_upload_batch_blobs: usize,
+    /// Most bytes of frames in one upload-many request. A client sends bigger
+    /// sets in several requests.
+    pub max_upload_batch_bytes: usize,
     /// Most blob IDs in one "which of these are missing" query.
     pub max_ids_per_query: usize,
     /// Most changes in one changeset.
@@ -51,6 +56,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_blob_bytes: MAX_BLOB_SIZE,
+            max_upload_batch_blobs: 10_000,
+            max_upload_batch_bytes: 64 << 20,
             max_ids_per_query: 100_000,
             max_changes_per_changeset: 100_000,
             max_message_bytes: 1 << 20,

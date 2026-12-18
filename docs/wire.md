@@ -40,7 +40,7 @@ accepted:    version (varint, the highest both sides speak), server (str), max_f
 rejected:    an error, as in a reply (see below)
 ```
 
-Versions `1` and `2` exist. Version 2 adds operations 25 to 28 and changes nothing else, so a version 1 client works against a version 2 server, and a version 2 client works against a version 1 server except for those four operations (the client library refuses to send them). A server answers an operation the connection's version lacks with `BadRequest` and keeps the connection open. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
+Versions `1`, `2` and `3` exist. Version 2 adds operations 25 to 28 and version 3 adds operation 29 (`UploadBlobs`); neither changes anything else, so an older client works against a newer server, and a newer client works against an older server except for the operations the older version lacks (the client library refuses to send them, and falls back to uploading blobs one at a time). A server answers an operation the connection's version lacks with `BadRequest` and keeps the connection open. A client whose versions share none with the server's is rejected with `UnsupportedVersion`, and the message lists what the server speaks. A hello without the marker is rejected as `BadRequest`.
 
 ## Requests
 
@@ -83,6 +83,7 @@ Repositories are `str` names (ADR 0004). `Option<X>` is a `u8` of 0 (absent) or 
 | 26 | Blame (v2) | repo, changeset id, path (`str`) |
 | 27 | CopiesIn (v2) | repo, changeset id |
 | 28 | SearchPaths (v2) | repo, changeset id, pattern (`str`), case_insensitive (bool), cursor (`Option<bytes>`, a path), limit (varint) |
+| 29 | UploadBlobs (v3) | repo, list of (blob id, frame `bytes`); the reply is the same as for UploadBlob, sent once every blob is durable |
 
 A **change** in `CreateChangeset` is a path (`str`), a tag (`u8`), and for tags 0 to 2 a blob id. Tags 0, 1 and 2 are an upsert of a regular file, an executable file or a symlink, and tag 3 is a delete (no blob id). This matches the changeset encoding in `docs/encoding.md`.
 

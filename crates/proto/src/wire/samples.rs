@@ -130,6 +130,14 @@ pub fn requests() -> Vec<Request> {
             id: bid(5),
             frame: vec![0, 1, 2, 3],
         },
+        Request::UploadBlobs {
+            repo: r.clone(),
+            blobs: vec![(bid(5), vec![0, 1, 2, 3]), (bid(6), vec![9])],
+        },
+        Request::UploadBlobs {
+            repo: r.clone(),
+            blobs: vec![],
+        },
         Request::MissingBlobs {
             repo: r.clone(),
             ids: vec![bid(1), bid(2), bid(3)],
