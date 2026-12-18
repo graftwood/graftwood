@@ -595,6 +595,7 @@ dependencies = [
 name = "graftwood-client"
 version = "0.1.0"
 dependencies = [
+ "graftwood-access",
  "graftwood-core",
  "graftwood-proto",
  "graftwood-server",
@@ -662,6 +663,7 @@ name = "graftwood-server"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "graftwood-access",
  "graftwood-client",
  "graftwood-core",
  "graftwood-net",

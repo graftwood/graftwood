@@ -44,6 +44,8 @@ pub enum ErrorCode {
     UnsupportedVersion,
     /// The server is shutting down or is at capacity. Retrying later is safe.
     Unavailable,
+    /// Authenticated, but not permitted to do this (ADR 0048).
+    Forbidden,
     /// A code this version does not know. Treat it like `Internal`.
     Other(u8),
 }
@@ -69,6 +71,7 @@ impl ErrorCode {
             Self::Unauthorized => 16,
             Self::UnsupportedVersion => 17,
             Self::Unavailable => 18,
+            Self::Forbidden => 19,
             Self::Other(code) => code,
         }
     }
@@ -93,6 +96,7 @@ impl ErrorCode {
             16 => Self::Unauthorized,
             17 => Self::UnsupportedVersion,
             18 => Self::Unavailable,
+            19 => Self::Forbidden,
             other => Self::Other(other),
         }
     }
@@ -137,7 +141,7 @@ mod tests {
 
     #[test]
     fn codes_round_trip_and_unknown_ones_survive() {
-        for code in 1..=18u8 {
+        for code in 1..=19u8 {
             assert_eq!(ErrorCode::from_u8(code).to_u8(), code);
             assert!(!matches!(ErrorCode::from_u8(code), ErrorCode::Other(_)));
         }

@@ -149,6 +149,8 @@ impl From<ClientError> for CliError {
             ClientError::Server(e) => match e.code {
                 ErrorCode::Unauthorized => Self::new(ErrorKind::Unauthorized, message)
                     .next("set GW_TOKEN, or `token_file` in the configuration"),
+                ErrorCode::Forbidden => Self::new(ErrorKind::Unauthorized, message)
+                    .next("ask for access to this path, or work in a path you may change"),
                 ErrorCode::Unavailable => {
                     Self::new(ErrorKind::Unavailable, message).next("try again shortly")
                 }
