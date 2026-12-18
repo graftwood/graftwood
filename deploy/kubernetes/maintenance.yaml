@@ -1,0 +1,143 @@
+# Backups and housekeeping for the server (docs/operations.md).
+#
+# The server's volume is ReadWriteOnce, so these jobs must run on the node
+# that has it mounted: the affinity below puts them there. They only read the
+# data volume for a backup (the snapshot is taken without stopping the
+# server); gc and fsck work on it in place and are safe while it serves.
+#
+# Copy /backups off the cluster (a volume snapshot, an object store sync): a
+# backup on the same disk is not a backup. Replace `monorepo` with your
+# repository name.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: graftwood-backups
+  namespace: graftwood
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 600Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: graftwood-backup
+  namespace: graftwood
+spec:
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3000
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app: graftwood-server
+          containers:
+            - name: backup
+              image: ghcr.io/graftwood/graftwood-server:0.1.0
+              args: ["--config", "/etc/graftwood/server.toml", "backup", "/backups/latest"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - { name: data, mountPath: /var/lib/graftwood }
+                - { name: backups, mountPath: /backups }
+                - { name: config, mountPath: /etc/graftwood/server.toml, subPath: server.toml, readOnly: true }
+                - { name: tls, mountPath: /etc/graftwood/tls, readOnly: true }
+                - { name: auth, mountPath: /etc/graftwood/auth, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: data
+              persistentVolumeClaim: { claimName: data-graftwood-server-0 }
+            - name: backups
+              persistentVolumeClaim: { claimName: graftwood-backups }
+            - name: config
+              configMap: { name: graftwood-server-config }
+            - name: tls
+              secret: { secretName: graftwood-tls }
+            - name: auth
+              secret: { secretName: graftwood-auth }
+            - name: tmp
+              emptyDir: {}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: graftwood-maintenance
+  namespace: graftwood
+spec:
+  schedule: "0 3 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app: graftwood-server
+          containers:
+            - name: maintenance
+              image: ghcr.io/graftwood/graftwood-server:0.1.0
+              command: ["/bin/sh", "-c"]
+              # Collect garbage, then check the result. A failing check fails the job.
+              args:
+                - >-
+                  graftwood-server --config /etc/graftwood/server.toml gc monorepo &&
+                  graftwood-server --config /etc/graftwood/server.toml fsck monorepo
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - { name: data, mountPath: /var/lib/graftwood }
+                - { name: config, mountPath: /etc/graftwood/server.toml, subPath: server.toml, readOnly: true }
+                - { name: tls, mountPath: /etc/graftwood/tls, readOnly: true }
+                - { name: auth, mountPath: /etc/graftwood/auth, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: data
+              persistentVolumeClaim: { claimName: data-graftwood-server-0 }
+            - name: config
+              configMap: { name: graftwood-server-config }
+            - name: tls
+              secret: { secretName: graftwood-tls }
+            - name: auth
+              secret: { secretName: graftwood-auth }
+            - name: tmp
+              emptyDir: {}

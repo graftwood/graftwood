@@ -1,0 +1,46 @@
+# Strict tiering, enforced by the network as well as by the software
+# (ADR 0042): a daemon talks only to a cache, and a cache only to the server.
+# Clients that write or query reach the server directly, so a pod must carry
+# the label graftwood.io/client: "true" to do that. Needs a network plugin
+# that enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: graftwood-server
+  namespace: graftwood
+spec:
+  podSelector:
+    matchLabels:
+      app: graftwood-server
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: graftwood-cache
+        - podSelector:
+            matchLabels:
+              graftwood.io/client: "true"
+        # Jobs and daemons on other nodes' pods: allow the whole cluster to
+        # reach the wire port if your jobs are not labelled, by replacing the
+        # selectors above with `- namespaceSelector: {}`.
+      ports:
+        - { protocol: TCP, port: 7878 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: graftwood-cache
+  namespace: graftwood
+spec:
+  podSelector:
+    matchLabels:
+      app: graftwood-cache
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: graftwood-daemon
+      ports:
+        - { protocol: TCP, port: 7880 }

@@ -1,0 +1,12 @@
+[listen]
+tcp = "0.0.0.0:7880"
+allow_insecure = true
+
+[upstream]
+address = "server:7878"
+
+[store]
+memory_mb = 512
+
+[health]
+listen = "0.0.0.0:7890"

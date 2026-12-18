@@ -1,0 +1,123 @@
+# The node daemon: one per node, shared by every job on the node. Jobs reach
+# it over a unix socket in a directory on the node (/run/graftwood), so a job
+# pod mounts that directory too. The socket is owner-only: run the jobs as
+# the daemon's user (10001 here), or give the daemon listen.tcp on loopback
+# and the jobs a token.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: graftwood-daemon-config
+  namespace: graftwood
+data:
+  daemon.toml: |
+    [listen]
+    unix = "/run/graftwood/daemon.sock"
+    [upstream]
+    address = "tls://graftwood-cache.graftwood.svc:7880"
+    ca = "/etc/graftwood/tls/ca.crt"
+    max_connections = 16
+    [store]
+    memory_mb = 512
+    dir = "/var/cache/graftwood"
+    disk_mb = 51200
+    [warm]
+    enabled = true
+    refresh_secs = 300
+    roots = 8
+    blob_mb = 512
+    [auth]
+    tokens = "/etc/graftwood/auth/tokens"
+    policy = "/etc/graftwood/auth/policy.toml"
+    [health]
+    listen = "127.0.0.1:7891"
+    [limits]
+    shutdown_grace_secs = 10
+    [log]
+    format = "json"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: graftwood-daemon
+  namespace: graftwood
+spec:
+  selector:
+    matchLabels:
+      app: graftwood-daemon
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 10%
+  template:
+    metadata:
+      labels:
+        app: graftwood-daemon
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # The kubelet creates host directories owned by root; the daemon
+        # (and the jobs that share its socket) run as 10001.
+        - name: own-the-host-directories
+          image: busybox:1.37.0
+          command: ["chown", "10001:10001", "/run/graftwood", "/var/cache/graftwood"]
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN"]
+          volumeMounts:
+            - { name: socket, mountPath: /run/graftwood }
+            - { name: store, mountPath: /var/cache/graftwood }
+      containers:
+        - name: daemon
+          image: ghcr.io/graftwood/graftwood-daemon:0.1.0
+          args: ["--config", "/etc/graftwood/daemon.toml"]
+          env:
+            - name: GRAFTWOOD_UPSTREAM_TOKEN
+              valueFrom:
+                secretKeyRef: { name: graftwood-daemon-token, key: token }
+          startupProbe:
+            exec: { command: ["/usr/bin/graftwood-daemon", "--config", "/etc/graftwood/daemon.toml", "health"] }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            exec: { command: ["/usr/bin/graftwood-daemon", "--config", "/etc/graftwood/daemon.toml", "health"] }
+            periodSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests: { cpu: "500m", memory: 1Gi }
+            limits: { memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: config, mountPath: /etc/graftwood/daemon.toml, subPath: daemon.toml, readOnly: true }
+            - { name: tls, mountPath: /etc/graftwood/tls, readOnly: true }
+            - { name: auth, mountPath: /etc/graftwood/auth, readOnly: true }
+            - { name: socket, mountPath: /run/graftwood }
+            - { name: store, mountPath: /var/cache/graftwood }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: graftwood-daemon-config }
+        - name: tls
+          secret: { secretName: graftwood-tls }
+        - name: auth
+          secret: { secretName: graftwood-auth }
+        - name: socket
+          hostPath: { path: /run/graftwood, type: DirectoryOrCreate }
+        - name: store
+          hostPath: { path: /var/cache/graftwood, type: DirectoryOrCreate }
+        - name: tmp
+          emptyDir: {}

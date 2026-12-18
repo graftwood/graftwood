@@ -1,0 +1,16 @@
+# For trying graftwood on one machine with docker compose: plain TCP, one
+# shared token from the environment, no TLS. Not for a network anyone else
+# can reach. See deploy/config for the production shape.
+[listen]
+tcp = "0.0.0.0:7878"
+allow_insecure = true
+
+[storage]
+database = "/var/lib/graftwood/meta.db"
+
+[storage.blobs]
+kind = "fs"
+path = "/var/lib/graftwood/blobs"
+
+[health]
+listen = "0.0.0.0:7879"

@@ -1,0 +1,35 @@
+# graftwood-daemon: one per node, shared by every job on it. Clients find it
+# at /run/graftwood/daemon.sock without being told. Every key is explained in
+# docs/tiers.md.
+
+[listen]
+unix = "/run/graftwood/daemon.sock"
+
+[upstream]                            # a daemon talks only to a regional cache
+address = "tls://graftwood-cache.graftwood.svc:7880"    # CHANGE
+ca      = "/etc/graftwood/tls/ca.crt"                   # CHANGE
+max_connections = 16
+
+[store]
+memory_mb = 512
+dir       = "/var/cache/graftwood"    # trees and blobs, on a fast local disk
+disk_mb   = 51200
+
+[warm]                                # fill the node's store before the first job asks
+enabled      = true
+refresh_secs = 300
+roots        = 8
+blob_mb      = 512
+
+[auth]
+tokens = "/etc/graftwood/tokens"
+policy = "/etc/graftwood/policy.toml"
+
+[health]
+listen = "127.0.0.1:7891"
+
+[limits]
+shutdown_grace_secs = 10
+
+[log]
+format = "json"

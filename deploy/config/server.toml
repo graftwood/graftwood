@@ -1,0 +1,60 @@
+# graftwood-server: an example for a production server. Copy it to
+# /etc/graftwood/server.toml and change what is marked CHANGE.
+# Every key is explained in docs/server.md. The file holds no secrets.
+
+[listen]
+tcp  = "0.0.0.0:7878"                 # CHANGE to the address clients reach
+unix = "/run/graftwood/server.sock"   # for jobs on this machine
+
+[tls]                                 # the network listener is TLS: never serve a network plain
+cert = "/etc/graftwood/tls/tls.crt"   # CHANGE
+key  = "/etc/graftwood/tls/tls.key"   # CHANGE
+
+[storage]
+database = "/var/lib/graftwood/meta.db"
+
+[storage.blobs]
+kind = "fs"                           # or kind = "s3": see docs/server.md
+path = "/var/lib/graftwood/blobs"
+
+[auth]
+tokens = "/etc/graftwood/tokens"      # one hashed token per line: graftwood-server token new NAME --kind KIND
+policy = "/etc/graftwood/policy.toml" # who may read and write which directories
+
+[limits]
+shutdown_grace_secs = 30              # how long running requests may finish on SIGTERM
+shutdown_delay_secs = 5               # report "not ready" this long first, so load balancers stop sending work
+slow_request_ms = 1000
+
+[health]
+listen = "0.0.0.0:7879"               # /livez, /readyz and /metrics. Keep it off the public network.
+
+[log]
+level  = "info"
+format = "json"                       # for a log pipeline
+
+[derived]
+eager = ["skip-list", "path-index"]   # computed as changesets arrive (the default)
+
+[quota]                               # per-identity limits; off until a number is set
+requests_per_sec = 200
+request_burst    = 400
+max_connections  = 64
+
+[[quota.override]]                    # the tiers speak for many clients
+who       = "service:cache"
+unlimited = true
+
+[gc]
+unlanded_retention_days = 14          # used by the nightly `gc` job
+grace_hours             = 24
+
+# Ref updates to CI (docs/ci.md, ADR 0050), signed and delivered in order:
+# [events]
+# dir = "/var/lib/graftwood/events"
+# [[events.webhook]]
+# name       = "ci"
+# url        = "https://ci.example.com/hooks/graftwood"
+# repo       = "monorepo"
+# refs       = ["main", "release/*"]
+# secret_env = "CI_WEBHOOK_SECRET"

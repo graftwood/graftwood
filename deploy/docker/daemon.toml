@@ -1,0 +1,14 @@
+[listen]
+tcp = "0.0.0.0:7881"
+allow_insecure = true
+
+[upstream]
+address = "cache:7880"
+
+[store]
+memory_mb = 128
+dir = "/var/cache/graftwood"
+disk_mb = 2048
+
+[health]
+listen = "0.0.0.0:7891"

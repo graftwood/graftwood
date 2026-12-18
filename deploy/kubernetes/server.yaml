@@ -1,0 +1,146 @@
+# The graftwood server: one instance on a persistent volume. The metadata
+# store is SQLite, so there is one writer; read load scales out with caches
+# and daemons (cache.yaml, daemon.yaml), not with more servers.
+#
+# Needs, in the same namespace:
+#   - the Secret graftwood-tls (kubernetes.io/tls, plus ca.crt)
+#   - the Secret graftwood-auth (keys: tokens, policy.toml), made with
+#     `graftwood-server token new` and docs/server.md
+#   - the Secret graftwood-env if the server needs environment secrets
+#   - an image (the container image is built in Phase 11; replace the name)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: graftwood
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: graftwood-server-config
+  namespace: graftwood
+data:
+  server.toml: |
+    [listen]
+    tcp = "0.0.0.0:7878"
+    [tls]
+    cert = "/etc/graftwood/tls/tls.crt"
+    key  = "/etc/graftwood/tls/tls.key"
+    [storage]
+    database = "/var/lib/graftwood/meta.db"
+    [storage.blobs]
+    kind = "fs"
+    path = "/var/lib/graftwood/blobs"
+    [auth]
+    tokens = "/etc/graftwood/auth/tokens"
+    policy = "/etc/graftwood/auth/policy.toml"
+    [limits]
+    shutdown_grace_secs = 30
+    shutdown_delay_secs = 5
+    [health]
+    listen = "0.0.0.0:7879"
+    [log]
+    format = "json"
+    [quota]
+    requests_per_sec = 200
+    request_burst = 400
+    max_connections = 64
+    [[quota.override]]
+    who = "service:cache"
+    unlimited = true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: graftwood-server
+  namespace: graftwood
+spec:
+  selector:
+    app: graftwood-server
+  ports:
+    - name: wire
+      port: 7878
+      targetPort: wire
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: graftwood-server
+  namespace: graftwood
+spec:
+  serviceName: graftwood-server
+  replicas: 1
+  selector:
+    matchLabels:
+      app: graftwood-server
+  template:
+    metadata:
+      labels:
+        app: graftwood-server
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "7879"
+        prometheus.io/path: /metrics
+    spec:
+      # shutdown_delay_secs (5) + shutdown_grace_secs (30) and some margin.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: ghcr.io/graftwood/graftwood-server:0.1.0
+          args: ["--config", "/etc/graftwood/server.toml"]
+          ports:
+            - name: wire
+              containerPort: 7878
+            - name: health
+              containerPort: 7879
+          # Dead is restarted; not ready is only taken out of rotation, and
+          # the server says "not ready" for the first seconds of a shutdown.
+          startupProbe:
+            httpGet: { path: /livez, port: health }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /livez, port: health }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            requests: { cpu: "2", memory: 4Gi }
+            limits: { memory: 8Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/graftwood }
+            - { name: config, mountPath: /etc/graftwood/server.toml, subPath: server.toml, readOnly: true }
+            - { name: tls, mountPath: /etc/graftwood/tls, readOnly: true }
+            - { name: auth, mountPath: /etc/graftwood/auth, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: graftwood-server-config }
+        - name: tls
+          secret: { secretName: graftwood-tls }
+        - name: auth
+          secret: { secretName: graftwood-auth }
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 500Gi
