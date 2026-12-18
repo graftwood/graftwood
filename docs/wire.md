@@ -151,6 +151,7 @@ A **conflict** is a path (`str`) then three `Option<entry>` for the base, ours a
 | 16 Unauthorized | Authentication failed or is required. |
 | 17 UnsupportedVersion | No protocol version in common. |
 | 18 Unavailable | The server is shutting down or at capacity. Retrying later is safe. |
+| 19 Forbidden | The caller is authenticated but not permitted to do this (ADR 0048). Not retryable. A client from before this code sees an unknown code and treats it as `Internal`. |
 
 A code a receiver does not know is treated as `Internal`. Expected outcomes (a lost race, a merge conflict, a missing object) are not errors: they are ordinary answers.
 

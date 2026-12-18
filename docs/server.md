@@ -125,3 +125,51 @@ graftwood-server --config server.toml token new cache-eu --kind service
 ```
 
 Each command prints the token once (`gwt_` and 64 hex digits) and adds a line to the file: the token's hash, its kind, its name and an optional `expires=` time. Give the token to its holder as `GW_TOKEN` (or `token_file`), or as `GRAFTWOOD_UPSTREAM_TOKEN` for a cache or daemon. To revoke one, delete its line: the server notices within a second and refuses it on new connections (a connection already open lasts until it ends or idles out). A change to the file that does not parse is logged and ignored, and a bad file at startup stops the server. `auth.tokens` and `GRAFTWOOD_TOKEN` cannot be used together.
+
+## Permissions
+
+By default an authenticated caller may do everything. A policy file narrows that to per-directory rules (ADR 0048):
+
+```toml
+[auth]
+tokens = "/etc/graftwood/tokens"
+policy = "/etc/graftwood/policy.toml"   # needs auth.tokens or GRAFTWOOD_TOKEN
+```
+
+```toml
+[groups]
+payments = ["person:alice", "person:bob"]
+robots   = ["job:ci-*", "agent:*"]          # a name may end in * to match a prefix
+
+[[rule]]                  # everyone who signed in may read the repository ...
+who   = ["*"]
+allow = ["read"]
+
+[[rule]]                  # ... but only the team writes payments ...
+repo  = "monorepo"        # a repository, or "*" (the default)
+path  = "services/payments"   # a directory; empty (the default) is the whole repository
+who   = ["group:payments"]
+allow = ["read", "write"]
+
+[[rule]]                  # ... and nobody reads its secrets (a deeper rule wins)
+repo  = "monorepo"
+path  = "services/payments/secrets"
+who   = ["*"]
+deny  = ["read"]
+
+[[rule]]                  # caches read everything, to serve it to those who may see it
+who   = ["kind:service"]
+allow = ["read"]
+
+[[rule]]
+repo  = "monorepo"
+who   = ["person:root"]
+allow = ["admin"]         # moving and deleting refs directly
+```
+
+- **Who** is `*` (anyone who signed in), `anonymous`, `kind:job` (a kind), `person:alice`, `job:ci-*` (a name prefix) or `group:payments`. A name is what `token new` was given.
+- **Which rule decides.** For a path, the rule on the deepest directory that covers it and mentions the permission. On one directory a `deny` beats an `allow`. No rule means no. `read`, `write` and `admin` are independent.
+- **What is checked.** Reading files, trees and changesets by ID, and the queries that name paths (blame, path history), need `read`; diffs, searches, history and copy lists leave out what the caller may not read. Creating a changeset needs `write` on every path it changes; landing, rebasing and reverting need `write` on what they apply; merging needs read and write on the whole repository; moving or deleting a ref directly, and creating one by landing, need `admin`. A caller refused anything gets `Forbidden`.
+- **What is not hidden.** Anyone who may read a file may list the directories above it, so they see the names (and hashes) of their neighbours, but not the contents. A changeset is readable only if every path it changes is, so someone with partial access sees only some of the history.
+- **The policy reloads** when its file changes, for connections already open too. A broken edit is logged and ignored; a broken file at startup stops the server.
+- **Data from before permissions** needs `graftwood-server permissions reindex REPO` once, so trees and blobs can be checked by ID for callers who cannot read the whole repository. Callers who can read everything never need it.

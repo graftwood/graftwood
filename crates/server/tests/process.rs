@@ -810,3 +810,97 @@ fn a_shared_token_and_a_token_file_together_are_a_configuration_mistake() {
     assert_eq!(code, Some(2));
     assert!(stderr.contains("robot"), "{stderr}");
 }
+
+#[test]
+fn the_policy_is_enforced_by_the_real_process_and_old_data_can_be_indexed() {
+    let mut site = Site::new();
+    let tokens = site.path("tokens");
+    let policy = site.path("policy.toml");
+    std::fs::write(
+        &policy,
+        "[[rule]]\nwho=[\"person:reader\"]\nallow=[\"read\"]\n[[rule]]\nwho=[\"person:writer\"]\nallow=[\"read\",\"write\"]\n",
+    )
+    .unwrap();
+    site.extra = format!(
+        "[auth]\ntokens = \"{}\"\npolicy = \"{}\"\n",
+        tokens.display(),
+        policy.display()
+    );
+    let config = site.write_config();
+    let issue = |name: &str| -> String {
+        let out = site
+            .command()
+            .args([
+                "--config",
+                config.to_str().unwrap(),
+                "token",
+                "new",
+                name,
+                "--kind",
+                "person",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let (reader, writer) = (issue("reader"), issue("writer"));
+    let server = site.start(&[]);
+    let connect = |token: &str| {
+        Client::connect_tcp(
+            ("127.0.0.1", site.tcp),
+            &Options {
+                credentials: token.as_bytes().to_vec(),
+                ..Options::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut w = connect(&writer);
+    let id = w.upload_blob(&repo(), b"hello").unwrap();
+    let mut r = connect(&reader);
+    assert_eq!(
+        r.get_blob(&repo(), &id).unwrap().as_deref(),
+        Some(&b"hello"[..]),
+        "a caller who may read everything reads any blob by ID"
+    );
+    let denied = r.upload_blob(&repo(), b"nope").unwrap_err();
+    assert_eq!(denied.code(), Some(graftwood_client::ErrorCode::Forbidden));
+    server.signal("-TERM");
+    assert!(server.finish().0.success());
+
+    // The maintenance command works on the same data with the server stopped.
+    let out = site
+        .command()
+        .args([
+            "--config",
+            config.to_str().unwrap(),
+            "permissions",
+            "reindex",
+            "server-test",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("0 changesets indexed"));
+}
+
+#[test]
+fn a_policy_without_authentication_is_a_configuration_mistake() {
+    let mut site = Site::new();
+    let policy = site.path("policy.toml");
+    std::fs::write(&policy, "[[rule]]\nwho=[\"*\"]\nallow=[\"read\"]\n").unwrap();
+    site.extra = format!("[auth]\npolicy = \"{}\"\n", policy.display());
+    let config = site.write_config();
+    let (code, stderr) = run_failing(
+        &site,
+        &["--config", config.to_str().unwrap(), "check-config"],
+        &[],
+    );
+    assert_eq!(code, Some(2));
+    assert!(stderr.contains("anonymous"), "{stderr}");
+}

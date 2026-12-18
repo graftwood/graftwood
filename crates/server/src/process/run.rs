@@ -34,6 +34,10 @@ COMMANDS:
                    file (auth.tokens, or --file). KIND is person, job, agent or
                    service (a cache or daemon). The token is printed once and
                    is not kept anywhere else. Revoke one by deleting its line.
+    permissions reindex REPO
+                   Record where every tree and blob of REPO has been put, so
+                   the permission policy can check reads by ID. Needed once for
+                   data written before permissions existed. Safe to repeat.
     derive WHAT KIND REPO [--batch N]
                    Maintain derived data directly in the stores, with the
                    server stopped or running. WHAT is backfill (compute what
@@ -49,6 +53,9 @@ OPTIONS:
 Settings and secrets can come from the environment: see docs/server.md.";
 
 enum Command {
+    Reindex {
+        repo: String,
+    },
     Token {
         name: String,
         kind: String,
@@ -93,6 +100,10 @@ pub fn main() -> ExitCode {
             "serve" => command = Command::Serve,
             "health" => command = Command::Health,
             "check-config" => command = Command::CheckConfig,
+            "permissions" => match (args.next().as_deref(), args.next()) {
+                (Some("reindex"), Some(repo)) => command = Command::Reindex { repo },
+                _ => return usage_error("permissions needs `reindex REPO`"),
+            },
             "token" => {
                 let (Some(sub), Some(name)) = (args.next(), args.next()) else {
                     return usage_error("token needs `new NAME --kind KIND`");
@@ -174,6 +185,31 @@ pub fn main() -> ExitCode {
     let secrets = Secrets::from_env(&env);
 
     match command {
+        Command::Reindex { repo } => {
+            let Ok(repo) = RepoId::new(&repo) else {
+                return usage_error(&format!("{repo:?} is not a valid repository name"));
+            };
+            if let Err(e) = config.validate(&secrets) {
+                return usage_error(&e.to_string());
+            }
+            let server = match open_stores(&config, &secrets) {
+                Ok(server) => server,
+                Err(e) => {
+                    eprintln!("graftwood-server: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            match server.reindex_placements(&repo) {
+                Ok(n) => {
+                    println!("{repo}: {n} changesets indexed");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("graftwood-server: indexing stopped: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Command::Token {
             name,
             kind,
@@ -387,7 +423,16 @@ async fn run_async(config: Config, secrets: Secrets) -> Result<(), String> {
         // Tell the health endpoint first, so orchestrators stop sending work.
         let _ = stop_tx.send(true);
     };
-    let summary = serve(listeners, server, config.net_config(), auth, shutdown).await;
+    let summary = match &config.auth.policy {
+        Some(path) => {
+            let policy =
+                Arc::new(graftwood_access::PolicyFile::open(path).map_err(|e| e.to_string())?);
+            tracing::info!(policy = %path.display(), "permissions are enforced");
+            let guarded = Arc::new(crate::access::Guarded::new(server, policy));
+            serve(listeners, guarded, config.net_config(), auth, shutdown).await
+        }
+        None => serve(listeners, server, config.net_config(), auth, shutdown).await,
+    };
     if let Some(task) = health_task {
         let _ = task.await;
     }

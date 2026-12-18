@@ -67,6 +67,9 @@ pub struct Auth {
     /// `graftwood-server token`). It holds no secret, and is read again when it
     /// changes. Without it, `GRAFTWOOD_TOKEN` is the one shared secret.
     pub tokens: Option<PathBuf>,
+    /// The permission policy (ADR 0048). Without one, every authenticated
+    /// caller may do everything. With one, only what a rule allows.
+    pub policy: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -328,6 +331,15 @@ impl Config {
         }
         if let Some(path) = &self.auth.tokens {
             graftwood_net::TokenAuth::open(path).map_err(|e| ConfigError(e.to_string()))?;
+        }
+        if let Some(path) = &self.auth.policy {
+            graftwood_access::PolicyFile::open(path).map_err(|e| ConfigError(e.to_string()))?;
+            if secrets.token.is_none() && self.auth.tokens.is_none() {
+                return err(
+                    "auth.policy needs authentication (auth.tokens or GRAFTWOOD_TOKEN): \
+                     without it every caller is anonymous",
+                );
+            }
         }
         if self.tls.is_some() && self.listen.tcp.is_none() {
             return err("[tls] is set but listen.tcp is not: TLS applies to the TCP listener");

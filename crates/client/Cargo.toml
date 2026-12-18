@@ -22,3 +22,4 @@ tokio = { version = "1.54.2", features = ["rt-multi-thread", "net", "sync", "mac
 tempfile = "3"
 rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
 proptest = "1.12.0"
+graftwood-access.workspace = true
