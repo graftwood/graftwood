@@ -5,7 +5,9 @@
 //!
 //! - if both sides are the same, that is the result;
 //! - if only one side differs from the base, that side's version wins;
-//! - if both sides are directories, they are merged recursively;
+//! - if both sides are directories, they are merged recursively (a directory
+//!   that a side emptied counts as an empty directory, not as a deletion of
+//!   everything in it);
 //! - otherwise the two sides disagree and the name is a [`Conflict`].
 //!
 //! The unit of merging is the file. Two sides that change the same file in
@@ -35,6 +37,23 @@ pub enum TreeMerge {
     Clean(TreeId),
     /// The sides disagree. Every conflict is listed, sorted by path.
     Conflicts(Vec<Conflict>),
+}
+
+/// If each side is a directory or nothing, the two as directories (`None`
+/// being the empty one), provided at least one is really there.
+fn both_directories(
+    ours: Option<TreeEntry>,
+    theirs: Option<TreeEntry>,
+) -> Option<(Option<TreeId>, Option<TreeId>)> {
+    let dir = |entry: Option<TreeEntry>| match entry {
+        Some(TreeEntry::Dir(id)) => Some(Some(id)),
+        None => Some(None),
+        Some(TreeEntry::File { .. }) => None,
+    };
+    match (dir(ours)?, dir(theirs)?) {
+        (None, None) => None,
+        pair => Some(pair),
+    }
 }
 
 fn path_of(text: &str) -> RepoPath {
@@ -113,20 +132,19 @@ impl<B: BlobStore, M: MetaStore> Server<B, M> {
                 o
             } else if b == o {
                 t
-            } else if let (Some(TreeEntry::Dir(od)), Some(TreeEntry::Dir(td))) = (o, t) {
+            } else if let Some((od, td)) = both_directories(o, t)
+                && !matches!(b, Some(TreeEntry::File { .. }))
+            {
+                // A directory that a side emptied (so it has no entry any
+                // more) is a directory with nothing in it: merge the files,
+                // not the directory, or deleting the last file of a directory
+                // would conflict with anyone adding another beside it.
                 let base_dir = match b {
                     Some(TreeEntry::Dir(bd)) => Some(bd),
                     _ => None,
                 };
-                self.merge_level(
-                    repo,
-                    base_dir,
-                    Some(od),
-                    Some(td),
-                    &format!("{path}/"),
-                    conflicts,
-                )?
-                .map(TreeEntry::Dir)
+                self.merge_level(repo, base_dir, od, td, &format!("{path}/"), conflicts)?
+                    .map(TreeEntry::Dir)
             } else {
                 conflicts.push(Conflict {
                     path: path_of(&path),
@@ -296,6 +314,46 @@ mod tests {
     }
 
     #[test]
+    fn emptying_a_directory_does_not_conflict_with_adding_beside_its_files() {
+        let server = InMemoryServer::in_memory();
+        let base = tree(&server, &[("docs/readme.md", "r"), ("a.txt", "a")]);
+        // One side deletes the only file in docs/, so docs/ is gone.
+        let emptied = tree(&server, &[("a.txt", "a")]);
+        // The other adds a file next to it.
+        let added = tree(
+            &server,
+            &[
+                ("docs/readme.md", "r"),
+                ("docs/new.md", "n"),
+                ("a.txt", "a"),
+            ],
+        );
+        for (ours, theirs) in [(emptied, added), (added, emptied)] {
+            let merged = clean(merge(&server, base, ours, theirs));
+            assert_eq!(paths(&server, merged), ["a.txt", "docs/new.md"]);
+        }
+    }
+
+    #[test]
+    fn emptying_a_directory_still_conflicts_with_editing_the_file_it_removed() {
+        let server = InMemoryServer::in_memory();
+        let base = tree(&server, &[("docs/readme.md", "r")]);
+        let emptied = server.empty_tree(&repo()).unwrap();
+        let edited = tree(&server, &[("docs/readme.md", "changed")]);
+        let c = conflicts(merge(&server, base, emptied, edited));
+        assert_eq!(conflict_paths(&c), ["docs/readme.md"]);
+    }
+
+    #[test]
+    fn a_directory_emptied_on_both_sides_stays_gone() {
+        let server = InMemoryServer::in_memory();
+        let base = tree(&server, &[("docs/readme.md", "r"), ("a.txt", "a")]);
+        let gone = tree(&server, &[("a.txt", "a")]);
+        let merged = clean(merge(&server, base, gone, gone));
+        assert_eq!(paths(&server, merged), ["a.txt"]);
+    }
+
+    #[test]
     fn directories_merge_recursively() {
         let server = InMemoryServer::in_memory();
         let base = tree(&server, &[("src/a.rs", "a"), ("src/lib/mod.rs", "m")]);
@@ -335,13 +393,15 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_directory_conflicts_with_changing_something_in_it() {
+    fn deleting_a_directory_conflicts_with_editing_a_file_in_it() {
         let server = InMemoryServer::in_memory();
         let base = tree(&server, &[("d/x", "1"), ("d/y", "2"), ("keep", "k")]);
         let gone = tree(&server, &[("keep", "k")]);
         let touched = tree(&server, &[("d/x", "edited"), ("d/y", "2"), ("keep", "k")]);
+        // Trees cannot tell "deleted the directory" from "deleted every file
+        // in it", so the conflict is the file that was edited (ADR 0059).
         let c = conflicts(merge(&server, base, gone, touched));
-        assert_eq!(conflict_paths(&c), ["d"], "reported at the directory");
+        assert_eq!(conflict_paths(&c), ["d/x"], "reported at the file");
         assert_eq!(c[0].kind(), ConflictKind::DeleteModify);
 
         // Deleting a directory the other side left alone is fine.
