@@ -273,7 +273,7 @@ Server container image on GitHub Container Registry (`ghcr.io`):
 - [x] 11.29 Supply chain for the image: an SBOM, a build provenance attestation, a keyless signature (cosign with the workflow's OIDC identity), a vulnerability scan that gates the release, and written instructions for verifying a pulled image (Trivy HIGH/CRITICAL gate, image SBOM artifact attached to the release and cosign attestation, provenance attestation, keyless cosign signature; docs/container.md)
 - [x] 11.30 Container tests in CI: the image starts, answers its health check, runs as non-root with a read-only root filesystem, keeps its data on a volume across a restart, stops cleanly, and works with the SQLite plus filesystem setup and with an S3-compatible blob store (scripts/release/test-container.sh run by container.yml on PRs and main)
 - [x] 11.31 Documentation: `docker run` and Compose examples with volumes and environment variables, upgrade notes, and how to verify the signature (`docs/container.md` and a server-only hardened `deploy/docker/compose.yaml`; test updated)
-- [ ] 11.32 Ship the agent skill (task 5.14) inside the `gw` operating-system packages, where agent tools can find it
+- [x] 11.32 Ship the agent skill (task 5.14) inside the `gw` operating-system packages, where agent tools can find it (`/usr/share/graftwood/skills/gw` in deb/rpm and `/usr/local/share/graftwood/skills/gw` in pkg; test checks both)
 
 ## Deferred
 Work that waits on something outside the code:

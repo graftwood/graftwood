@@ -73,7 +73,9 @@ sudo installer -pkg Graftwood-<version>-signed.pkg -target /
 
 The installer places universal binaries in `/usr/local/bin`, configuration in
 `/usr/local/etc/graftwood`, and the agent skill in
-`/usr/local/share/graftwood/skills/gw`. To remove it:
+`/usr/local/share/graftwood/skills/gw`. The Linux client package installs the
+same skill in `/usr/share/graftwood/skills/gw`, where `gw skill install` and
+agent tools can find it. To remove it:
 
 ```sh
 sudo /usr/local/share/graftwood/uninstall.sh          # keeps config and data
