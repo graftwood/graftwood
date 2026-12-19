@@ -267,7 +267,7 @@ Docs and the first release:
 
 Server container image on GitHub Container Registry (`ghcr.io`):
 - [x] 11.25 Image design (ADR): the image name under `ghcr.io/graftwood/`, a small base image (distroless or a static build, given that `zstd` builds a C library), running as a non-root user, the data and configuration paths, which settings come from environment variables, the port, a health check, a read-only root filesystem, graceful stop on `SIGTERM`, OCI labels, and the tag scheme (`vX.Y.Z`, `X.Y`, a moving `edge` for `main`, and `latest` only for stable releases (ADR 0084))
-- [ ] 11.26 A multi-stage `Dockerfile` and `.dockerignore`: a locked, cached release build, then a minimal runtime stage with only the `graftwood-server` binary and the files it needs
+- [x] 11.26 A multi-stage `Dockerfile` and `.dockerignore`: a locked, cached release build, then a minimal runtime stage with only the `graftwood-server` binary and the files it needs (distroless nonroot, read-only config, `/var/lib/graftwood` volume, built-in health check)
 - [ ] 11.27 Multi-architecture build in CI (`linux/amd64` and `linux/arm64`) with `buildx`. Pull requests build the image without pushing it, so the Dockerfile cannot rot
 - [ ] 11.28 Publish to `ghcr.io` from the release workflow (task 11.15) and from `main` for `edge`, using the workflow's own token with only the permissions it needs, with the package made public and linked to the repository, and a retention rule for old untagged and `edge` images
 - [ ] 11.29 Supply chain for the image: an SBOM, a build provenance attestation, a keyless signature (cosign with the workflow's OIDC identity), a vulnerability scan that gates the release, and written instructions for verifying a pulled image
