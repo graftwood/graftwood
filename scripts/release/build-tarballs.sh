@@ -70,6 +70,7 @@ stage_tarball() {
     rm -rf "$stage"
     echo "created $out"
 }
-[ -d "$DIST/amd64" ] && stage_tarball amd64 "$DIST/amd64" linux
-[ -d "$DIST/arm64" ] && stage_tarball arm64 "$DIST/arm64" linux
-[ -d "$DIST/universal" ] && stage_tarball universal "$DIST/universal" macos
+# if, not "test && command": a missing directory must not become the exit status.
+if [ -d "$DIST/amd64" ]; then stage_tarball amd64 "$DIST/amd64" linux; fi
+if [ -d "$DIST/arm64" ]; then stage_tarball arm64 "$DIST/arm64" linux; fi
+if [ -d "$DIST/universal" ]; then stage_tarball universal "$DIST/universal" macos; fi
