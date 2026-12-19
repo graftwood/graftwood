@@ -261,7 +261,7 @@ Testing:
 - [x] 11.21 Upgrade and downgrade tests tied to the storage format version (Phase 2): a package upgrade never migrates data destructively, and a downgrade refuses clearly when the data is newer than the binary (`crates/server/tests/upgrade.rs`; package upgrade data preservation in test-install.sh)
 
 Docs and the first release:
-- [ ] 11.22 Install documentation (`README.md` and `docs/install.md`), a release runbook (cut a release, roll back, pull a bad release, rotate keys), and an updated `SECURITY.md` supported-versions section that says how fixes ship
+- [x] 11.22 Install documentation (`README.md` and `docs/install.md`), a release runbook (cut a release, roll back, pull a bad release, rotate keys), and an updated `SECURITY.md` supported-versions section that says how fixes ship (`docs/install.md`, `docs/release-runbook.md`, README and SECURITY updated)
 - [ ] 11.23 Cut the first pre-release (`v0.1.0`) from real binaries and verify it end to end on clean machines of each type
 - [ ] 11.24 Decide whether to also offer a Homebrew tap or plain tarballs, or images for the cache and daemon. These are out of scope until decided
 
