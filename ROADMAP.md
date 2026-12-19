@@ -263,7 +263,7 @@ Testing:
 Docs and the first release:
 - [x] 11.22 Install documentation (`README.md` and `docs/install.md`), a release runbook (cut a release, roll back, pull a bad release, rotate keys), and an updated `SECURITY.md` supported-versions section that says how fixes ship (`docs/install.md`, `docs/release-runbook.md`, README and SECURITY updated)
 - [ ] 11.23 Cut the first pre-release (`v0.1.0`) from real binaries and verify it end to end on clean machines of each type
-- [ ] 11.24 Decide whether to also offer a Homebrew tap or plain tarballs, or images for the cache and daemon. These are out of scope until decided
+- [x] 11.24 Decide whether to also offer a Homebrew tap or plain tarballs, or images for the cache and daemon. These are out of scope until decided (yes to tarballs, no Homebrew tap, no cache/daemon images; ADR 0083)
 
 Server container image on GitHub Container Registry (`ghcr.io`):
 - [ ] 11.25 Image design (ADR): the image name under `ghcr.io/graftwood/`, a small base image (distroless or a static build, given that `zstd` builds a C library), running as a non-root user, the data and configuration paths, which settings come from environment variables, the port, a health check, a read-only root filesystem, graceful stop on `SIGTERM`, OCI labels, and the tag scheme (`vX.Y.Z`, `X.Y`, a moving `edge` for `main`, and `latest` only for stable releases)
