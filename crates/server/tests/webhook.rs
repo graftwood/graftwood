@@ -235,7 +235,12 @@ fn a_receiver_that_is_down_gets_everything_when_it_comes_back() {
     move_ref(&server, "main", c1);
     let c2 = commit(&server, Some(c1), "a.txt", "two");
     move_ref(&server, "main", c2);
-    std::thread::sleep(Duration::from_millis(300));
+    // Wait for the retries instead of sleeping a fixed time: a loaded machine
+    // is slow to make the second attempt, not unwilling.
+    let until = Instant::now() + Duration::from_secs(10);
+    while running.stats.failed_attempts.load(Ordering::SeqCst) < 2 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(
         running.stats.failed_attempts.load(Ordering::SeqCst) >= 2,
         "it kept trying"

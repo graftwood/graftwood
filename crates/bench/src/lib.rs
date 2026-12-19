@@ -396,6 +396,8 @@ pub struct MergeReport {
     pub rebased: u64,
     pub retried: u64,
     pub failed: u64,
+    /// What the first failed landing was, so a failure in a test says why.
+    pub first_failure: Option<String>,
     pub latency: Latencies,
 }
 
@@ -434,9 +436,11 @@ pub fn merge_rate(fleet: &Fleet, writers: usize, duration: Duration) -> MergeRep
         Arc::new(AtomicU64::new(0)),
         Arc::new(AtomicU64::new(0)),
     );
+    let first_failure = Arc::new(std::sync::Mutex::new(None::<String>));
     let mut handles = Vec::new();
     for writer in 0..writers {
         let addr = fleet.server;
+        let first_failure = Arc::clone(&first_failure);
         let (landed, rebased, retried, failed) = (
             Arc::clone(&landed),
             Arc::clone(&rebased),
@@ -485,7 +489,11 @@ pub fn merge_rate(fleet: &Fleet, writers: usize, duration: Duration) -> MergeRep
                         latency.push(t.elapsed());
                         landed.fetch_add(1, Ordering::Relaxed);
                     }
-                    Ok(_) | Err(_) => {
+                    other => {
+                        first_failure
+                            .lock()
+                            .unwrap()
+                            .get_or_insert_with(|| format!("{other:?}"));
                         failed.fetch_add(1, Ordering::Relaxed);
                     }
                 }
@@ -504,6 +512,7 @@ pub fn merge_rate(fleet: &Fleet, writers: usize, duration: Duration) -> MergeRep
         rebased: rebased.load(Ordering::Relaxed),
         retried: retried.load(Ordering::Relaxed),
         failed: failed.load(Ordering::Relaxed),
+        first_failure: first_failure.lock().unwrap().take(),
         latency,
     }
 }
@@ -793,6 +802,11 @@ pub struct SoakReport {
     /// milliseconds: if it climbs, something is degrading with time.
     pub landing_p95_first_quarter_ms: f64,
     pub landing_p95_last_quarter_ms: f64,
+    /// The same for the median. A quarter of a short run holds a few dozen
+    /// landings, so one stalled disk flush decides its p95; the median says
+    /// whether landing got slower, and is what `problems` judges.
+    pub landing_p50_first_quarter_ms: f64,
+    pub landing_p50_last_quarter_ms: f64,
     /// Resident memory and open descriptors when the run was half over and
     /// when it ended. Growth in the second half is what a leak looks like.
     pub rss_mid_kb: u64,
@@ -810,6 +824,8 @@ impl SoakReport {
             "errors": self.errors,
             "landing_p95_first_quarter_ms": self.landing_p95_first_quarter_ms,
             "landing_p95_last_quarter_ms": self.landing_p95_last_quarter_ms,
+            "landing_p50_first_quarter_ms": self.landing_p50_first_quarter_ms,
+            "landing_p50_last_quarter_ms": self.landing_p50_last_quarter_ms,
             "rss_mid_kb": self.rss_mid_kb,
             "rss_end_kb": self.rss_end_kb,
             "fds_mid": self.fds_mid,
@@ -829,13 +845,13 @@ impl SoakReport {
         if self.landed == 0 || self.checkouts == 0 {
             out.push("the load did not run".into());
         }
-        // p95 includes land retries and the backup taken under load; on a
-        // shared CI disk a 4x p95 spike is noise, so this catches a collapse
-        // (or a real leak-driven slowdown), not a slow machine.
-        if self.landing_p95_last_quarter_ms > 8.0 * self.landing_p95_first_quarter_ms.max(50.0) {
+        // Landing includes retries, and the backup is taken under load; on a
+        // shared CI disk one flush can stall a handful of landings for seconds.
+        // The median ignores that, and still moves if landing slows with time.
+        if self.landing_p50_last_quarter_ms > 8.0 * self.landing_p50_first_quarter_ms.max(50.0) {
             out.push(format!(
-                "landing p95 went from {:.0} ms to {:.0} ms",
-                self.landing_p95_first_quarter_ms, self.landing_p95_last_quarter_ms
+                "median landing went from {:.0} ms to {:.0} ms",
+                self.landing_p50_first_quarter_ms, self.landing_p50_last_quarter_ms
             ));
         }
         if self.rss_mid_kb > 0
@@ -880,6 +896,8 @@ pub fn soak(
         errors: 0,
         landing_p95_first_quarter_ms: 0.0,
         landing_p95_last_quarter_ms: 0.0,
+        landing_p50_first_quarter_ms: 0.0,
+        landing_p50_last_quarter_ms: 0.0,
         rss_mid_kb: 0,
         rss_end_kb: 0,
         fds_mid: 0,
@@ -992,7 +1010,7 @@ pub fn soak(
         }
         during_thread.join().unwrap();
         sampler.join().unwrap();
-        let quarter = |from: f64, to: f64| {
+        let quarter = |from: f64, to: f64, p: f64| {
             let mut l = Latencies::default();
             for (at, took) in &all {
                 let f = at.as_secs_f64() / duration.as_secs_f64();
@@ -1000,11 +1018,13 @@ pub fn soak(
                     l.push(*took);
                 }
             }
-            l.percentile_ms(95.0)
+            l.percentile_ms(p)
         };
         report.landed = all.len() as u64;
-        report.landing_p95_first_quarter_ms = quarter(0.0, 0.25);
-        report.landing_p95_last_quarter_ms = quarter(0.75, 1.01);
+        report.landing_p95_first_quarter_ms = quarter(0.0, 0.25, 95.0);
+        report.landing_p95_last_quarter_ms = quarter(0.75, 1.01, 95.0);
+        report.landing_p50_first_quarter_ms = quarter(0.0, 0.25, 50.0);
+        report.landing_p50_last_quarter_ms = quarter(0.75, 1.01, 50.0);
     });
     report.seconds = started.elapsed().as_secs_f64();
     report.checkouts = checkouts.load(Ordering::Relaxed);
