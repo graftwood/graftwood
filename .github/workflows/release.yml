@@ -208,6 +208,8 @@ jobs:
         run: |
           chmod +x dist/universal/*
           TAG=v0.0.0-dev DIST=dist OUT=release packaging/macos/build-pkg.sh
+      - name: Install test (unsigned)
+        run: sudo CHECK_GATEKEEPER=0 scripts/release/test-macos-install.sh release/Graftwood-0.0.0-dev.pkg
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: packages-macos-unsigned
@@ -313,6 +315,8 @@ jobs:
           chmod +x dist/universal/*
           TAG="$GITHUB_REF_NAME" DIST=dist OUT=unsigned packaging/macos/build-pkg.sh
           packaging/macos/sign.sh "unsigned/Graftwood-${GITHUB_REF_NAME#v}.pkg" release
+      - name: Install test (signed and notarized)
+        run: sudo CHECK_GATEKEEPER=1 scripts/release/test-macos-install.sh "release/Graftwood-${GITHUB_REF_NAME#v}-signed.pkg"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-macos
