@@ -854,6 +854,11 @@ mod watching {
         let elsewhere = tempfile::tempdir().unwrap();
         let mut watched = WatchedStatus::new(Some(Watcher::start(elsewhere.path()).unwrap()));
         assert!(watched.refresh(&wc).unwrap().is_clean());
+        // On macOS FSEvents can report the unrelated watched directory itself
+        // once after the watch starts; drain that startup event so the edit
+        // below is tested against a watcher that hears nothing.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let _ = watched.watcher().unwrap().take();
         fs::write(fx.root.join("src/lib.rs"), "edited quietly\n").unwrap();
         assert!(
             watched.refresh(&wc).unwrap().is_clean(),

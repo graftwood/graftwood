@@ -14,7 +14,11 @@ installer -pkg "$pkg" -target /
 /usr/local/bin/gw --version
 /usr/local/bin/graftwood-server --version
 test -f /usr/local/share/graftwood/uninstall.sh
-launchctl bootstrap system /Library/LaunchDaemons/dev.graftwood.server.plist
+# The package postinstall may already have loaded the job; bootstrap only
+# when it is not loaded yet.
+if ! launchctl print system/dev.graftwood.server >/dev/null 2>&1; then
+    launchctl bootstrap system /Library/LaunchDaemons/dev.graftwood.server.plist
+fi
 launchctl print system/dev.graftwood.server >/dev/null
 launchctl bootout system/dev.graftwood.server
 /usr/local/share/graftwood/uninstall.sh --purge
