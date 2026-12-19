@@ -227,20 +227,23 @@ fn the_kubernetes_manifests_are_well_formed_and_agree_with_the_configuration() {
 }
 
 #[test]
-fn the_compose_file_names_each_tier_and_waits_for_the_one_above() {
+fn the_compose_file_runs_the_server_image_hardened() {
     let compose = read("docker/compose.yaml");
     for needed in [
         "server:",
-        "cache:",
-        "daemon:",
-        "service_healthy",
+        "ghcr.io/graftwood/graftwood-server:",
         "healthcheck:",
         "no-new-privileges:true",
         "read_only: true",
         "GRAFTWOOD_TOKEN: ${GRAFTWOOD_TOKEN:?set GRAFTWOOD_TOKEN}",
+        "server-data:/var/lib/graftwood",
+        "stop_grace_period: 45s",
     ] {
         assert!(compose.contains(needed), "missing {needed}");
     }
+    // ADR 0083: no cache or daemon images are published.
+    assert!(!compose.contains("cache:"));
+    assert!(!compose.contains("daemon:"));
     assert!(!compose.contains(":latest"));
 }
 
