@@ -258,7 +258,7 @@ Pipeline:
 Testing:
 - [x] 11.19 Container install tests on supported Debian, Ubuntu, Fedora and Rocky or Alma releases: install, start the services, upgrade from the previous release, remove, purge, and confirm that data survives everything except an explicit purge (scripts/release/test-install.sh runs install/upgrade/start/remove/purge on Debian 12, Ubuntu 22.04/24.04, Fedora 40, Rocky 9 and Alma 9 in the packaging jobs)
 - [x] 11.20 macOS install test on a CI runner: install the `pkg`, run `gw --version`, load and unload the launchd service, run the uninstall script, and confirm Gatekeeper accepts the signed and notarized installer (scripts/release/test-macos-install.sh runs in the unsigned PR job and the signed release job)
-- [ ] 11.21 Upgrade and downgrade tests tied to the storage format version (Phase 2): a package upgrade never migrates data destructively, and a downgrade refuses clearly when the data is newer than the binary
+- [x] 11.21 Upgrade and downgrade tests tied to the storage format version (Phase 2): a package upgrade never migrates data destructively, and a downgrade refuses clearly when the data is newer than the binary (`crates/server/tests/upgrade.rs`; package upgrade data preservation in test-install.sh)
 
 Docs and the first release:
 - [ ] 11.22 Install documentation (`README.md` and `docs/install.md`), a release runbook (cut a release, roll back, pull a bad release, rotate keys), and an updated `SECURITY.md` supported-versions section that says how fixes ship
