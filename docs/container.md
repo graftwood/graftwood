@@ -59,11 +59,11 @@ Every image has:
 gh attestation verify oci://ghcr.io/graftwood/graftwood-server:v0.1.0 \
   --owner graftwood
 cosign verify ghcr.io/graftwood/graftwood-server:v0.1.0 \
-  --certificate-identity-regexp 'https://github\.com/graftwood/graftwood-fresh/.*' \
+  --certificate-identity-regexp 'https://github\.com/graftwood/graftwood/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 cosign verify-attestation ghcr.io/graftwood/graftwood-server:v0.1.0 \
   --type spdxjson \
-  --certificate-identity-regexp 'https://github\.com/graftwood/graftwood-fresh/.*' \
+  --certificate-identity-regexp 'https://github\.com/graftwood/graftwood/.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

@@ -12,15 +12,18 @@ graftwood is experimental, pre-release software. It is not ready to hold real so
 
 Fixes ship as signed patch releases (`v0.1.1`, ...) announced in the release
 notes and `CHANGELOG.md`; the `main` branch is not a supported distribution.
-Release artifacts are signed per ADR 0081; the GPG fingerprint is published in
-each release and in `docs/install.md`.
+Release artifacts are signed per ADR 0081 with the GPG release key whose
+fingerprint is `5A5F644AF6B00A0BCEE51F76E0BEAF1584CA3A86`. The same fingerprint
+is published in each release, in `docs/install.md`, in
+`packaging/keys/graftwood-release.asc`, and at
+<https://graftwood.dev/graftwood-release-key.asc>.
 
 ## Reporting a vulnerability
 
 Please report privately and do not open a public issue or pull request.
 
 Use GitHub's private vulnerability reporting: go to the repository's **Security** tab and choose **Report a vulnerability**, or open
-<https://github.com/graftwood/graftwood-fresh/security/advisories/new>.
+<https://github.com/graftwood/graftwood/security/advisories/new>.
 
 Include what you can of:
 - the affected crate, file or component (`core`, `proto`, `store`, `server`, `cache`, `daemon`, `cli`) and commit

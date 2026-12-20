@@ -10,7 +10,7 @@ description: |
   Graftwood regional cache: an in-memory tree and blob cache in front of
   the server.
 vendor: graftwood
-homepage: https://github.com/graftwood/graftwood-fresh
+homepage: https://github.com/graftwood/graftwood
 license: Apache-2.0
 changelog: ${CHANGELOG}
 contents:
