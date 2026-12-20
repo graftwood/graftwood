@@ -5,7 +5,7 @@ All notable changes to graftwood are recorded here. The format follows
 semantic versioning (ADR 0078). A release PR adds the section for the version
 being tagged; the release workflow uses it as the GitHub release notes.
 
-## [0.1.0] - 2026-12-18
+## [0.1.0] - 2026-12-20
 
 ### Added
 
