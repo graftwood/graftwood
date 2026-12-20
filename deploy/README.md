@@ -1,5 +1,7 @@
 # Example deployments
 
+For which of these to run and how to size it, read [`docs/deployment.md`](../docs/deployment.md) first.
+
 Starting points, not a product: copy what you need and change what is marked `CHANGE`. Every configuration here is checked by the real binaries (`crates/server/tests/deploy.rs`), so they stay valid as the software changes. The container images and operating-system packages are built in Phase 11 of the roadmap; the names below (`ghcr.io/graftwood/graftwood-server:0.1.0`) are what they will be called.
 
 ```

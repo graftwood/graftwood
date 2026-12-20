@@ -1,6 +1,6 @@
 # Running the cache and the daemon
 
-`graftwood-cache` and `graftwood-daemon` are one program with two roles (ADRs 0042 to 0046). Both serve immutable object reads (trees, blobs, changesets, root trees) with the same bytes as the server, remember what they have been asked for, and ask the one tier above only for what they lack. A cache's upstream is a server, a daemon's is a cache; anything else is refused on every connection.
+`graftwood-cache` and `graftwood-daemon` are one program with two roles (ADRs 0042 to 0046). Both serve immutable object reads (trees, blobs, changesets, root trees) with the same bytes as the server, remember what they have been asked for, and ask the one tier above only for what they lack. A cache's upstream is a server, a daemon's is a cache; anything else is refused on every connection. You do not have to run all three: see [`deployment.md`](deployment.md) for what to run at which size.
 
 ```
 graftwood-cache  [--config FILE] [serve | health | check-config]

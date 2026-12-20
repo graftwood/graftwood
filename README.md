@@ -91,6 +91,7 @@ for the release process.
 
 - [`ROADMAP.md`](ROADMAP.md): phases, numbered tasks and progress
 - [`docs/install.md`](docs/install.md), [`docs/release-runbook.md`](docs/release-runbook.md): installing and releasing
+- [`docs/deployment.md`](docs/deployment.md): which tiers to run, for a small team and for an enterprise fleet
 - [`docs/adr/`](docs/adr/): architecture decision records (hash function, RPC framework, storage, repository model, encoding, platforms, CLI name)
 - [`CLAUDE.md`](CLAUDE.md): working notes for AI coding assistants, including the Scion feature summary
 
