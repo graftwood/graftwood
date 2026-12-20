@@ -27,15 +27,19 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
-The fingerprint is printed in the release notes and in
-[`SECURITY.md`](../SECURITY.md); compare it before trusting the key.
+The release key fingerprint is
+`5A5F644AF6B00A0BCEE51F76E0BEAF1584CA3A86`. It is also printed in the release
+notes and in [`SECURITY.md`](../SECURITY.md); compare it before trusting the
+key. The public key is committed as
+`packaging/keys/graftwood-release.asc` and served at
+<https://graftwood.dev/graftwood-release-key.asc>.
 
 ## Debian and Ubuntu
 
 ```sh
-curl -fsSL https://graftwood.github.io/graftwood-fresh/apt/graftwood-release-key.asc \
+curl -fsSL https://graftwood.github.io/graftwood/apt/graftwood-release-key.asc \
   | sudo gpg --dearmor -o /usr/share/keyrings/graftwood.gpg
-echo "deb [signed-by=/usr/share/keyrings/graftwood.gpg] https://graftwood.github.io/graftwood-fresh/apt stable main" \
+echo "deb [signed-by=/usr/share/keyrings/graftwood.gpg] https://graftwood.github.io/graftwood/apt stable main" \
   | sudo tee /etc/apt/sources.list.d/graftwood.list
 sudo apt update
 sudo apt install graftwood-client
@@ -48,15 +52,15 @@ dependencies are resolved.
 ## Fedora and Enterprise Linux
 
 ```sh
-sudo rpm --import https://graftwood.github.io/graftwood-fresh/rpm/graftwood-release-key.asc
+sudo rpm --import https://graftwood.github.io/graftwood/rpm/graftwood-release-key.asc
 sudo tee /etc/yum.repos.d/graftwood.repo >/dev/null <<'REPO'
 [graftwood]
 name=graftwood
-baseurl=https://graftwood.github.io/graftwood-fresh/rpm/$basearch
+baseurl=https://graftwood.github.io/graftwood/rpm/$basearch
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
-gpgkey=https://graftwood.github.io/graftwood-fresh/rpm/graftwood-release-key.asc
+gpgkey=https://graftwood.github.io/graftwood/rpm/graftwood-release-key.asc
 REPO
 sudo dnf install graftwood-client
 ```

@@ -10,7 +10,7 @@ description: |
   Graftwood authoritative server: history, refs, merges, derived data and
   object storage.
 vendor: graftwood
-homepage: https://github.com/graftwood/graftwood-fresh
+homepage: https://github.com/graftwood/graftwood
 license: Apache-2.0
 changelog: ${CHANGELOG}
 contents:

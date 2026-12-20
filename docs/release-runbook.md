@@ -51,7 +51,7 @@ decisions behind it are ADRs 0078–0084; the workflow is
      `graftwood-release-key.fingerprint`;
    - `graftwood-sbom.spdx.json`;
    - a GitHub build provenance attestation for every file
-     (`gh attestation verify <file> --repo graftwood/graftwood-fresh`).
+     (`gh attestation verify <file> --repo graftwood/graftwood`).
    Check `gpg --verify SHA256SUMS.asc SHA256SUMS` and
    `sha256sum -c SHA256SUMS`.
 5. **Publish:** mark the draft as published (and latest for a stable release).

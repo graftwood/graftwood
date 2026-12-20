@@ -3,7 +3,7 @@
 # /etc/graftwood/daemon.env, mode 0600, not in the configuration file.
 [Unit]
 Description=graftwood node daemon
-Documentation=https://github.com/graftwood/graftwood-fresh/tree/main/docs
+Documentation=https://github.com/graftwood/graftwood/tree/main/docs
 After=network-online.target
 Wants=network-online.target
 

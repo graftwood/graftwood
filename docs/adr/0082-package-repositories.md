@@ -4,7 +4,7 @@ Status: Accepted. Roadmap: 11.18.
 
 ## Decision
 
-- **The `apt` and `dnf` repositories are served from GitHub Pages** of this repository, on the `gh-pages` branch: `https://graftwood.github.io/graftwood-fresh/apt/` and `https://graftwood.github.io/graftwood-fresh/rpm/`. They are public, HTTPS, and published by the release workflow with the workflow token. A custom domain can be added later without changing the layout by adding a `CNAME` file.
+- **The `apt` and `dnf` repositories are served from GitHub Pages** of this repository, on the `gh-pages` branch: `https://graftwood.github.io/graftwood/apt/` and `https://graftwood.github.io/graftwood/rpm/`. They are public, HTTPS, and published by the release workflow with the workflow token. A custom domain can be added later without changing the layout by adding a `CNAME` file.
 - **apt layout:** a flat repository in `apt/` with distribution `stable` and component `main` for `amd64` and `arm64`. `dpkg-scanpackages --multiversion` generates `Packages` and `Packages.gz`; `Release` lists their checksums and is signed as both `InRelease` (clearsign) and `Release.gpg`. Users pin the key with `signed-by=/usr/share/keyrings/graftwood.gpg`.
 - **rpm layout:** `rpm/x86_64/` and `rpm/aarch64/`, each with `createrepo_c` metadata; `repodata/repomd.xml` is detached-signed to `repodata/repomd.xml.asc`. The `.repo` file sets `gpgcheck=1`, `repo_gpgcheck=1` and points `gpgkey` at `rpm/graftwood-release-key.asc`.
 - **The public key** is copied to `apt/`, `rpm/` and the repository root (and to every release as an asset), with its fingerprint in the release notes and `docs/install.md`.
