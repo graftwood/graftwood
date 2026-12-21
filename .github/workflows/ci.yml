@@ -1,3 +1,14 @@
+# Continuous integration: the checks every change must pass before it merges to `main`.
+#
+#   check  "build, lint, test"  formatting, clippy with warnings as errors, and the whole test suite,
+#                               on Linux and on macOS
+#   deny   "cargo-deny"         dependency advisories, licenses, bans, and sources
+#   s3     "s3 integration"     the blob store suite against a real S3-compatible service
+#
+# Branch protection on `main` requires "build, lint, test (ubuntu-latest)", "build, lint, test
+# (macos-latest)", and "cargo-deny". Those job names are what it matches, so renaming the `name:` of
+# `check` or `deny` leaves the required check waiting forever and blocks every pull request. Change
+# the protection rule first.
 name: CI
 
 # A new push to a pull request cancels the run it replaces. A push to main has its own
@@ -13,9 +24,12 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Makes every compiler warning an error, so clippy and the tests fail on one.
   RUSTFLAGS: -D warnings
 
 jobs:
+  # Formatting, lints, and every test, on both operating systems. The tests include those that run the
+  # real server, cache, and daemon binaries.
   check:
     name: build, lint, test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -24,21 +38,30 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets
-      - run: cargo test --workspace
+      - name: Restore the cargo build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Check formatting (cargo fmt)
+        run: cargo fmt --all --check
+      - name: Lint (cargo clippy; RUSTFLAGS makes warnings errors)
+        run: cargo clippy --workspace --all-targets
+      - name: Run all tests (cargo test)
+        run: cargo test --workspace
 
+  # The dependency tree against deny.toml: security advisories, banned crates, licenses, and sources.
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Audit dependencies (cargo deny)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
 
   # Runs the blob store conformance suite against a real S3-compatible service
   # that verifies request signatures. Not a required check: it depends on a
@@ -52,9 +75,12 @@ jobs:
       GRAFTWOOD_TEST_S3_ACCESS_KEY: testkey
       GRAFTWOOD_TEST_S3_SECRET_KEY: testsecret
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Restore the cargo build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - name: Start VersityGW
         run: |
           docker run -d --name s3 -p 127.0.0.1:7070:7070 --entrypoint sh \
@@ -67,4 +93,5 @@ jobs:
           done
           docker logs s3
           exit 1
-      - run: cargo test -p graftwood-store s3 -- --nocapture
+      - name: Run the blob store suite against VersityGW
+        run: cargo test -p graftwood-store s3 -- --nocapture

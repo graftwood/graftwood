@@ -1,3 +1,29 @@
+# Builds, signs, and publishes a Graftwood release.
+#
+# What runs depends on what started it:
+#
+#   pull request or manual run   a dry run. Build everything and make UNSIGNED packages, so a change
+#                                that would break a release breaks the pull request instead. Nothing
+#                                is signed, published, or released.
+#   push of a tag `v*`           the real release. Build, sign (GPG) and notarize (Apple), publish the
+#                                signed apt and dnf repositories to gh-pages, publish the server
+#                                image, and create a DRAFT GitHub release with every artifact.
+#
+# A pushed tag does not make a release visible. The last job leaves the release as a draft, and a
+# draft is not shown on the repository's Releases page or sidebar, and its download URLs return 404,
+# until a maintainer opens it on GitHub and presses "Publish release". Run `git ls-remote --tags
+# origin` to confirm the tag reached GitHub: this workflow only starts when the tag does.
+#
+# The jobs, in order:
+#
+#   linux, macos (per architecture) --> macos-universal            build the binaries
+#   pull request:  package-linux, package-macos                    unsigned packages and install tests
+#   tag:           release-linux, release-macos --> publish-repo   sign, then publish apt and dnf
+#   tag:           deny --> image                                  publish and sign the server image
+#   tag:           publish-release                                 draft release; needs release-linux,
+#                                                                  release-macos, deny, and image
+#
+# The tag jobs run in the `release` environment, which holds the signing secrets.
 name: release
 
 # A new push to a pull request cancels the run it replaces. A version tag or a manual run has
@@ -17,13 +43,18 @@ env:
   NFPM_VERSION: 2.49.2
 
 jobs:
+  # The dependency audit. The image job waits for it, so a release never publishes a tree that fails it.
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Audit dependencies (cargo deny)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
 
+  # Builds gw, graftwood-server, graftwood-cache, and graftwood-daemon on AlmaLinux 9 so the binaries
+  # need no newer glibc than 2.34, for amd64 and arm64.
   linux:
     name: build linux ${{ matrix.arch }}
     # In a stack of pull requests, build only for the lowest unmerged one and the top one.
@@ -43,13 +74,16 @@ jobs:
     steps:
       - name: Install build tools
         run: dnf install -y git nodejs gcc gcc-c++ make ca-certificates findutils zstd
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Trust the workspace for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Restore the cargo build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - name: Check the glibc baseline
         run: |
           getconf GNU_LIBC_VERSION
@@ -69,12 +103,14 @@ jobs:
             "./target/release/$bin" --version
             install -m755 "target/release/$bin" "dist/${{ matrix.arch }}/$bin"
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the Linux binaries for this architecture
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: graftwood-linux-${{ matrix.arch }}
           path: dist/${{ matrix.arch }}
           retention-days: 14
 
+  # The same four binaries on Intel and Apple Silicon, for macOS 13 and later.
   macos:
     name: build macos ${{ matrix.arch }}
     # In a stack of pull requests, build only for the lowest unmerged one and the top one.
@@ -89,11 +125,14 @@ jobs:
           - arch: arm64
             runner: macos-15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install the Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
         with:
           toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Restore the cargo build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - name: Build
         env:
           MACOSX_DEPLOYMENT_TARGET: "13.0"
@@ -108,22 +147,26 @@ jobs:
             "./target/release/$bin" --version
             install -m755 "target/release/$bin" "dist/${{ matrix.arch }}/$bin"
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the macOS binaries for this architecture
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: graftwood-macos-${{ matrix.arch }}
           path: dist/${{ matrix.arch }}
           retention-days: 14
 
+  # Joins the Intel and Apple Silicon binaries into one universal binary each, with lipo.
   macos-universal:
     name: build macos universal
     needs: macos
     runs-on: macos-15
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the artifact graftwood-macos-arm64
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-macos-arm64
           path: dist/arm64
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the artifact graftwood-macos-x86_64
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-macos-x86_64
           path: dist/x86_64
@@ -138,24 +181,30 @@ jobs:
             test -x "dist/universal/$bin"
             "./dist/universal/$bin" --version
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the artifact graftwood-macos-universal
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: graftwood-macos-universal
           path: dist/universal
           retention-days: 14
 
+  # Dry run (not a tag): builds unsigned deb, rpm, and tarball packages, lints them, and tests install,
+  # upgrade, remove, and purge in containers.
   package-linux:
     name: package linux (unsigned)
     needs: linux
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the artifact graftwood-linux-amd64
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-linux-amd64
           path: dist/amd64
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the artifact graftwood-linux-arm64
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-linux-arm64
           path: dist/arm64
@@ -188,20 +237,24 @@ jobs:
             sh -c 'dnf install -y -q rpmlint >/dev/null 2>&1 && rpmlint -r /lint/rpmlintrc /pkgs/*.rpm'
       - name: Install, upgrade, remove and purge in containers
         run: ARTIFACTS=release PREVIOUS=previous ARCH=amd64 CONTAINER=docker scripts/release/test-install.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the artifact packages-linux-unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: packages-linux-unsigned
           path: release
           retention-days: 14
 
+  # Dry run (not a tag): builds an unsigned installer and tests installing it.
   package-macos:
     name: package macos (unsigned)
     needs: macos-universal
     if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the artifact graftwood-macos-universal
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-macos-universal
           path: dist/universal
@@ -212,12 +265,14 @@ jobs:
           TAG=v0.0.0-dev DIST=dist OUT=release scripts/release/build-tarballs.sh
       - name: Install test (unsigned)
         run: sudo CHECK_GATEKEEPER=0 scripts/release/test-macos-install.sh release/Graftwood-0.0.0-dev.pkg
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the artifact packages-macos-unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: packages-macos-unsigned
           path: release
           retention-days: 14
 
+  # Tag only: the same packages, signed with the release GPG key from the `release` environment.
   release-linux:
     name: sign and package linux
     needs: linux
@@ -225,12 +280,15 @@ jobs:
     runs-on: ubuntu-22.04
     environment: release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the artifact graftwood-linux-amd64
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-linux-amd64
           path: dist/amd64
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the artifact graftwood-linux-arm64
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-linux-arm64
           path: dist/arm64
@@ -274,12 +332,15 @@ jobs:
           TAG="$GITHUB_REF_NAME" DIST=dist OUT=release scripts/release/build-tarballs.sh
       - name: Install, upgrade, remove and purge in containers
         run: ARTIFACTS=release PREVIOUS=previous ARCH=amd64 CONTAINER=docker scripts/release/test-install.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the artifact release-linux
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-linux
           path: release
           retention-days: 14
 
+  # Tag only: signs the binaries and installer, has Apple notarize them, staples the ticket, and tests
+  # the installer with Gatekeeper on.
   release-macos:
     name: sign and notarize macos
     needs: macos-universal
@@ -287,8 +348,10 @@ jobs:
     runs-on: macos-15
     environment: release
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the artifact graftwood-macos-universal
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: graftwood-macos-universal
           path: dist/universal
@@ -321,12 +384,15 @@ jobs:
           TAG="$GITHUB_REF_NAME" DIST=dist OUT=release scripts/release/build-tarballs.sh
       - name: Install test (signed and notarized)
         run: sudo CHECK_GATEKEEPER=1 scripts/release/test-macos-install.sh "release/Graftwood-${GITHUB_REF_NAME#v}-signed.pkg"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the artifact release-macos
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-macos
           path: release
           retention-days: 14
 
+  # Tag only: adds the signed packages to the apt and dnf repositories on the gh-pages branch, signs
+  # their metadata, and pushes. Runs in parallel with the image and the draft release.
   publish-repo:
     name: publish the apt and dnf repositories
     needs: [release-linux, release-macos]
@@ -336,12 +402,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the artifact release-linux
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: release-linux
           path: artifacts
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the artifact release-macos
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: release-macos
           path: artifacts
@@ -391,6 +460,9 @@ jobs:
             git push -q origin HEAD:gh-pages
           fi
 
+  # Tag only: builds and pushes the multi-architecture server image to ghcr.io, fails the release if
+  # the scan finds fixable HIGH or CRITICAL vulnerabilities, then attaches an SBOM and build
+  # provenance and signs it with cosign.
   image:
     name: publish the server image
     needs: deny
@@ -402,7 +474,8 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Compute image tags and build metadata
         id: meta
         run: |
@@ -418,13 +491,16 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_OUTPUT"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date -u -d "@$(git log -1 --format=%ct)" +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Log in to ghcr.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+      - name: Build and push the multi-architecture image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
         id: build
         with:
           context: .
@@ -453,23 +529,29 @@ jobs:
           format: spdx-json
           output-file: image-sbom.spdx.json
           upload-artifact: false
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload the artifact image-sbom
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: image-sbom
           path: image-sbom.spdx.json
           retention-days: 14
-      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+      - name: Attest build provenance of the image
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
         with:
           subject-name: ghcr.io/graftwood/graftwood-server
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
-      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac
+      - name: Install cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac
       - name: Sign the image keylessly and attach the SBOM
         run: |
           cosign sign --yes "ghcr.io/graftwood/graftwood-server@${{ steps.build.outputs.digest }}"
           cosign attest --yes --predicate image-sbom.spdx.json --type spdxjson \
             "ghcr.io/graftwood/graftwood-server@${{ steps.build.outputs.digest }}"
 
+  # Tag only, last: signs SHA256SUMS, attests the artifacts, and creates the GitHub release as a DRAFT
+  # with everything attached. A maintainer reads the notes and presses "Publish release"; until then
+  # it does not appear on the Releases page or in the sidebar.
   publish-release:
     name: create the draft release
     needs: [release-linux, release-macos, deny, image]
@@ -481,16 +563,20 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the artifact release-linux
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: release-linux
           path: release
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the artifact release-macos
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: release-macos
           path: release
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the artifact image-sbom
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: image-sbom
           path: release
